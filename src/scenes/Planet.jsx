@@ -389,7 +389,18 @@ const CIVILISATION_FACTORS = [
  * Точка локации на глобусе: игла от поверхности и подпись. Клик ныряет в
  * диораму. Счётчик показывает, сколько факторов места уже перевёрнуто.
  */
-function LocationPin({ location, radius }) {
+/**
+ * Раздвижка табличек. Города Ближнего Востока стоят так тесно, что таблички
+ * Каира, Дубая и Мумбаи ложились одна на другую. Каждая табличка знает, где
+ * в кадре стоят остальные (по прошлому кадру), и поднимается над теми, кто
+ * идёт раньше по списку. Перекрытие считается в координатах экрана.
+ */
+const LABEL_W = 3.3;
+const LABEL_H = 1.05;
+const LABEL_GAP = 0.12;
+const CAMERA_UP = new THREE.Vector3();
+
+function LocationPin({ location, radius, order = 0, registry }) {
     const enterLocation = useStore((s) => s.enterLocation);
     const reversed = useStore((s) => location.factors.filter((f) => s.reversedFactors[f]).length);
     const [hovered, setHovered] = useState(false);
@@ -400,6 +411,11 @@ function LocationPin({ location, radius }) {
     const worldPos = useMemo(() => new THREE.Vector3(), []);
     const toCamera = useMemo(() => new THREE.Vector3(), []);
     const onScreen = useMemo(() => new THREE.Vector3(), []);
+    const probe = useMemo(() => new THREE.Vector3(), []);
+    const lift = useRef(0);
+    const aspect = useThree((s) => s.size.width / s.size.height);
+    // Табличка ушла вместе со слоем — её место освобождается
+    useEffect(() => () => registry?.delete(location.id), [registry, location.id]);
     // На телефоне табличка в пикселях выходила вдвое мельче — подпись места
     // не читалась вовсе
     const base = useThree((s) => (s.size.width / s.size.height < 0.9 ? 1.2 : 1));
@@ -416,6 +432,10 @@ function LocationPin({ location, radius }) {
         group.getWorldPosition(worldPos);
         toCamera.copy(state.camera.position).sub(worldPos);
         group.visible = worldPos.dot(toCamera) > -radius * 0.2;
+        if (!group.visible) {
+            registry?.delete(location.id);
+            return;
+        }
         const s = scaleRef.current;
         if (s) {
             const target = (hovered ? 1.25 : 1) * base;
@@ -432,7 +452,41 @@ function LocationPin({ location, radius }) {
             else if (onScreen.x < -0.12) flagSide.current = 1;
             const k = s.scale.x;
             flag.position.x = THREE.MathUtils.damp(flag.position.x, flagSide.current * 1.75 * k, 6, delta);
-            flag.position.y = 0.62 * k;
+
+            // Сколько единиц экрана занимает единица мира на этой глубине
+            CAMERA_UP.set(0, 1, 0).applyQuaternion(state.camera.quaternion);
+            probe.copy(worldPos).add(CAMERA_UP).project(state.camera);
+            const unitY = Math.abs(probe.y - onScreen.y) || 1e-4;
+            const unitX = unitY / aspect;
+
+            const cx = onScreen.x + flagSide.current * 1.75 * k * unitX;
+            const halfW = (LABEL_W / 2) * k * unitX;
+            const halfH = (LABEL_H / 2) * k * unitY;
+            const baseY = onScreen.y + (0.95 + 0.62 * k) * unitY;
+
+            // Нужный подъём: над всеми, кто раньше по списку и задевает по ширине
+            let need = 0;
+            if (registry) {
+                for (let pass = 0; pass < 3; pass += 1) {
+                    let moved = false;
+                    registry.forEach((box, id) => {
+                        if (id === location.id || box.order >= order) return;
+                        if (box.x1 < cx - halfW || box.x0 > cx + halfW) return;
+                        const y0 = baseY + need - halfH;
+                        const y1 = baseY + need + halfH;
+                        if (y1 < box.y0 - LABEL_GAP * unitY || y0 > box.y1 + LABEL_GAP * unitY) return;
+                        need = box.y1 + LABEL_GAP * unitY + halfH - baseY;
+                        moved = true;
+                    });
+                    if (!moved) break;
+                }
+            }
+            const target = need / unitY;
+            lift.current = THREE.MathUtils.damp(lift.current, target, 5, delta);
+            flag.position.y = 0.62 * k + lift.current;
+
+            const y = baseY + lift.current * unitY;
+            registry?.set(location.id, { order, x0: cx - halfW, x1: cx + halfW, y0: y - halfH, y1: y + halfH });
         }
     });
 
@@ -541,6 +595,8 @@ export default function Planet() {
     const openArctic = useCallback(() => enterLocation('arctic'), [enterLocation]);
 
     const planetGroup = useRef();
+    // Где в кадре стоят таблички локаций — для раздвижки (LocationPin)
+    const labelBoxes = useMemo(() => new Map(), []);
     const sunDir = useRef(new THREE.Vector3(1, 0.32, 0).normalize());
 
     const isPlanet = stage === STAGE.PLANET;
@@ -658,8 +714,8 @@ export default function Planet() {
                     )}
 
                     <FactorField factors={isPlanet ? PLANET_FACTORS : (isSociety ? CIVILISATION_FACTORS : [])} />
-                    {locationsForStage(stage).map((location) => (
-                        <LocationPin key={location.id} location={location} radius={R} />
+                    {locationsForStage(stage).map((location, i) => (
+                        <LocationPin key={location.id} location={location} radius={R} order={i} registry={labelBoxes} />
                     ))}
                 </group>
             </group>
