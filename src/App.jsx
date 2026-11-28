@@ -10,6 +10,10 @@ import { BODY_OVERVIEW } from './data/bodyLayers';
 import Onboarding from './components/Onboarding';
 import FactorModal from './components/FactorModal';
 import Echoes from './components/Echoes';
+import JourneyRail from './components/JourneyRail';
+import FactTicker from './components/FactTicker';
+import GuestBanner from './components/GuestBanner';
+import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
 import MesoPanel from './components/MesoPanel';
@@ -212,9 +216,12 @@ function JourneyCamera({ tall }) {
     const finishEarthApproach = useStore((s) => s.finishEarthApproach);
     const setFreeLook = useStore((s) => s.setFreeLook);
     const { camera } = useThree();
-    const prevStage = useRef(stage);
+    // Отсчёт — от начала пути, а не от текущего слоя: путь, открытый по
+    // ссылке (#finale), монтирует холст уже на нужном слое, и камера, решив,
+    // что ничего не менялось, оставалась в стартовой точке сингулярности
+    const prevStage = useRef(STAGE.SINGULARITY);
     const prevApproach = useRef(approaching);
-    const prevLocation = useRef(location);
+    const prevLocation = useRef(null);
     const look = useRef(new THREE.Vector3(0, 0, 0));
     const aimLookAt = useRef(true);
     const unlockTimer = useRef(null);
@@ -541,6 +548,10 @@ export default function App() {
     // требовать перезагрузки, чтобы её заметить
     useEffect(() => watchReducedMotion(useStore.getState().setCalm), []);
 
+    // Адрес места: `#society/tokyo` открывает путь сразу там, а каждый шаг
+    // переписывает адрес — перезагрузка больше не отбрасывает к взрыву
+    useEffect(() => bindDeepLink(), []);
+
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.
     useEffect(() => {
@@ -725,6 +736,25 @@ export default function App() {
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
             if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter')) return;
 
+            // Цифры — прыжок на уровень по карте пути: 1 — начало, 9 — итог.
+            // По коду клавиши, а не по символу: на русской раскладке тоже
+            const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+            if (digit) {
+                e.preventDefault();
+                useStore.getState().jumpTo(Number(digit[2]) - 1);
+                return;
+            }
+
+            // R — перевернуть открытый фактор (на русской раскладке это «К»)
+            if (e.code === 'KeyR') {
+                const state = useStore.getState();
+                if (state.activeFactorId && !state.scenarioQueue.length) {
+                    e.preventDefault();
+                    state.toggleReverse();
+                }
+                return;
+            }
+
             const forward = FORWARD_KEYS.has(e.key);
             const back = BACK_KEYS.has(e.key);
             if (!forward && !back) return;
@@ -888,6 +918,13 @@ export default function App() {
 
             <Onboarding stage={stage} hidden={shifting || !!activeFactorId || scenarioOpen} light={stage === HUMAN_STAGE} touch={isTouch} />
             <ScenarioJournal light={stage === HUMAN_STAGE} hidden={stage === STAGE.SINGULARITY || shifting} />
+            <JourneyRail light={stage === HUMAN_STAGE} hidden={!isExploded || shifting} />
+            <FactTicker
+                light={stage === HUMAN_STAGE}
+                touch={isTouch}
+                hidden={!isExploded || shifting || !!activeFactorId || scenarioOpen || stage === FINALE_STAGE || approachingEarth}
+            />
+            <GuestBanner />
 
             {/* Подложка под нижней панелью: на песке, снегу и небе без неё текст теряется */}
             <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />
