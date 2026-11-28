@@ -3,6 +3,7 @@ import { useStore } from '../store';
 import { FACTORS_DATA } from '../data/factors';
 import { SCALES, reversedInScale } from '../data/scales';
 import { SCENARIOS, SCENARIO_KINDS } from '../data/scenarios';
+import { worldLink } from '../lib/deeplink';
 
 /** Куда катится собранный мир: по перевесу катастроф, утопий и кино. */
 function verdictOf(found) {
@@ -114,9 +115,16 @@ export default function FinaleSummary() {
         portrait.length ? `В нём: ${portrait.join(', ')}` : '',
     ].filter(Boolean).join('\n');
 
-    const copy = async () => {
+    // Ссылка открывает этот же мир у другого человека (lib/deeplink.js).
+    // На телефоне — системное «Поделиться», иначе текст со ссылкой в буфер.
+    const share = async () => {
+        const url = worldLink(reversed);
         try {
-            await navigator.clipboard.writeText(text);
+            if (navigator.share) {
+                await navigator.share({ title: 'Мой мир — Конструктор реальности', text, url });
+                return;
+            }
+            await navigator.clipboard.writeText(`${text}\n${url}`);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
@@ -176,8 +184,8 @@ export default function FinaleSummary() {
                 <button onClick={save} className="col-span-2 px-5 py-2 rounded-full bg-white text-black text-xs uppercase tracking-wider hover:bg-cyan-200 transition-colors">
                     Сохранить карточку
                 </button>
-                <button onClick={copy} className="px-2 sm:px-5 py-2 border border-white/30 rounded-full text-[11px] sm:text-xs uppercase tracking-wider text-white/70 hover:bg-white hover:text-black transition-colors">
-                    {copied ? 'Скопировано' : 'Скопировать итог'}
+                <button onClick={share} className="px-2 sm:px-5 py-2 border border-white/30 rounded-full text-[11px] sm:text-xs uppercase tracking-wider text-white/70 hover:bg-white hover:text-black transition-colors">
+                    {copied ? 'Ссылка скопирована' : 'Поделиться миром'}
                 </button>
                 <button onClick={resetJourney} className="px-2 sm:px-5 py-2 border border-white/30 rounded-full text-[11px] sm:text-xs uppercase tracking-wider text-white/70 hover:bg-white hover:text-black transition-colors">
                     Пройти путь снова

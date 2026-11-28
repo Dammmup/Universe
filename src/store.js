@@ -94,6 +94,16 @@ export const useStore = create((set, get) => ({
     }),
     clearFactor: () => set({ activeFactorId: null }),
 
+    // Мир, открытый по чужой ссылке: смотреть можно, но в своё хранилище он
+    // не пишется — свой прогресс возвращается одной кнопкой
+    guestWorld: false,
+    openGuestWorld: (ids) => set(() => {
+        const reversedFactors = Object.fromEntries(ids.map((id) => [id, true]));
+        const discoveredScenarios = Object.fromEntries(newlyCompleted(reversedFactors, {}).map((id) => [id, true]));
+        return { guestWorld: true, reversedFactors, discoveredScenarios, scenarioQueue: [], echoes: [], activeFactorId: null };
+    }),
+    leaveGuestWorld: () => set(() => ({ guestWorld: false, ...readProgress(), scenarioQueue: [], echoes: [], activeFactorId: null })),
+
     // Уведомления об эхе на других слоях (data/consequences.js)
     echoes: [],
     dismissEcho: (key) => set((state) => ({ echoes: state.echoes.filter((e) => e.key !== key) })),
@@ -268,6 +278,33 @@ export const useStore = create((set, get) => ({
         get().beginShift(veilKindFor(from, to), { type: 'stage', to, extra });
     },
 
+    /**
+     * Прыжок сразу на нужный уровень — с карты пути, клавишей или по ссылке.
+     * Тот же переход под вуалью, что и шаг колесом, только без промежуточных
+     * слоёв. Между слоями одной планеты вуали нет: глобус доворачивается сам.
+     */
+    jumpTo: (to) => {
+        const state = get();
+        if (state.shift || state.approachingEarth) return;
+        if (to < 0 || to > MAX_STAGE) return;
+        if (to === state.stage) {
+            if (state.location) get().leaveLocation();
+            return;
+        }
+        const from = state.stage;
+        if (!state.location && isEarthStage(from) && isEarthStage(to)) {
+            set((s) => ({ ...enterStage(to, s) }));
+            return;
+        }
+        let kind = VEIL_KIND[`${from}>${to}`];
+        if (!kind) {
+            if (state.location) kind = 'ascend';
+            else if (from === STAGE.SINGULARITY) kind = 'bang';
+            else kind = to > from ? 'dive' : 'ascend';
+        }
+        get().beginShift(kind, { type: 'stage', to });
+    },
+
     triggerBang: () => set((state) => {
         if (state.hasPlayedBang) {
             if (state.shift) return state;
@@ -281,21 +318,23 @@ export const useStore = create((set, get) => ({
         return { isExploded: true, hasPlayedBang: true, activeFactorId: null };
     }),
 
-    resetJourney: () => set({
+    // Из чужого мира «пройти снова» — это начать свой путь: собственный
+    // прогресс возвращается, а не стирается вместе с гостевым
+    resetJourney: () => set((state) => ({
+        ...(state.guestWorld ? readProgress() : { reversedFactors: {}, discoveredScenarios: {} }),
+        guestWorld: false,
         stage: 0,
         isExploded: false,
         hasPlayedBang: false,
         activeFactorId: null,
         bodyLayer: 0,
         location: null,
-        reversedFactors: {},
-        discoveredScenarios: {},
         scenarioQueue: [],
         echoes: [],
         approachingEarth: false,
         freeLook: true,
         shift: null,
-    }),
+    })),
 
     /** Конец пролёта к Земле: подменяем космос на планету под вспышкой атмосферы. */
     finishEarthApproach: () => {
@@ -310,20 +349,27 @@ export const useStore = create((set, get) => ({
 // мир — это то, к чему хочется вернуться. «Пройти путь снова» его сбрасывает.
 const PROGRESS_KEY = 'reality:progress';
 
-try {
-    const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? 'null');
-    if (saved && typeof saved === 'object') {
-        useStore.setState({
-            reversedFactors: saved.reversedFactors ?? {},
-            discoveredScenarios: saved.discoveredScenarios ?? {},
-        });
+function readProgress() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? 'null');
+        if (saved && typeof saved === 'object') {
+            return {
+                reversedFactors: saved.reversedFactors ?? {},
+                discoveredScenarios: saved.discoveredScenarios ?? {},
+            };
+        }
+    } catch {
+        // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-} catch {
-    // Хранилище недоступно или испорчено — начинаем с чистого мира
+    return { reversedFactors: {}, discoveredScenarios: {} };
 }
+
+useStore.setState(readProgress());
 
 let saveTimer = null;
 useStore.subscribe((state, prev) => {
+    // Чужой мир по ссылке не затирает свой
+    if (state.guestWorld) return;
     if (state.reversedFactors === prev.reversedFactors && state.discoveredScenarios === prev.discoveredScenarios) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
