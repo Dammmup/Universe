@@ -1,19 +1,38 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../store';
 
-/** Одно уведомление: живёт шесть секунд и уходит само. */
+/**
+ * Одно уведомление: живёт девять секунд и уходит само. Пока курсор над ним,
+ * таймер стоит — в уведомлении есть действие, и оно не должно исчезнуть
+ * из-под руки.
+ */
 function Echo({ echo, onDone }) {
+    const goToFactor = useStore((st) => st.goToFactor);
+    const [paused, setPaused] = useState(false);
     useEffect(() => {
-        const timer = setTimeout(() => onDone(echo.key), 6000);
+        if (paused) return undefined;
+        const timer = setTimeout(() => onDone(echo.key), 9000);
         return () => clearTimeout(timer);
-    }, [echo.key, onDone]);
+    }, [echo.key, onDone, paused]);
 
     return (
-        <div className="pointer-events-auto flex items-start gap-3 rounded-xl border border-amber-200/20 bg-black/75 px-4 py-3 backdrop-blur-md shadow-lg animate-rise-in">
+        <div
+            onPointerEnter={() => setPaused(true)}
+            onPointerLeave={() => setPaused(false)}
+            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-amber-200/20 bg-black/75 px-4 py-3 backdrop-blur-md shadow-lg animate-rise-in">
             <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300 animate-pulse" />
             <div>
                 <p className="text-[10px] uppercase tracking-[0.3em] text-amber-200/60 mb-1">Эхо на другом слое</p>
                 <p className="text-xs text-white/80 leading-snug">{echo.text}</p>
+                {/* Связь слоёв — дорога: эхо ведёт туда, где оно случилось */}
+                {echo.to && (
+                    <button
+                        onClick={() => { onDone(echo.key); goToFactor(echo.to); }}
+                        className="mt-1.5 text-[10px] uppercase tracking-wider text-amber-200/70 hover:text-amber-100"
+                    >
+                        Посмотреть там →
+                    </button>
+                )}
             </div>
             <button onClick={() => onDone(echo.key)} aria-label="Скрыть" className="text-white/40 hover:text-white text-sm leading-none">×</button>
         </div>
