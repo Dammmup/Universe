@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { prefersReducedMotion } from './lib/motion';
-import { newlyCompleted } from './data/scenarios';
+import { SCENARIOS, newlyCompleted } from './data/scenarios';
 import { echoesOf } from './data/consequences';
 import { MAX_STAGE, STAGE, isEarthStage, isMapStage } from './lib/stages';
 import { BODY_LAYER_COUNT } from './data/bodyLayers';
 import { DEFAULT_MIND_SYSTEM, systemOfFactor } from './data/mind';
+import { placeOf } from './lib/factorPlace';
 
 // Слои пути и их порядок — в lib/stages.js. Мезо-уровень — три слоя одной
 // планеты: общие процессы Земли, природные локации и города.
@@ -74,7 +75,7 @@ export const useStore = create((set, get) => ({
         // Эхо: переворот отзывается на других слоях — зритель должен это
         // увидеть, иначе последствие случится там, где его сейчас нет в кадре
         const echoes = reversedFactors[state.activeFactorId]
-            ? echoesOf(state.activeFactorId).map((l) => ({ key: `${l.from}>${l.to}:${Date.now()}`, text: l.text }))
+            ? echoesOf(state.activeFactorId).map((l) => ({ key: `${l.from}>${l.to}:${Date.now()}`, text: l.text, to: l.to }))
             : [];
         const echoState = echoes.length ? { echoes: [...state.echoes, ...echoes].slice(-4) } : {};
 
@@ -305,6 +306,38 @@ export const useStore = create((set, get) => ({
         get().beginShift(kind, { type: 'stage', to });
     },
 
+    /**
+     * Перелёт к фактору с любого места пути: прыжок на его слой, вход в
+     * локацию или подуровень тела и открытая карточка в конце. Шаги идут
+     * друг за другом — каждый ждёт, пока сойдёт вуаль предыдущего
+     * (см. подписку advanceFactorTrip ниже).
+     */
+    pendingFactor: null,
+    goToFactor: (id) => {
+        const place = placeOf(id);
+        if (!place || get().shift) return;
+        set({ pendingFactor: id, activeFactorId: null, scenarioQueue: [] });
+        advanceFactorTrip();
+    },
+
+    // ─── Подсказки миров ─────────────────────────────────────────────────────
+    // Каждый открытый мир даёт одну подсказку: она раскрывает фактор скрытой
+    // комбинации. Первая подсказка — бесплатно, чтобы было с чего начать.
+    hints: {},
+    revealHint: (scenarioId) => set((state) => {
+        const scenario = SCENARIOS.find((s) => s.id === scenarioId);
+        if (!scenario || state.discoveredScenarios[scenarioId]) return state;
+        const used = Object.values(state.hints).reduce((n, list) => n + list.length, 0);
+        const earned = 1 + Object.keys(state.discoveredScenarios).length;
+        if (used >= earned) return state;
+        const known = state.hints[scenarioId] ?? [];
+        // Сначала — то, что ещё не перевёрнуто: раскрывать уже сделанное бессмысленно
+        const next = scenario.factors.find((f) => !known.includes(f) && !state.reversedFactors[f])
+            ?? scenario.factors.find((f) => !known.includes(f));
+        if (!next) return state;
+        return { hints: { ...state.hints, [scenarioId]: [...known, next] } };
+    }),
+
     triggerBang: () => set((state) => {
         if (state.hasPlayedBang) {
             if (state.shift) return state;
@@ -321,7 +354,7 @@ export const useStore = create((set, get) => ({
     // Из чужого мира «пройти снова» — это начать свой путь: собственный
     // прогресс возвращается, а не стирается вместе с гостевым
     resetJourney: () => set((state) => ({
-        ...(state.guestWorld ? readProgress() : { reversedFactors: {}, discoveredScenarios: {} }),
+        ...(state.guestWorld ? readProgress() : { reversedFactors: {}, discoveredScenarios: {}, hints: {} }),
         guestWorld: false,
         stage: 0,
         isExploded: false,
@@ -356,12 +389,13 @@ function readProgress() {
             return {
                 reversedFactors: saved.reversedFactors ?? {},
                 discoveredScenarios: saved.discoveredScenarios ?? {},
+                hints: saved.hints ?? {},
             };
         }
     } catch {
         // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-    return { reversedFactors: {}, discoveredScenarios: {} };
+    return { reversedFactors: {}, discoveredScenarios: {}, hints: {} };
 }
 
 useStore.setState(readProgress());
@@ -370,18 +404,53 @@ let saveTimer = null;
 useStore.subscribe((state, prev) => {
     // Чужой мир по ссылке не затирает свой
     if (state.guestWorld) return;
-    if (state.reversedFactors === prev.reversedFactors && state.discoveredScenarios === prev.discoveredScenarios) return;
+    if (state.reversedFactors === prev.reversedFactors
+        && state.discoveredScenarios === prev.discoveredScenarios
+        && state.hints === prev.hints) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         try {
             localStorage.setItem(PROGRESS_KEY, JSON.stringify({
                 reversedFactors: state.reversedFactors,
                 discoveredScenarios: state.discoveredScenarios,
+                hints: state.hints,
             }));
         } catch {
             // Приватный режим: прогресс просто не сохранится
         }
     }, 300);
+});
+
+// ─── Перелёт к фактору ──────────────────────────────────────────────────────
+// Один шаг за раз: слой → локация → подуровень тела → карточка. Следующий
+// шаг делается, когда вуаль предыдущего сошла.
+function advanceFactorTrip() {
+    const state = useStore.getState();
+    const id = state.pendingFactor;
+    if (!id || state.shift || state.approachingEarth) return;
+    const place = placeOf(id);
+    if (!place) {
+        useStore.setState({ pendingFactor: null });
+        return;
+    }
+    if (state.stage !== place.stage) {
+        state.jumpTo(place.stage);
+        return;
+    }
+    if (place.location !== state.location) {
+        if (place.location) state.enterLocation(place.location);
+        else state.leaveLocation();
+        return;
+    }
+    if (place.bodyLayer !== null && state.bodyLayer !== place.bodyLayer) state.setBodyLayer(place.bodyLayer);
+    if (place.stage === STAGE.MIND) state.setMindFocus(id);
+    useStore.setState({ pendingFactor: null, activeFactorId: id });
+}
+
+useStore.subscribe((state, prev) => {
+    if (state.pendingFactor && prev.shift && !state.shift) advanceFactorTrip();
+    // Между слоями одной планеты вуали нет — шаг делается сразу
+    else if (state.pendingFactor && !state.shift && state.stage !== prev.stage) setTimeout(advanceFactorTrip, 0);
 });
 
 // В режиме разработки стор доступен из консоли — так можно прыгать по стадиям

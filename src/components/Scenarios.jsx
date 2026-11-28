@@ -85,8 +85,14 @@ export function ScenarioModal() {
  */
 export function ScenarioJournal({ light = false, hidden = false }) {
     const discovered = useStore((s) => s.discoveredScenarios);
+    const hints = useStore((s) => s.hints);
+    const reversed = useStore((s) => s.reversedFactors);
+    const revealHint = useStore((s) => s.revealHint);
+    const goToFactor = useStore((s) => s.goToFactor);
     const [open, setOpen] = useState(false);
     const found = Object.keys(discovered).length;
+    const used = Object.values(hints).reduce((n, list) => n + list.length, 0);
+    const spare = Math.max(0, 1 + found - used);
 
     if (hidden) return null;
 
@@ -107,8 +113,13 @@ export function ScenarioJournal({ light = false, hidden = false }) {
             </div>
             {open && (
                 <div className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/85 p-4 backdrop-blur-xl animate-fade-in">
-                    <p className="text-[10px] uppercase tracking-[0.35em] text-white/40 mb-3">
+                    <p className="text-[10px] uppercase tracking-[0.35em] text-white/40 mb-1">
                         Комбинации факторов
+                    </p>
+                    {/* Подсказка раскрывает один фактор скрытого мира; новые
+                        даются за каждый открытый мир */}
+                    <p className="text-[11px] text-white/45 mb-3 leading-snug">
+                        Подсказок: <span className="text-amber-200/80">{spare}</span> · каждый открытый мир даёт ещё одну
                     </p>
                     <ul className="flex flex-col gap-2">
                         {SCENARIOS.map((s) => {
@@ -117,9 +128,34 @@ export function ScenarioJournal({ light = false, hidden = false }) {
                             return (
                                 <li key={s.id} className="flex items-start gap-2.5 text-xs leading-snug">
                                     <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: isFound ? kind.accent : 'rgba(255,255,255,0.2)' }} />
-                                    {isFound
-                                        ? <span className="text-white/85">{s.title}</span>
-                                        : <span className="text-white/35">??? · нужно факторов: {s.factors.length}</span>}
+                                    {isFound ? (
+                                        <span className="text-white/85">{s.title}</span>
+                                    ) : (
+                                        <span className="flex flex-col gap-1">
+                                            <span className="text-white/35">??? · нужно факторов: {s.factors.length}</span>
+                                            {(hints[s.id] ?? []).length > 0 && (
+                                                <span className="flex flex-wrap gap-1">
+                                                    {hints[s.id].map((id) => (
+                                                        <button
+                                                            key={id}
+                                                            onClick={() => { setOpen(false); goToFactor(id); }}
+                                                            className={`rounded-full border px-2 py-0.5 text-[10px] ${reversed[id]
+                                                                ? 'border-cyan-300/40 text-cyan-200/80'
+                                                                : 'border-amber-200/30 text-amber-100/80 hover:border-amber-200/70'}`}
+                                                            title="Перейти к фактору"
+                                                        >
+                                                            {FACTORS_DATA[id]?.reverseName ?? id}{placeOf(id) ? ` · ${placeOf(id)}` : ''} →
+                                                        </button>
+                                                    ))}
+                                                </span>
+                                            )}
+                                            {spare > 0 && (hints[s.id] ?? []).length < s.factors.length - 1 && (
+                                                <button onClick={() => revealHint(s.id)} className="self-start text-[10px] uppercase tracking-wider text-amber-200/60 hover:text-amber-100">
+                                                    Подсказка
+                                                </button>
+                                            )}
+                                        </span>
+                                    )}
                                 </li>
                             );
                         })}

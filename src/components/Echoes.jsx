@@ -3,6 +3,7 @@ import { useStore } from '../store';
 
 /** Одно уведомление: живёт шесть секунд и уходит само. */
 function Echo({ echo, onDone }) {
+    const goToFactor = useStore((st) => st.goToFactor);
     useEffect(() => {
         const timer = setTimeout(() => onDone(echo.key), 6000);
         return () => clearTimeout(timer);
@@ -14,6 +15,15 @@ function Echo({ echo, onDone }) {
             <div>
                 <p className="text-[10px] uppercase tracking-[0.3em] text-amber-200/60 mb-1">Эхо на другом слое</p>
                 <p className="text-xs text-white/80 leading-snug">{echo.text}</p>
+                {/* Связь слоёв — дорога: эхо ведёт туда, где оно случилось */}
+                {echo.to && (
+                    <button
+                        onClick={() => { onDone(echo.key); goToFactor(echo.to); }}
+                        className="mt-1.5 text-[10px] uppercase tracking-wider text-amber-200/70 hover:text-amber-100"
+                    >
+                        Посмотреть там →
+                    </button>
+                )}
             </div>
             <button onClick={() => onDone(echo.key)} aria-label="Скрыть" className="text-white/40 hover:text-white text-sm leading-none">×</button>
         </div>

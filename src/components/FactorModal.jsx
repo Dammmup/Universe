@@ -25,6 +25,7 @@ export default function FactorModal() {
     const reversedAll = useStore((s) => s.reversedFactors);
     // В «Разуме» карточка уходит вбок: сеть нейронов — главное, что меняет клик
     const docked = useStore((s) => s.stage === STAGE.MIND);
+    const goToFactor = useStore((s) => s.goToFactor);
 
     const factor = activeFactorId ? FACTORS_DATA[activeFactorId] : null;
     const open = !!factor && !blocked;
@@ -111,15 +112,16 @@ export default function FactorModal() {
                 {(incoming.length > 0 || outgoing.length > 0) && (
                     <div className="relative flex flex-col gap-1.5 rounded-xl border border-amber-200/15 bg-amber-200/[0.04] px-4 py-3">
                         <span className="text-[10px] uppercase tracking-[0.3em] text-amber-200/60">Эхо между слоями</span>
+                        {/* Каждая строка — переход туда, откуда пришло или куда уйдёт эхо */}
                         {incoming.map((l) => (
-                            <p key={`in-${l.from}`} className="text-xs text-amber-100/85 leading-snug">
-                                ← Сейчас действует: {l.text}
-                            </p>
+                            <button key={`in-${l.from}`} onClick={() => goToFactor(l.from)} className="text-left text-xs text-amber-100/85 leading-snug hover:text-amber-50">
+                                ← Сейчас действует: {l.text} <span className="text-amber-200/50">· к источнику</span>
+                            </button>
                         ))}
                         {outgoing.map((l) => (
-                            <p key={`out-${l.to}`} className={`text-xs leading-snug ${isReversed ? 'text-white/75' : 'text-white/45'}`}>
-                                → {isReversed ? '' : 'Если перевернуть: '}{l.text}
-                            </p>
+                            <button key={`out-${l.to}`} onClick={() => goToFactor(l.to)} className={`text-left text-xs leading-snug hover:text-white ${isReversed ? 'text-white/75' : 'text-white/45'}`}>
+                                → {isReversed ? '' : 'Если перевернуть: '}{l.text} <span className="text-white/35">· посмотреть</span>
+                            </button>
                         ))}
                     </div>
                 )}
