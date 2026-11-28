@@ -55,10 +55,12 @@ export default function JourneyRail({ light = false, hidden = false }) {
     return (
         <>
             {/* Десктоп: колонка узлов в левом верхнем углу. Ниже, слева внизу,
-                живёт подсказка управления — по центру высоты они сталкивались */}
+                живёт подсказка управления — по центру высоты они сталкивались.
+                На низком экране узлы плотнее, а карта слоем выше подсказки:
+                клик по узлу не должен упираться в её панель */}
             <nav
                 aria-label="Карта пути"
-                className="hidden sm:flex absolute left-5 top-5 z-[55] flex-col gap-0 pointer-events-auto animate-fade-in"
+                className="hidden sm:flex absolute left-5 top-5 z-[65] flex-col gap-0 pointer-events-auto animate-fade-in"
             >
                 {STAGES.map((i) => {
                     const lv = LEVELS[i];
@@ -71,7 +73,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                             disabled={busy || current}
                             aria-current={current ? 'step' : undefined}
                             aria-label={`${STAGE_TITLES[i].title}${c ? `, изменено ${c.count} из ${c.total}` : ''}`}
-                            className="group relative flex items-center gap-3 py-[5px] text-left disabled:cursor-default"
+                            className="group relative flex items-center gap-3 py-[5px] [@media(max-height:760px)]:py-[2px] text-left disabled:cursor-default"
                         >
                             {/* Нить между узлами */}
                             {i < MAX_STAGE && (
@@ -103,7 +105,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                     );
                 })}
                 {level && (
-                    <p className={`mt-2 max-w-[10rem] text-[10px] leading-snug ${muted}`}>{level.what}</p>
+                    <p className={`mt-2 max-w-[10rem] text-[10px] leading-snug [@media(max-height:760px)]:hidden ${muted}`}>{level.what}</p>
                 )}
             </nav>
 

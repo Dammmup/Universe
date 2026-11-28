@@ -20,6 +20,9 @@ async function open(hash = '') {
     await page.evaluate(() => localStorage.setItem('reality:onboarded', '1'));
     return { ctx, page };
 }
+/** Ждать, пока путь придёт в нужное состояние: переходы идут под вуалью и
+ *  на медленной машине растягиваются, фиксированная пауза здесь врёт. */
+const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 60000 }).then(() => true, () => false);
 const state = (page) => page.evaluate(() => {
     const s = window.realityStore.getState();
     return { stage: s.stage, location: s.location, bodyLayer: s.bodyLayer, active: s.activeFactorId, guest: s.guestWorld, hash: window.location.hash };
@@ -31,12 +34,12 @@ const state = (page) => page.evaluate(() => {
     await page.waitForTimeout(2500);
 
     await page.getByRole('button', { name: /^Клетка/ }).click();
-    await page.waitForTimeout(5000);
+    await until(page, () => window.realityStore.getState().stage === 7 && !window.realityStore.getState().shift);
     let s = await state(page);
     expect(s.stage === 7 && s.hash === '#cell', 'узел карты пути ведёт в клетку и пишет адрес');
 
     await page.keyboard.press('Digit6');
-    await page.waitForTimeout(5000);
+    await until(page, () => window.realityStore.getState().stage === 5 && !window.realityStore.getState().shift);
     s = await state(page);
     expect(s.stage === 5, 'клавиша 6 — человек');
 
@@ -46,12 +49,12 @@ const state = (page) => page.evaluate(() => {
     await page.keyboard.press('Escape');
 
     await page.evaluate(() => window.realityStore.getState().goToFactor('desalination'));
-    await page.waitForTimeout(9000);
+    await until(page, () => window.realityStore.getState().activeFactorId === 'desalination');
     s = await state(page);
     expect(s.stage === 4 && s.location === 'dubai' && s.active === 'desalination', 'перелёт к фактору: человек → Дубай с открытой карточкой');
 
     await page.evaluate(() => window.realityStore.getState().goToFactor('breathing'));
-    await page.waitForTimeout(9000);
+    await until(page, () => window.realityStore.getState().activeFactorId === 'breathing');
     s = await state(page);
     expect(s.stage === 5 && s.bodyLayer === 2 && s.active === 'breathing', 'перелёт к фактору: Дубай → органы тела');
     await ctx.close();
@@ -59,7 +62,7 @@ const state = (page) => page.evaluate(() => {
 
 {
     const { ctx, page } = await open('#society/tokyo');
-    await page.waitForTimeout(5000);
+    await until(page, () => window.realityStore.getState().location === 'tokyo');
     const s = await state(page);
     expect(s.stage === 4 && s.location === 'tokyo', 'адрес #society/tokyo открывает Токио');
     await ctx.close();
