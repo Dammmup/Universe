@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useStore } from '../store';
 import { FACTORS_DATA } from '../data/factors';
 import { placeOfFactor } from '../data/locations';
@@ -26,6 +26,7 @@ export default function FactorModal() {
     // В «Разуме» карточка уходит вбок: сеть нейронов — главное, что меняет клик
     const docked = useStore((s) => s.stage === STAGE.MIND);
     const goToFactor = useStore((s) => s.goToFactor);
+    const toggleRef = useRef(null);
 
     const factor = activeFactorId ? FACTORS_DATA[activeFactorId] : null;
     const open = !!factor && !blocked;
@@ -38,6 +39,13 @@ export default function FactorModal() {
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [open, clearFactor]);
+
+    // Фокус — на переключатель: главное действие карточки. После клика мышью
+    // кольцо фокуса не рисуется (:focus-visible), а с клавиатуры Enter сразу
+    // переворачивает фактор
+    useEffect(() => {
+        if (open) toggleRef.current?.focus({ preventScroll: true });
+    }, [open, activeFactorId]);
 
     if (!open) return null;
 
@@ -91,7 +99,9 @@ export default function FactorModal() {
 
                 {/* Переключатель: оба полюса видны, активный подсвечен */}
                 <button
+                    ref={toggleRef}
                     onClick={toggleReverse}
+                    aria-pressed={isReversed}
                     className="relative grid grid-cols-2 rounded-full border border-white/15 bg-black/40 p-1 text-[11px] sm:text-xs uppercase tracking-wider"
                     aria-label={`Переключить на ${isReversed ? factor.name : factor.reverseName}`}
                 >

@@ -47,9 +47,10 @@ function Echo({ echo, onDone }) {
 export default function Echoes() {
     const echoes = useStore((s) => s.echoes);
     const dismiss = useStore((s) => s.dismissEcho);
-    if (!echoes.length) return null;
+    // Контейнер есть всегда: диктор объявляет только то, что появилось внутри
+    // уже существующей живой области
     return (
-        <div className="absolute right-4 top-16 z-[110] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 pointer-events-none">
+        <div aria-live="polite" className="absolute right-4 top-16 z-[110] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 pointer-events-none">
             {echoes.map((e) => <Echo key={e.key} echo={e} onDone={dismiss} />)}
         </div>
     );

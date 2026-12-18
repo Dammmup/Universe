@@ -13,6 +13,8 @@ import Echoes from './components/Echoes';
 import JourneyRail from './components/JourneyRail';
 import FactTicker from './components/FactTicker';
 import GuestBanner from './components/GuestBanner';
+import FactorList from './components/FactorList';
+import { LEVELS, scaleLabel } from './data/levels';
 import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
@@ -782,8 +784,14 @@ export default function App() {
     return (
         <div className={`relative w-screen h-dvh overflow-hidden touch-none font-sans transition-colors duration-[1200ms] ${stage === HUMAN_STAGE ? 'bg-[#e9edf4] text-slate-950' : 'bg-black text-white'}`}>
 
+            {/* Диктору: где ты сейчас. Объявляется при каждой смене слоя */}
+            <p className="sr-only" aria-live="polite">
+                {shifting ? '' : `${STAGE_TITLES[stage].kicker}: ${activePlace ? `${activePlace.title}, ${activePlace.place}` : STAGE_TITLES[stage].title}${LEVELS[stage]?.power !== null && LEVELS[stage] ? `. Масштаб ${scaleLabel(LEVELS[stage].power)}` : ''}`}
+            </p>
+            <FactorList hidden={!isExploded || shifting} />
+
             {/* 3D Canvas */}
-            <div className="absolute inset-0">
+            <div className="absolute inset-0" role="img" aria-label={`Трёхмерная сцена: ${STAGE_TITLES[stage].title}`}>
                 <Canvas
                     /* Смена качества пересоздаёт холст целиком. Safari (и на
                        iPhone) после переключения теней, разрешения или свечения

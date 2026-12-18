@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { FACTORS_DATA } from '../data/factors';
 import { placeOfFactor } from '../data/locations';
@@ -18,10 +18,19 @@ export function ScenarioModal() {
     const total = SCENARIOS.length;
     const found = useStore((s) => Object.keys(s.discoveredScenarios).length);
     const scenario = scenarioById(queue[0]);
+    const continueRef = useRef(null);
+    useEffect(() => {
+        if (scenario) continueRef.current?.focus({ preventScroll: true });
+    }, [scenario]);
 
     useEffect(() => {
         if (!scenario) return undefined;
-        const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') dismiss(); };
+        const onKey = (e) => {
+            // Enter на кнопке нажмёт её сама — второй dismiss пропустил бы
+            // следующий мир в очереди
+            if (e.key === 'Enter' && e.target?.tagName === 'BUTTON') return;
+            if (e.key === 'Escape' || e.key === 'Enter') dismiss();
+        };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [scenario, dismiss]);
@@ -37,6 +46,7 @@ export function ScenarioModal() {
                 className="relative w-full max-w-xl overflow-hidden rounded-3xl border bg-[#06070b]/95 px-6 py-8 sm:px-10 sm:py-10 text-center animate-rise-in"
                 style={{ borderColor: `${kind.accent}55`, boxShadow: `0 0 90px ${kind.glow}` }}
                 role="dialog"
+                aria-modal="true"
                 aria-label={scenario.title}
             >
                 <div
@@ -64,6 +74,7 @@ export function ScenarioModal() {
 
                 <div className="relative flex flex-col sm:flex-row items-center justify-center gap-4">
                     <button
+                        ref={continueRef}
                         onClick={dismiss}
                         className="rounded-full px-7 py-2.5 text-xs uppercase tracking-[0.25em] text-black font-semibold transition-transform hover:scale-105"
                         style={{ background: kind.accent }}
