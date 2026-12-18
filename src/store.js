@@ -341,6 +341,9 @@ export const useStore = create((set, get) => ({
         const earned = 1 + Object.keys(state.discoveredScenarios).length;
         if (used >= earned) return state;
         const known = state.hints[scenarioId] ?? [];
+        // Последний фактор подсказка не раскрывает никогда: мир должен
+        // сложиться руками зрителя, а не журналом
+        if (known.length >= scenario.factors.length - 1) return state;
         // Сначала — то, что ещё не перевёрнуто: раскрывать уже сделанное бессмысленно
         const next = scenario.factors.find((f) => !known.includes(f) && !state.reversedFactors[f])
             ?? scenario.factors.find((f) => !known.includes(f));
@@ -465,6 +468,7 @@ useStore.subscribe((state, prev) => {
 
 // В режиме разработки стор доступен из консоли — так можно прыгать по стадиям
 // и проверять факторы без прохождения всего пути заново.
-if (import.meta.env.DEV) {
+// Проверка window: стор грузится и вне браузера — в тестах логики
+if (import.meta.env.DEV && typeof window !== 'undefined') {
     window.realityStore = useStore;
 }

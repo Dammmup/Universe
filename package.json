@@ -8,6 +8,7 @@
         "build": "vite build",
         "lint": "eslint . --max-warnings 0",
         "check:data": "node scripts/check-data.mjs",
+        "test:logic": "node --test tests/logic.test.mjs",
         "preview": "vite preview",
         "textures": "node scripts/textures.mjs"
     },
