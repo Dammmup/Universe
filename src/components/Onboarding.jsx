@@ -90,11 +90,13 @@ export default function Onboarding({ stage, hidden, light, touch }) {
     return (
         <div className="absolute top-4 left-4 sm:top-auto sm:bottom-10 sm:left-10 z-[60] flex flex-col-reverse sm:flex-col items-start gap-3 pointer-events-none">
             {open && (
-                <div className={`pointer-events-auto w-56 sm:w-64 max-w-[calc(100vw-2rem)] rounded-2xl border p-3 sm:p-5 backdrop-blur-md shadow-lg animate-fade-in ${panel}`}>
+                /* Телефон: панель внизу, над подписью слоя, в две колонки. Сверху
+                   слева она закрывала Землю — главный объект космоса */
+                <div className={`pointer-events-auto w-56 sm:w-64 max-w-[calc(100vw-2rem)] rounded-2xl border p-3 sm:p-5 backdrop-blur-md shadow-lg animate-fade-in max-sm:fixed max-sm:inset-x-4 max-sm:bottom-[8.5rem] max-sm:w-auto max-sm:max-w-none ${panel}`}>
                     <p className={`text-[10px] uppercase tracking-[0.4em] mb-2.5 sm:mb-4 ${muted}`}>
                         Как это работает
                     </p>
-                    <ul className="flex flex-col gap-1.5 sm:gap-3 mb-3 sm:mb-5">
+                    <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:flex sm:flex-col sm:gap-3 mb-3 sm:mb-5">
                         {hints.map((hint) => (
                             <li key={hint.gesture} className="text-[11px] sm:text-xs leading-snug">
                                 <span className={`font-medium ${accent}`}>{hint.gesture}</span>
