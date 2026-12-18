@@ -4,6 +4,70 @@ import { FACTORS_DATA } from '../data/factors';
 import { placeOfFactor } from '../data/locations';
 import { SCENARIOS, SCENARIO_KINDS, scenarioById } from '../data/scenarios';
 import { QualityToggle, SoundToggle } from './Sound';
+import { placeOf as placeInPath } from '../lib/factorPlace';
+import { LEVELS } from '../data/levels';
+import { MAX_STAGE } from '../lib/stages';
+
+/**
+ * Все факторы пути по уровням. Без этого списка 142 фактора были разбросаны
+ * по девяти сценам и тринадцати диорамам, и узнать, что ещё не тронуто,
+ * можно было только обходом. Строка — переход к фактору.
+ */
+function FactorIndex({ reversed, onGo }) {
+    const stage = useStore((s) => s.stage);
+    const groups = React.useMemo(() => {
+        const byStage = Array.from({ length: MAX_STAGE + 1 }, () => []);
+        Object.keys(FACTORS_DATA).forEach((id) => {
+            const place = placeInPath(id);
+            if (place) byStage[place.stage].push({ id, place });
+        });
+        return byStage
+            .map((items, i) => ({ stage: i, items }))
+            .filter((g) => g.items.length);
+    }, []);
+
+    return (
+        <div className="flex flex-col gap-1.5">
+            {groups.map((g) => {
+                const done = g.items.filter((f) => reversed[f.id]).length;
+                const level = LEVELS[g.stage];
+                return (
+                    <details key={g.stage} open={g.stage === stage} className="group rounded-lg">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs hover:bg-white/5">
+                            <span className="flex items-center gap-2">
+                                <span className="h-1.5 w-1.5 rounded-full" style={{ background: level.tone }} />
+                                <span className="uppercase tracking-wider text-white/75">{level.short}</span>
+                            </span>
+                            <span className="text-[10px] text-white/40">{done}/{g.items.length}</span>
+                        </summary>
+                        <ul className="mt-1 flex flex-col gap-0.5 pl-3.5">
+                            {g.items.map(({ id, place }) => {
+                                const on = !!reversed[id];
+                                const f = FACTORS_DATA[id];
+                                return (
+                                    <li key={id}>
+                                        <button
+                                            onClick={() => onGo(id)}
+                                            className="flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-white/5"
+                                        >
+                                            <span className={on ? 'text-cyan-200/90' : 'text-white/65'}>
+                                                {on ? f.reverseName : f.name}
+                                                <span className="sr-only">{on ? ' — перевёрнут' : ''}</span>
+                                            </span>
+                                            {place.location && (
+                                                <span className="shrink-0 text-[10px] text-white/30">{place.label.split(' · ')[0]}</span>
+                                            )}
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </details>
+                );
+            })}
+        </div>
+    );
+}
 
 const placeOf = (factorId) => placeOfFactor(factorId)?.title ?? null;
 
@@ -101,7 +165,13 @@ export function ScenarioJournal({ light = false, hidden = false }) {
     const revealHint = useStore((s) => s.revealHint);
     const goToFactor = useStore((s) => s.goToFactor);
     const [open, setOpen] = useState(false);
+    const [tab, setTab] = useState('worlds');
     const found = Object.keys(discovered).length;
+    // Считаем только факторы, у которых есть место в пути: заготовки без
+    // сцены в список не попадают и не должны портить счёт
+    const placed = React.useMemo(() => Object.keys(FACTORS_DATA).filter((id) => placeInPath(id)), []);
+    const flipped = placed.filter((id) => reversed[id]).length;
+    const totalFactors = placed.length;
     const used = Object.values(hints).reduce((n, list) => n + list.length, 0);
     const spare = Math.max(0, 1 + found - used);
 
@@ -125,6 +195,23 @@ export function ScenarioJournal({ light = false, hidden = false }) {
             </div>
             {open && (
                 <div className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/85 p-4 backdrop-blur-xl animate-fade-in">
+                    {/* Две вкладки: миры-комбинации и все факторы пути */}
+                    <div role="tablist" className="mb-3 grid grid-cols-2 rounded-full border border-white/15 p-0.5 text-[10px] uppercase tracking-wider">
+                        {[['worlds', `Миры ${found}/${SCENARIOS.length}`], ['factors', `Факторы ${flipped}/${totalFactors}`]].map(([id, label]) => (
+                            <button
+                                key={id}
+                                role="tab"
+                                aria-selected={tab === id}
+                                onClick={() => setTab(id)}
+                                className={`rounded-full px-2 py-1 transition-colors ${tab === id ? 'bg-white text-black' : 'text-white/55 hover:text-white'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    {tab === 'factors' && <FactorIndex reversed={reversed} onGo={(id) => { setOpen(false); goToFactor(id); }} />}
+                    {tab === 'worlds' && (
+                    <>
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/40 mb-1">
                         Комбинации факторов
                     </p>
@@ -172,6 +259,8 @@ export function ScenarioJournal({ light = false, hidden = false }) {
                             );
                         })}
                     </ul>
+                    </>
+                    )}
                 </div>
             )}
         </div>
