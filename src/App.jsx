@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
@@ -14,6 +14,8 @@ import JourneyRail from './components/JourneyRail';
 import FactTicker from './components/FactTicker';
 import GuestBanner from './components/GuestBanner';
 import FactorList from './components/FactorList';
+import SceneBoundary from './components/SceneBoundary';
+import { lazyWithRetry } from './lib/lazyRetry';
 import { LEVELS, scaleLabel } from './data/levels';
 import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
@@ -36,14 +38,14 @@ const loadMind = () => import('./scenes/Mind');
 const loadFinale = () => import('./scenes/Finale');
 const loadLocation = () => import('./scenes/Location');
 
-const BigBang = lazy(loadBigBang);
-const Cosmos = lazy(loadCosmos);
-const Planet = lazy(loadPlanet);
-const MicroCosmos = lazy(loadMicroCosmos);
-const HumanBody = lazy(loadHumanBody);
-const Mind = lazy(loadMind);
-const Finale = lazy(loadFinale);
-const Location = lazy(loadLocation);
+const BigBang = lazyWithRetry(loadBigBang);
+const Cosmos = lazyWithRetry(loadCosmos);
+const Planet = lazyWithRetry(loadPlanet);
+const MicroCosmos = lazyWithRetry(loadMicroCosmos);
+const HumanBody = lazyWithRetry(loadHumanBody);
+const Mind = lazyWithRetry(loadMind);
+const Finale = lazyWithRetry(loadFinale);
+const Location = lazyWithRetry(loadLocation);
 
 /**
  * Порядок слоёв — в lib/stages.js. Человек стоит перед клеткой: масштаб
@@ -865,6 +867,7 @@ export default function App() {
                         />
                     )}
 
+                    <SceneBoundary resetKey={`${stage}:${location ?? ''}`}>
                     <Suspense fallback={
                         <Html center>
                             <div className="flex flex-col items-center justify-center text-white">
@@ -882,6 +885,7 @@ export default function App() {
                         {stage === CELL_STAGE && <MicroCosmos />}
                         {stage === FINALE_STAGE && <Finale />}
                     </Suspense>
+                    </SceneBoundary>
 
                     {/* Вуаль рисуется последней и накрывает стык слоёв */}
                     <SceneVeil />
