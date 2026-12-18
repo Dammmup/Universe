@@ -23,7 +23,7 @@ export default function FactorModal() {
     const discovered = useStore((s) => s.discoveredScenarios);
     const blocked = useStore((s) => s.scenarioQueue.length > 0);
     const reversedAll = useStore((s) => s.reversedFactors);
-    // В «Разуме» карточка уходит вбок: сеть нейронов — главное, что меняет клик
+    // В «Разуме» карточка по центру высоты: сеть нейронов занимает весь кадр
     const docked = useStore((s) => s.stage === STAGE.MIND);
     const goToFactor = useStore((s) => s.goToFactor);
     const toggleRef = useRef(null);
@@ -58,13 +58,20 @@ export default function FactorModal() {
 
     return (
         <div
-            className={docked
-                ? 'absolute right-4 top-1/2 -translate-y-1/2 z-[100] w-[calc(100vw-2rem)] max-w-sm pointer-events-auto animate-fade-in max-h-[80vh] overflow-y-auto'
-                : 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg pointer-events-auto animate-fade-in'}
+            /* На десктопе карточка всегда сбоку, в правом нижнем углу: по
+               центру она закрывала ровно то, что меняет переключатель, —
+               перевернул фактор и не видишь, что стало с миром. На телефоне
+               места сбоку нет: по центру, с прокруткой */
+            className={`absolute z-[100] w-[calc(100vw-2rem)] pointer-events-auto animate-fade-in overflow-y-auto max-h-[80dvh]
+                top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-w-lg
+                sm:left-auto sm:right-5 sm:translate-x-0 sm:max-w-sm
+                ${docked
+                    ? 'sm:top-1/2 sm:-translate-y-1/2'
+                    : 'sm:top-auto sm:bottom-6 sm:translate-y-0 sm:max-h-[calc(100dvh-8rem)]'}`}
             role="dialog"
             aria-label={isReversed ? factor.reverseName : factor.name}
         >
-            <div className={`relative overflow-hidden rounded-2xl border bg-[#07080d]/90 backdrop-blur-xl p-5 sm:p-7 flex flex-col gap-4 transition-shadow duration-700 ${isReversed
+            <div className={`relative overflow-hidden rounded-2xl border bg-[#07080d]/[0.97] sm:bg-[#07080d]/90 backdrop-blur-xl p-5 sm:p-7 flex flex-col gap-4 transition-shadow duration-700 ${isReversed
                 ? 'border-cyan-300/25 shadow-[0_0_60px_rgba(80,220,255,0.18)]'
                 : 'border-fuchsia-300/25 shadow-[0_0_60px_rgba(240,120,255,0.16)]'}`}
             >
