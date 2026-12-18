@@ -65,3 +65,44 @@ export const MOON_TEXTURE = texturePath('moon');
 if (import.meta.env.DEV) {
     console.info(`[textures] набор: ${TEXTURE_TIER}`);
 }
+
+// ─── Режим качества рендера ─────────────────────────────────────────────────
+// Отдельно от набора текстур: текстуры выбираются один раз по железу, а режим
+// может упасть на ходу (PerformanceMonitor) или смениться кнопкой.
+//
+// Ручной выбор помнится между визитами (localStorage). Автоматическое падение —
+// только до конца сессии (sessionStorage): разовая просадка при загрузке не
+// должна навсегда запирать сильную машину в лёгком режиме, а слабой не нужно
+// каждый раз заново пересоздавать холст на первом же слое.
+const QUALITY_KEY = 'reality:quality';
+
+function safeGet(storage) {
+    try {
+        return storage.getItem(QUALITY_KEY);
+    } catch {
+        return null;
+    }
+}
+
+function safeSet(storage, value) {
+    try {
+        storage.setItem(QUALITY_KEY, value);
+    } catch {
+        // Хранилище недоступно — режим просто не запомнится
+    }
+}
+
+export function initialQuality() {
+    if (typeof window === 'undefined') return 'high';
+    const forced = new URLSearchParams(window.location.search).get('quality');
+    if (forced === 'low' || forced === 'high') return forced;
+    const chosen = safeGet(window.localStorage) ?? safeGet(window.sessionStorage);
+    return chosen === 'low' ? 'low' : 'high';
+}
+
+/** manual — выбор зрителя кнопкой; иначе это падение по просадке кадров. */
+export function rememberQuality(quality, manual) {
+    if (typeof window === 'undefined') return;
+    if (manual) safeSet(window.localStorage, quality);
+    else safeSet(window.sessionStorage, quality);
+}

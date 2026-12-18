@@ -109,3 +109,26 @@ export function SoundToggle({ light = false }) {
         </button>
     );
 }
+
+/**
+ * Кнопка «Качество»: лёгкий режим без теней и свечения, с меньшим числом
+ * деревьев в диорамах. Выбор помнится между визитами; смена пересоздаёт холст.
+ */
+export function QualityToggle({ light = false }) {
+    const quality = useStore((s) => s.quality);
+    const setQuality = useStore((s) => s.setQuality);
+    const low = quality === 'low';
+    const chip = light
+        ? 'border-slate-300 bg-white/75 text-slate-600 hover:text-slate-950'
+        : 'border-white/20 bg-black/50 text-white/60 hover:text-white';
+    return (
+        <button
+            onClick={() => setQuality(low ? 'high' : 'low', true)}
+            aria-pressed={!low}
+            title={low ? 'Лёгкий режим: без теней и свечения. Нажми — полное качество' : 'Полное качество. Нажми — лёгкий режим для слабой машины'}
+            className={`pointer-events-auto hidden sm:block rounded-full border px-3.5 py-1.5 text-[10px] sm:text-[11px] uppercase tracking-[0.25em] backdrop-blur-md transition-colors ${chip}`}
+        >
+            {low ? 'Лёгкий' : 'HD'}
+        </button>
+    );
+}

@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { FACTORS_DATA } from '../data/factors';
 import { placeOfFactor } from '../data/locations';
 import { SCENARIOS, SCENARIO_KINDS, scenarioById } from '../data/scenarios';
-import { SoundToggle } from './Sound';
+import { QualityToggle, SoundToggle } from './Sound';
 
 const placeOf = (factorId) => placeOfFactor(factorId)?.title ?? null;
 
@@ -103,6 +103,7 @@ export function ScenarioJournal({ light = false, hidden = false }) {
     return (
         <div className="absolute top-4 right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none">
             <div className="flex items-center gap-2">
+            <QualityToggle light={light} />
             <SoundToggle light={light} />
             <button
                 onClick={() => setOpen((v) => !v)}

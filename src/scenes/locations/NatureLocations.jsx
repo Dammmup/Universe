@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useStore } from '../../store';
 import { fbm, noise2, ridged } from '../../lib/noise';
 import { auroraFragment, auroraVertex } from '../../lib/shaders/aurora';
 import {
@@ -59,13 +60,18 @@ export function Jungle() {
     const drought = useReversed('tropicalRain');
     const logged = useReversed('canopy');
     const extinct = useReversed('wildlife');
+    // Джунгли — самая тяжёлая диорама: около полумиллиона треугольников в
+    // полном качестве. В лёгком режиме деревьев и кустов меньше, крона грубее —
+    // лес остаётся лесом, а кадр не проседает. Режим читается при монтаже:
+    // его смена всё равно пересоздаёт холст.
+    const low = useStore.getState().quality === 'low';
 
     const treeGeo = useMemo(() => mergeParts([
-        { geo: new THREE.CylinderGeometry(0.16, 0.3, 5, 8), color: '#5a4630', pos: [0, 2.5, 0], shade: [0.6, 1] },
-        { geo: lumpyBlob(1.9, 2, 0.2, 1.3), color: '#ffffff', pos: [0, 5.3, 0], scale: [1, 0.55, 1], shade: [0.45, 1.15] },
+        { geo: new THREE.CylinderGeometry(0.16, 0.3, 5, low ? 6 : 8), color: '#5a4630', pos: [0, 2.5, 0], shade: [0.6, 1] },
+        { geo: lumpyBlob(1.9, low ? 1 : 2, 0.2, 1.3), color: '#ffffff', pos: [0, 5.3, 0], scale: [1, 0.55, 1], shade: [0.45, 1.15] },
         { geo: lumpyBlob(1.2, 1, 0.18, 4.1), color: '#e8ffe8', pos: [0.95, 5.85, 0.4], scale: [1, 0.62, 1], shade: [0.5, 1.2] },
         { geo: lumpyBlob(1.0, 1, 0.18, 7.7), color: '#f0fff0', pos: [-0.8, 5.7, -0.6], scale: [1, 0.6, 1], shade: [0.5, 1.15] },
-    ]), []);
+    ]), [low]);
     const bushGeo = useMemo(() => lumpyBlob(1, 1, 0.22, 2.2), []);
     const stumpGeo = useMemo(() => new THREE.CylinderGeometry(0.3, 0.36, 0.5, 6).translate(0, 0.25, 0), []);
     const mat = useVertexMaterial({}, { sway: 1 });
@@ -75,7 +81,7 @@ export function Jungle() {
         const rand = seededRandom(0x1a6e);
         const trees = [];
         const stumps = [];
-        scatter(rand, 950, [-68, 68], [-68, 26], (x, z) => Math.abs(z - riverZ(x)) > 5.2).forEach(([x, z]) => {
+        scatter(rand, low ? 560 : 950, [-68, 68], [-68, 26], (x, z) => Math.abs(z - riverZ(x)) > 5.2).forEach(([x, z]) => {
             const emergent = rand() < 0.06;
             const k = emergent ? 1.7 + rand() * 0.5 : 0.75 + rand() * 0.55;
             const color = new THREE.Color().setHSL(0.27 + rand() * 0.1, 0.55 + rand() * 0.2, 0.2 + rand() * 0.12);
@@ -89,7 +95,7 @@ export function Jungle() {
             });
             if (clearing) stumps.push({ p: [x, y, z], s: [k, k, k], r: rand() * 6.28, c: '#6b5234', d });
         });
-        const bushes = scatter(rand, 700, [-66, 66], [-66, 28], (x, z) => Math.abs(z - riverZ(x)) > 4.4).map(([x, z]) => {
+        const bushes = scatter(rand, low ? 380 : 700, [-66, 66], [-66, 28], (x, z) => Math.abs(z - riverZ(x)) > 4.4).map(([x, z]) => {
             const k = 0.5 + rand() * 0.8;
             return {
                 p: [x, jungleHeight(x, z), z], s: [k * 1.4, k, k * 1.4], r: rand() * 6.28,
@@ -99,7 +105,7 @@ export function Jungle() {
             };
         });
         return { trees, bushes, stumps };
-    }, []);
+    }, [low]);
 
     const paint = (x, z, y, slope, c) => {
         const n = fbm(x * 0.18, z * 0.18, 2, 5);
@@ -161,7 +167,7 @@ export function Jungle() {
             <InstancedSet geometry={stumpGeo} material={plainMat} items={stumps} hidden={!logged} castShadow={false} />
 
             {/* Влажность: ливень и туман над кронами — лес сам делает свой дождь */}
-            <Rain amount={drought ? 0 : 0.75} count={1300} />
+            <Rain amount={drought ? 0 : 0.75} count={low ? 700 : 1300} />
             <Particles
                 mode="float" count={70} area={[110, 5, 80]} center={[0, 9, -20]} size={9}
                 color="#e8f2ea" opacity={0.09} additive={false} amount={drought ? 0 : 1} speed={0.25} seed={2}

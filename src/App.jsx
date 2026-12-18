@@ -481,10 +481,9 @@ export default function App() {
     // Сенсорный экран меняет и управление, и формулировки подсказок: «скролль»
     // и «наведи курсор» на телефоне ничего не значат
     // Режим качества: высокий по умолчанию, низкий — если кадры проседают
-    // (PerformanceMonitor ниже) или задан вручную: ?quality=low
-    const [quality, setQuality] = useState(() => (
-        typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('quality') === 'low' ? 'low' : 'high'
-    ));
+    // (PerformanceMonitor ниже), выбран кнопкой «Качество» или задан ?quality=low.
+    // Живёт в сторе: сцены читают его при монтаже (lib/quality.js помнит выбор)
+    const quality = useStore((s) => s.quality);
     const lowQuality = quality === 'low';
 
     // Следим за сменой, а не читаем один раз: в адаптивном режиме браузера
@@ -885,7 +884,11 @@ export default function App() {
                         чтобы светились огни и лава, а не весь горизонт */}
                     {/* Слабая машина: если кадров стабильно мало, падают
                         разрешение, тени и свечение — сцена остаётся плавной */}
-                    <PerformanceMonitor flipflops={2} onDecline={() => setQuality('low')} onFallback={() => setQuality('low')} />
+                    <PerformanceMonitor
+                        flipflops={2}
+                        onDecline={() => useStore.getState().setQuality('low')}
+                        onFallback={() => useStore.getState().setQuality('low')}
+                    />
                     <PostFX
                         bloomStrength={lowQuality ? 0 : (stage === HUMAN_STAGE ? 0.32 : (location ? 0.42 : 0.5))}
                         bloomThreshold={stage === HUMAN_STAGE ? 1.15 : (location ? 0.95 : 0.85)}

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { prefersReducedMotion } from './lib/motion';
+import { initialQuality, rememberQuality } from './lib/quality';
 import { SCENARIOS, newlyCompleted } from './data/scenarios';
 import { echoesOf } from './data/consequences';
 import { MAX_STAGE, STAGE, isEarthStage, isMapStage } from './lib/stages';
@@ -172,6 +173,15 @@ export const useStore = create((set, get) => ({
     // происходит ровно в середине, под непрозрачной вуалью.
     shift: null,
     setFreeLook: (freeLook) => set({ freeLook }),
+
+    // Режим качества: 'high' или 'low'. Смена пересоздаёт холст (App.jsx), и
+    // сцены читают его при монтаже — например, джунгли сажают меньше деревьев.
+    quality: initialQuality(),
+    setQuality: (quality, manual = false) => set((state) => {
+        if (state.quality === quality) return state;
+        rememberQuality(quality, manual);
+        return { quality };
+    }),
 
     // Спокойный режим: система просит меньше движения (prefers-reduced-motion)
     // или зритель попросил сам через ?calm=1. Переходы остаются, но короче и
