@@ -19,7 +19,7 @@ function verdictOf(found) {
 }
 
 /** Карточка-картинка итога 1080×1350 — чтобы сохранить или отправить. */
-function drawCard({ reversedIds, found, perScale, verdict }) {
+function drawCard({ reversedIds, found, perScale, verdict, link }) {
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
     canvas.height = 1350;
@@ -76,16 +76,63 @@ function drawCard({ reversedIds, found, perScale, verdict }) {
     ctx.font = '26px Roboto, sans-serif';
     ctx.fillText(`МИРЫ: ${found.length} ИЗ ${SCENARIOS.length}`, 80, y);
     y += 50;
-    found.slice(0, 8).forEach((s) => {
+    found.slice(0, 5).forEach((s) => {
         ctx.fillStyle = SCENARIO_KINDS[s.kind].accent;
         ctx.font = '34px Roboto, sans-serif';
         ctx.fillText(s.title, 80, y);
         y += 50;
     });
+    if (found.length > 5) {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.font = '26px Roboto, sans-serif';
+        ctx.fillText(`и ещё ${found.length - 5}`, 80, y);
+        y += 44;
+    }
+
+    // Что именно перевёрнуто — двумя колонками, сколько влезет до ссылки
+    if (reversedIds.length) {
+        y += 30;
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.font = '26px Roboto, sans-serif';
+        ctx.fillText('В ЭТОМ МИРЕ', 80, y);
+        y += 46;
+        const rows = Math.max(0, Math.floor((1120 - y) / 40));
+        const names = reversedIds.map((id) => FACTORS_DATA[id]?.reverseName).filter(Boolean);
+        const fit = names.slice(0, rows * 2);
+        ctx.font = '28px Roboto, sans-serif';
+        ctx.fillStyle = 'rgba(150,230,255,0.8)';
+        fit.forEach((name, i) => {
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            const text = ctx.measureText(name).width > 440 ? `${name.slice(0, 26)}…` : name;
+            ctx.fillText(text, 80 + col * 470, y + row * 40);
+        });
+        if (names.length > fit.length && rows > 0) {
+            ctx.fillStyle = 'rgba(255,255,255,0.4)';
+            ctx.font = '24px Roboto, sans-serif';
+            ctx.fillText(`и ещё ${names.length - fit.length}`, 80, y + rows * 40);
+        }
+    }
 
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     ctx.font = '24px Roboto, sans-serif';
     wrap(`Перевёрнуто факторов: ${reversedIds.length}`, 80, 1270, 920, 32);
+
+    // Ссылка на этот же мир: картинку можно переслать, и по ней мир откроется
+    // у другого человека. Длинный адрес режется по символам, а не по словам
+    if (link) {
+        ctx.fillStyle = 'rgba(160,210,255,0.55)';
+        ctx.font = '20px Roboto, sans-serif';
+        const lines = [];
+        let line = '';
+        for (const ch of link) {
+            if (ctx.measureText(line + ch).width > 920) { lines.push(line); line = ch; } else line += ch;
+        }
+        if (line) lines.push(line);
+        // Обрезанная ссылка открыла бы не тот мир — длинную не печатаем вовсе
+        const shown = lines.length <= 3 ? lines : ['Ссылка на этот мир — кнопка «Поделиться миром» в итоге пути'];
+        shown.forEach((l, i) => ctx.fillText(l, 80, 1200 - (shown.length - 1 - i) * 26));
+    }
     return canvas.toDataURL('image/png');
 }
 
@@ -134,7 +181,7 @@ export default function FinaleSummary() {
 
     const save = () => {
         const link = document.createElement('a');
-        link.href = drawCard({ reversedIds, found, perScale, verdict });
+        link.href = drawCard({ reversedIds, found, perScale, verdict, link: worldLink(reversed) });
         link.download = 'moy-mir.png';
         link.click();
     };
