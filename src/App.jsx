@@ -14,6 +14,7 @@ import JourneyRail from './components/JourneyRail';
 import FactTicker from './components/FactTicker';
 import GuestBanner from './components/GuestBanner';
 import FactorList from './components/FactorList';
+import AchievementToasts from './components/AchievementToasts';
 import SceneBoundary from './components/SceneBoundary';
 import { lazyWithRetry } from './lib/lazyRetry';
 import { LEVELS, scaleLabel } from './data/levels';
@@ -940,6 +941,7 @@ export default function App() {
                 hidden={!isExploded || shifting || !!activeFactorId || scenarioOpen || stage === FINALE_STAGE || approachingEarth}
             />
             <GuestBanner />
+            <AchievementToasts />
 
             {/* Подложка под нижней панелью: на песке, снегу и небе без неё текст теряется */}
             <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />

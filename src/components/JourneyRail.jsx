@@ -46,6 +46,8 @@ export default function JourneyRail({ light = false, hidden = false }) {
     const busy = useStore((s) => !!s.shift || s.approachingEarth);
     const jumpTo = useStore((s) => s.jumpTo);
     const counts = useCounts();
+    // Где уже был — узел ярче; непосещённые слои приглушены
+    const visited = useStore((s) => s.visited.stages);
 
     if (hidden) return null;
     const level = LEVELS[stage];
@@ -72,7 +74,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                             onClick={() => jumpTo(i)}
                             disabled={busy || current}
                             aria-current={current ? 'step' : undefined}
-                            aria-label={`${STAGE_TITLES[i].title}${c ? `, изменено ${c.count} из ${c.total}` : ''}`}
+                            aria-label={`${STAGE_TITLES[i].title}${c ? `, изменено ${c.count} из ${c.total}` : ''}${visited[i] ? '' : ', ещё не был'}`}
                             className="group relative flex items-center gap-3 py-[5px] [@media(max-height:760px)]:py-[2px] text-left disabled:cursor-default"
                         >
                             {/* Нить между узлами */}
@@ -80,7 +82,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                                 <span className={`absolute left-[5px] top-1/2 h-full w-px ${light ? 'bg-slate-400/40' : 'bg-white/15'}`} />
                             )}
                             <span
-                                className={`relative z-10 block shrink-0 rounded-full transition-all duration-500 ${current ? 'h-[11px] w-[11px]' : 'h-[7px] w-[7px] mx-[2px] opacity-60 group-hover:opacity-100 group-hover:scale-125'}`}
+                                className={`relative z-10 block shrink-0 rounded-full transition-all duration-500 ${current ? 'h-[11px] w-[11px]' : `h-[7px] w-[7px] mx-[2px] ${visited[i] ? 'opacity-70' : 'opacity-30'} group-hover:opacity-100 group-hover:scale-125`}`}
                                 style={{
                                     background: c && c.count > 0 ? lv.tone : (current ? lv.tone : 'transparent'),
                                     border: `1px solid ${lv.tone}`,
@@ -116,7 +118,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                         <span
                             key={i}
                             className={`block rounded-full transition-all duration-500 ${i === stage ? 'h-2 w-2' : 'h-1.5 w-1.5 opacity-50'}`}
-                            style={{ background: i <= stage ? LEVELS[i].tone : 'transparent', border: `1px solid ${LEVELS[i].tone}` }}
+                            style={{ background: visited[i] || i === stage ? LEVELS[i].tone : 'transparent', border: `1px solid ${LEVELS[i].tone}` }}
                         />
                     ))}
                 </div>

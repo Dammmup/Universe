@@ -7,6 +7,7 @@ import { MAX_STAGE, STAGE, isEarthStage, isMapStage } from './lib/stages';
 import { BODY_LAYER_COUNT } from './data/bodyLayers';
 import { DEFAULT_MIND_SYSTEM, systemOfFactor } from './data/mind';
 import { placeOf } from './lib/factorPlace';
+import { newlyEarned } from './data/achievements';
 
 // Слои пути и их порядок — в lib/stages.js. Мезо-уровень — три слоя одной
 // планеты: общие процессы Земли, природные локации и города.
@@ -330,6 +331,15 @@ export const useStore = create((set, get) => ({
         advanceFactorTrip();
     },
 
+    // ─── Исследование и цели (data/achievements.js) ──────────────────────────
+    // Где зритель уже побывал и какие цели получил. Переживают «Пройти путь
+    // снова»: это история зрителя, а не свойство текущего мира.
+    visited: { stages: {}, locations: {} },
+    achievements: {},
+    // Очередь коротких уведомлений о новых целях
+    toasts: [],
+    dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t !== id) })),
+
     // ─── Подсказки миров ─────────────────────────────────────────────────────
     // Каждый открытый мир даёт одну подсказку: она раскрывает фактор скрытой
     // комбинации. Первая подсказка — бесплатно, чтобы было с чего начать.
@@ -403,12 +413,14 @@ function readProgress() {
                 reversedFactors: saved.reversedFactors ?? {},
                 discoveredScenarios: saved.discoveredScenarios ?? {},
                 hints: saved.hints ?? {},
+                visited: { stages: saved.visited?.stages ?? {}, locations: saved.visited?.locations ?? {} },
+                achievements: saved.achievements ?? {},
             };
         }
     } catch {
         // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-    return { reversedFactors: {}, discoveredScenarios: {}, hints: {} };
+    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {} };
 }
 
 useStore.setState(readProgress());
@@ -419,7 +431,9 @@ useStore.subscribe((state, prev) => {
     if (state.guestWorld) return;
     if (state.reversedFactors === prev.reversedFactors
         && state.discoveredScenarios === prev.discoveredScenarios
-        && state.hints === prev.hints) return;
+        && state.hints === prev.hints
+        && state.visited === prev.visited
+        && state.achievements === prev.achievements) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         try {
@@ -427,6 +441,8 @@ useStore.subscribe((state, prev) => {
                 reversedFactors: state.reversedFactors,
                 discoveredScenarios: state.discoveredScenarios,
                 hints: state.hints,
+                visited: state.visited,
+                achievements: state.achievements,
             }));
         } catch {
             // Приватный режим: прогресс просто не сохранится
@@ -464,6 +480,38 @@ useStore.subscribe((state, prev) => {
     if (state.pendingFactor && prev.shift && !state.shift) advanceFactorTrip();
     // Между слоями одной планеты вуали нет — шаг делается сразу
     else if (state.pendingFactor && !state.shift && state.stage !== prev.stage) setTimeout(advanceFactorTrip, 0);
+});
+
+// ─── Исследование и цели ────────────────────────────────────────────────────
+// Посещение отмечается, когда кадр открылся (вуаль сошла), — пролёт сквозь
+// слой под вуалью посещением не считается.
+useStore.subscribe((state, prev) => {
+    if (state.shift || state.guestWorld) return;
+    const stageNew = state.stage !== prev.stage || (prev.shift && !state.shift)
+        // Сингулярность считается пройденной в момент взрыва: с неё путь
+        // начинается, и смены слоя здесь нет
+        || (state.isExploded && !prev.isExploded);
+    const markStage = stageNew && !state.visited.stages[state.stage];
+    const markLoc = state.location && !state.visited.locations[state.location];
+    if (markStage || markLoc) {
+        useStore.setState({
+            visited: {
+                stages: markStage ? { ...state.visited.stages, [state.stage]: true } : state.visited.stages,
+                locations: markLoc ? { ...state.visited.locations, [state.location]: true } : state.visited.locations,
+            },
+        });
+        return;
+    }
+    if (state.reversedFactors === prev.reversedFactors
+        && state.discoveredScenarios === prev.discoveredScenarios
+        && state.visited === prev.visited) return;
+    const fresh = newlyEarned(state);
+    if (!fresh.length) return;
+    const now = Date.now();
+    useStore.setState({
+        achievements: { ...state.achievements, ...Object.fromEntries(fresh.map((id) => [id, now])) },
+        toasts: [...state.toasts, ...fresh].slice(-3),
+    });
 });
 
 // В режиме разработки стор доступен из консоли — так можно прыгать по стадиям
