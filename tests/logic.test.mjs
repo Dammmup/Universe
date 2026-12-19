@@ -36,6 +36,7 @@ const fresh = () => {
         stage: mods.stages.STAGE.COSMOS, isExploded: true, hasPlayedBang: true, location: null, bodyLayer: 0,
         shift: null, approachingEarth: false, reversedFactors: {}, discoveredScenarios: {}, hints: {},
         scenarioQueue: [], echoes: [], guestWorld: false, activeFactorId: null, pendingFactor: null,
+        visited: { stages: {}, locations: {} }, achievements: {}, toasts: [],
     });
     return useStore;
 };
@@ -157,4 +158,38 @@ test('эхо несёт цель — уведомление может вест�
     useStore.getState().toggleReverse();
     const echo = useStore.getState().echoes.find((e) => e.to === 'connectivity');
     assert.ok(echo, 'эхо магнитного щита дошло до Шэньчжэня');
+});
+
+test('цели: первый перевёрнутый фактор даёт цель и уведомление, чужой мир — нет', () => {
+    const useStore = fresh();
+    useStore.getState().setActiveFactor('gravity');
+    useStore.getState().toggleReverse();
+    assert.ok(useStore.getState().achievements.firstFlip, 'цель получена');
+    assert.ok(useStore.getState().toasts.includes('firstFlip'), 'уведомление в очереди');
+
+    const guest = fresh();
+    guest.getState().openGuestWorld(['ocean', 'desalination']);
+    assert.equal(guest.getState().achievements.firstWorld, undefined, 'чужой мир целей не даёт');
+});
+
+test('посещение: слой отмечается, когда сошла вуаль, локация — при входе', () => {
+    const { STAGE } = mods.stages;
+    const useStore = fresh();
+    useStore.getState().jumpTo(STAGE.MIND);
+    assert.equal(useStore.getState().visited.stages[STAGE.MIND], undefined, 'под вуалью ещё не посещение');
+    useStore.getState().commitShift();
+    useStore.getState().endShift();
+    assert.ok(useStore.getState().visited.stages[STAGE.MIND], 'после вуали — посещение');
+
+    useStore.setState({ stage: STAGE.NATURE, location: 'jungle' });
+    assert.ok(useStore.getState().visited.locations.jungle);
+});
+
+test('цели переживают «Пройти путь снова»', () => {
+    const useStore = fresh();
+    useStore.getState().setActiveFactor('gravity');
+    useStore.getState().toggleReverse();
+    useStore.getState().resetJourney();
+    assert.ok(useStore.getState().achievements.firstFlip);
+    assert.deepEqual(useStore.getState().reversedFactors, {});
 });
