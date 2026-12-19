@@ -7,6 +7,7 @@ import { QualityToggle, SoundToggle } from './Sound';
 import { placeOf as placeInPath } from '../lib/factorPlace';
 import { LEVELS } from '../data/levels';
 import { MAX_STAGE } from '../lib/stages';
+import { ACHIEVEMENTS } from '../data/achievements';
 
 /**
  * Все факторы пути по уровням. Без этого списка 142 фактора были разбросаны
@@ -15,6 +16,7 @@ import { MAX_STAGE } from '../lib/stages';
  */
 function FactorIndex({ reversed, onGo }) {
     const stage = useStore((s) => s.stage);
+    const location = useStore((s) => s.location);
     const groups = React.useMemo(() => {
         const byStage = Array.from({ length: MAX_STAGE + 1 }, () => []);
         Object.keys(FACTORS_DATA).forEach((id) => {
@@ -26,8 +28,22 @@ function FactorIndex({ reversed, onGo }) {
             .filter((g) => g.items.length);
     }, []);
 
+    // «Удиви меня»: случайный нетронутый фактор где-нибудь в другом месте пути
+    const surprise = () => {
+        const pool = groups.flatMap((g) => g.items)
+            .filter(({ id, place }) => !reversed[id] && !(place.stage === stage && (place.location ?? null) === (location ?? null)));
+        if (!pool.length) return;
+        onGo(pool[Math.floor(Math.random() * pool.length)].id);
+    };
+
     return (
         <div className="flex flex-col gap-1.5">
+            <button
+                onClick={surprise}
+                className="mb-1 rounded-full border border-amber-200/30 px-3 py-1.5 text-[10px] uppercase tracking-wider text-amber-100/85 hover:border-amber-200/70 hover:text-amber-50"
+            >
+                Удиви меня — случайный нетронутый фактор →
+            </button>
             {groups.map((g) => {
                 const done = g.items.filter((f) => reversed[f.id]).length;
                 const level = LEVELS[g.stage];
@@ -158,6 +174,43 @@ export function ScenarioModal() {
  * Журнал миров: сколько комбинаций уже сложилось и сколько ещё скрыто.
  * Неоткрытые показывают только число нужных факторов — цель, но не ответ.
  */
+/** Цели пути: полученные — ярко, с датой, остальные — приглушённо. */
+function GoalList() {
+    const achievements = useStore((s) => s.achievements);
+    const visited = useStore((s) => s.visited);
+    const locations = Object.keys(visited.locations).length;
+    const stages = Object.keys(visited.stages).length;
+    return (
+        <div className="flex flex-col gap-2">
+            <p className="text-[11px] leading-snug text-white/45">
+                Побывал: уровней <span className="text-white/75">{stages}/{MAX_STAGE + 1}</span> · локаций <span className="text-white/75">{locations}/13</span>
+            </p>
+            <ul className="flex flex-col gap-2">
+                {ACHIEVEMENTS.map((a) => {
+                    const at = achievements[a.id];
+                    return (
+                        <li key={a.id} className="flex items-start gap-2.5 text-xs leading-snug">
+                            <span
+                                aria-hidden="true"
+                                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] ${at ? 'bg-emerald-300/90 text-black' : 'border border-white/20'}`}
+                            >
+                                {at ? '✓' : ''}
+                            </span>
+                            <span className="flex flex-col">
+                                <span className={at ? 'text-white/90' : 'text-white/45'}>
+                                    {a.title}
+                                    <span className="sr-only">{at ? ' — получено' : ' — ещё нет'}</span>
+                                </span>
+                                <span className="text-[10px] text-white/35">{a.text}</span>
+                            </span>
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
+    );
+}
+
 export function ScenarioJournal({ light = false, hidden = false }) {
     const discovered = useStore((s) => s.discoveredScenarios);
     const hints = useStore((s) => s.hints);
@@ -172,6 +225,7 @@ export function ScenarioJournal({ light = false, hidden = false }) {
     const placed = React.useMemo(() => Object.keys(FACTORS_DATA).filter((id) => placeInPath(id)), []);
     const flipped = placed.filter((id) => reversed[id]).length;
     const totalFactors = placed.length;
+    const goals = useStore((s) => Object.keys(s.achievements).length);
     const used = Object.values(hints).reduce((n, list) => n + list.length, 0);
     const spare = Math.max(0, 1 + found - used);
 
@@ -194,10 +248,10 @@ export function ScenarioJournal({ light = false, hidden = false }) {
             </button>
             </div>
             {open && (
-                <div className="pointer-events-auto w-72 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/85 p-4 backdrop-blur-xl animate-fade-in">
+                <div className="pointer-events-auto w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/85 p-4 backdrop-blur-xl animate-fade-in">
                     {/* Две вкладки: миры-комбинации и все факторы пути */}
-                    <div role="tablist" className="mb-3 grid grid-cols-2 rounded-full border border-white/15 p-0.5 text-[10px] uppercase tracking-wider">
-                        {[['worlds', `Миры ${found}/${SCENARIOS.length}`], ['factors', `Факторы ${flipped}/${totalFactors}`]].map(([id, label]) => (
+                    <div role="tablist" className="mb-3 grid grid-cols-3 rounded-full border border-white/15 p-0.5 text-[9px] uppercase tracking-wider">
+                        {[['worlds', `Миры ${found}/${SCENARIOS.length}`], ['factors', `Факторы ${flipped}/${totalFactors}`], ['goals', `Цели ${goals}/${ACHIEVEMENTS.length}`]].map(([id, label]) => (
                             <button
                                 key={id}
                                 role="tab"
@@ -210,6 +264,7 @@ export function ScenarioJournal({ light = false, hidden = false }) {
                         ))}
                     </div>
                     {tab === 'factors' && <FactorIndex reversed={reversed} onGo={(id) => { setOpen(false); goToFactor(id); }} />}
+                    {tab === 'goals' && <GoalList />}
                     {tab === 'worlds' && (
                     <>
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/40 mb-1">
@@ -261,6 +316,12 @@ export function ScenarioJournal({ light = false, hidden = false }) {
                     </ul>
                     </>
                     )}
+                    {/* На телефоне кнопке качества нет места в верхней строке —
+                        она здесь, прилипшей строкой внизу журнала */}
+                    <div className="sticky -bottom-4 -mx-4 mt-4 flex items-center justify-between border-t border-white/10 bg-[#060606] px-4 py-3 sm:hidden">
+                        <span className="text-[10px] uppercase tracking-wider text-white/40">Качество</span>
+                        <QualityToggle compact />
+                    </div>
                 </div>
             )}
         </div>

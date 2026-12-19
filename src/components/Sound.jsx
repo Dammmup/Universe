@@ -114,7 +114,7 @@ export function SoundToggle({ light = false }) {
  * Кнопка «Качество»: лёгкий режим без теней и свечения, с меньшим числом
  * деревьев в диорамах. Выбор помнится между визитами; смена пересоздаёт холст.
  */
-export function QualityToggle({ light = false }) {
+export function QualityToggle({ light = false, compact = false }) {
     const quality = useStore((s) => s.quality);
     const setQuality = useStore((s) => s.setQuality);
     const low = quality === 'low';
@@ -126,7 +126,7 @@ export function QualityToggle({ light = false }) {
             onClick={() => setQuality(low ? 'high' : 'low', true)}
             aria-pressed={!low}
             title={low ? 'Лёгкий режим: без теней и свечения. Нажми — полное качество' : 'Полное качество. Нажми — лёгкий режим для слабой машины'}
-            className={`pointer-events-auto hidden sm:block rounded-full border px-3.5 py-1.5 text-[10px] sm:text-[11px] uppercase tracking-[0.25em] backdrop-blur-md transition-colors ${chip}`}
+            className={`pointer-events-auto ${compact ? '' : 'hidden sm:block'} rounded-full border px-3.5 py-1.5 text-[10px] sm:text-[11px] uppercase tracking-[0.25em] backdrop-blur-md transition-colors ${chip}`}
         >
             {low ? 'Лёгкий' : 'HD'}
         </button>
