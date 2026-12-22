@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { circleSprite } from '../../lib/sprites';
+import { focusOn, releaseFocus, toHud } from '../../lib/optics';
 import { dropHoveredFactor, setHoveredFactor } from '../../lib/focus';
 
 /**
@@ -76,6 +77,18 @@ export default function FactorMarker({
 
     useEffect(() => () => dropHoveredFactor(factorId), [factorId]);
 
+    // Метки диорам рисуются после фокуса: подпись всегда резкая
+    const rootRef = useRef();
+    useLayoutEffect(() => { if (onTop) toHud(rootRef.current); }, [onTop]);
+
+    // Открытый фактор забирает резкость на себя
+    const opened = useStore((s) => s.activeFactorId === factorId);
+    useEffect(() => {
+        if (!opened || !rootRef.current) return undefined;
+        focusOn(factorId, rootRef.current.getWorldPosition(new THREE.Vector3()));
+        return () => releaseFocus(factorId);
+    }, [opened, factorId]);
+
     const onOver = (e) => {
         e.stopPropagation();
         setHovered(true);
@@ -90,6 +103,7 @@ export default function FactorMarker({
 
     return (
         <group
+            ref={rootRef}
             position={position}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); setActiveFactor(factorId); }}

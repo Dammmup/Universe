@@ -17,6 +17,7 @@ import {
     useMuscleGroups,
 } from './body/BodyLayers';
 import { useBodyGeometry } from '../lib/bodyMesh';
+import { sunRadius } from '../lib/softShadows';
 import {
     buildBladder,
     buildBrainstem,
@@ -662,7 +663,23 @@ export default function HumanBody() {
                 и рельеф пропадал. */}
             <ambientLight intensity={0.18} />
             <hemisphereLight args={['#fff4ec', '#4f5a70', 0.45]} />
-            <directionalLight position={[5.5, 6, 2.2]} intensity={2.7} color="#fff0e2" castShadow />
+            {/* Источник широкий, как студийный софтбокс: тени без резких краёв */}
+            <directionalLight
+                position={[5.5, 6, 2.2]}
+                intensity={2.7}
+                color="#fff0e2"
+                castShadow
+                shadow-mapSize={[2048, 2048]}
+                shadow-camera-left={-7}
+                shadow-camera-right={7}
+                shadow-camera-top={7}
+                shadow-camera-bottom={-7}
+                shadow-camera-near={1}
+                shadow-camera-far={22}
+                shadow-bias={-0.0006}
+                shadow-normalBias={0.03}
+                shadow-radius={sunRadius(7, 1, 22, 0.16)}
+            />
             <directionalLight position={[-4, 2.5, 3]} intensity={0.55} color="#e8eeff" />
             <directionalLight position={[-3, 5, -6]} intensity={2.2} color="#bcd8ff" />
             <pointLight position={[0.2, 1.9, 1.6]} intensity={bodyLayer === 2 ? 1.2 : 0.3} color="#ff6a7a" distance={5} />
