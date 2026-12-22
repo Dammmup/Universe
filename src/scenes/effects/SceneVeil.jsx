@@ -5,7 +5,7 @@ import gsap from 'gsap';
 import { useStore } from '../../store';
 import { veilFragment, veilVertex } from '../../lib/shaders/veil';
 import { veilPreset } from '../../lib/veilPresets';
-
+import { HUD_LAYER } from '../../lib/optics';
 
 const FORWARD = new THREE.Vector3();
 
@@ -85,7 +85,8 @@ export default function SceneVeil() {
     });
 
     return (
-        <mesh ref={meshRef} renderOrder={9999} frustumCulled={false} visible={false} raycast={() => null}>
+        // Вуаль — на слое подписей: контактные тени и фокус её не касаются
+        <mesh ref={meshRef} layers={HUD_LAYER} renderOrder={9999} frustumCulled={false} visible={false} raycast={() => null}>
             <planeGeometry args={[1, 1]} />
             <shaderMaterial
                 vertexShader={veilVertex}

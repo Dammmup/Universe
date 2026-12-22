@@ -28,7 +28,11 @@ import SceneVeil from './scenes/effects/SceneVeil';
 import PostFX from './scenes/effects/PostFX';
 import { veilPreset } from './lib/veilPresets';
 import { watchReducedMotion } from './lib/motion';
+import { installSoftShadows } from './lib/softShadows';
+import { QUALITY_FORCED } from './lib/quality';
 import gsap from 'gsap';
+
+installSoftShadows();
 
 const loadBigBang = () => import('./scenes/BigBang');
 const loadCosmos = () => import('./scenes/Cosmos');
@@ -136,6 +140,20 @@ function SceneBackground() {
     });
 
     return null;
+}
+
+/**
+ * Настройки камеры по слоям. Фокус и контактные тени — там, где сцена стоит
+ * на земле: в диорамах. Подписи у тела, клетки и сети рисуются вместе со
+ * сценой, и диафрагма размыла бы их; у тела остаются только тени в складках.
+ * exposure — насколько автоэкспозиции можно отойти от задуманной яркости.
+ */
+function lensFor(stage, location, optics) {
+    if (location) return { shade: optics ? 0.85 : 0, shadeRadius: 1.8, aperture: optics ? 0.0022 : 0, exposure: [0.74, 1.5] };
+    if (stage === HUMAN_STAGE) return { shade: optics ? 0.7 : 0, shadeRadius: 0.32, exposure: [1, 1] };
+    if (isEarthStage(stage)) return { exposure: [0.8, 1.35] };
+    if (stage === STAGE.COSMOS || stage === FINALE_STAGE) return { exposure: [0.8, 1.15] };
+    return { exposure: [1, 1] };
 }
 
 /** Точка, к которой камера летит на каждом слое — центр композиции кадра. */
@@ -551,6 +569,7 @@ export default function App() {
         return () => mq.removeEventListener('change', onChange);
     }, []);
     const controlsRef = useRef(null);
+    const [opticsOn, setOpticsOn] = useState(true);
 
     // Вертикальный экран: у тела, клетки и космоса для него свои кадры
     const [tall, setTall] = useState(() => (typeof window !== 'undefined' && !!window.matchMedia?.(TALL_QUERY).matches));
@@ -563,6 +582,7 @@ export default function App() {
     }, []);
 
     const shifting = !!shift;
+    const lens = lensFor(stage, location, opticsOn && !lowQuality);
     const activePlace = locationById(location);
     // Облёт крутится вокруг той же точки, куда смотрит кадр: иначе управление,
     // перехватив камеру после наезда, дёргало бы взгляд
@@ -852,9 +872,9 @@ export default function App() {
                        его показывать — экран оставался чёрным. Холст, сразу
                        созданный в низком качестве, работает. */
                     key={quality}
-                    /* Тени нужны только диорамам локаций. PCFSoft в three 0.183
-                       объявлен устаревшим — берём обычный PCF */
-                    shadows={lowQuality ? false : 'percentage'}
+                    /* Режим basic отдаёт шейдеру саму глубину — на ней
+                       построены мягкие тени (lib/softShadows.js) */
+                    shadows={lowQuality ? false : 'basic'}
                     camera={{ position: [0, 0, 5], fov: 60, near: 0.1, far: 1400 }}
                     /* Ниже одного пикселя на точку экрана картинка
                        мылилась: монитор производительности на телефоне
@@ -946,19 +966,22 @@ export default function App() {
                         сам фон проходит порог и размывает тело в молоко */}
                     {/* В дневных диорамах небо само по себе яркое: порог выше,
                         чтобы светились огни и лава, а не весь горизонт */}
-                    {/* Слабая машина: если кадров стабильно мало, падают
-                        разрешение, тени и свечение — сцена остаётся плавной */}
-                    <PerformanceMonitor
-                        flipflops={2}
-                        onDecline={() => useStore.getState().setQuality('low')}
-                        onFallback={() => useStore.getState().setQuality('low')}
-                    />
+                    {/* Слабая машина: сначала отключается оптика (фокус и
+                        контактные тени), и только если кадров всё ещё мало —
+                        разрешение, тени и свечение. flipflops здесь нельзя:
+                        монитор считает «срывом» и каждое удачное окно, и
+                        быстрая машина через восемь секунд сама уходила в
+                        лёгкий режим. Качество из адреса не трогаем вовсе. */}
+                    {!QUALITY_FORCED && (
+                        <PerformanceMonitor onDecline={() => (opticsOn ? setOpticsOn(false) : useStore.getState().setQuality('low'))} />
+                    )}
                     <PostFX
                         bloomStrength={lowQuality ? 0 : (stage === HUMAN_STAGE ? 0.32 : (location ? 0.42 : 0.5))}
                         bloomThreshold={stage === HUMAN_STAGE ? 1.15 : (location ? 0.95 : 0.85)}
                         vignette={stage === HUMAN_STAGE ? 0.16 : (location ? 0.36 : 0.44)}
                         samples={lowQuality ? 0 : 4}
                         film={isTouch ? 0.35 : 1}
+                        {...lens}
                     />
 
                 </Canvas>

@@ -93,6 +93,10 @@ function safeSet(storage, value) {
     }
 }
 
+/** Качество задано в адресе: автоматика его не меняет. */
+export const QUALITY_FORCED = typeof window !== 'undefined'
+    && ['low', 'high'].includes(new URLSearchParams(window.location.search).get('quality'));
+
 export function initialQuality() {
     if (typeof window === 'undefined') return 'high';
     const forced = new URLSearchParams(window.location.search).get('quality');

@@ -8,6 +8,8 @@ import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
 import { circleSprite } from '../../lib/sprites';
 import { seededRandom } from '../../lib/geo';
+import { setSun } from '../../lib/optics';
+import { sunRadius } from '../../lib/softShadows';
 import FactorMarker from '../effects/FactorMarker';
 
 /**
@@ -240,6 +242,7 @@ export const SunLight = forwardRef(function SunLight(
             shadow-camera-far={160}
             shadow-bias={-0.0004}
             shadow-normalBias={0.05}
+            shadow-radius={sunRadius(size, 1, 160)}
         />
     );
 });
@@ -1318,11 +1321,28 @@ export function Atmosphere({ sky, fog, sun, hemi }) {
     const sunRef = useRef();
     useLightTween(sunRef, { color: sun.color, intensity: sun.intensity });
     useFrame((state) => { WIND.uWind.value = state.clock.elapsedTime; });
+    // Солнце видно и камере: дымка вдали горит с его стороны
+    useEffect(() => {
+        const sunny = (sky.sunDir?.[1] ?? 0) > 0 && !(sky.stars > 0.3);
+        setSun({
+            dir: new THREE.Vector3(...(sky.sunDir ?? [0.4, 0.35, -0.8])).normalize(),
+            color: new THREE.Color(sky.sunColor ?? '#ffe2b0'),
+            haze: sunny ? 0.8 * (sky.haze ?? 1) : 0,
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [sky.sunColor, sky.haze, sky.stars, sky.sunDir?.join()]);
+    useEffect(() => () => setSun(null), []);
+    // Тени падают ровно от того солнца, что видно на небе. Высоту оставляем
+    // задуманной: у самого горизонта свет почти не попадает на землю
+    const [px, py, pz] = sun.position;
+    const [dx, , dz] = sky.sunDir ?? [px, py, pz];
+    const across = Math.hypot(px, pz) / Math.hypot(dx, dz);
+    const lightAt = [dx * across, py, dz * across];
     return (
         <>
             <SkyEnvironment top={sky.top} horizon={sky.horizon} bottom={sky.bottom} sunColor={sky.sunColor} sunDir={sky.sunDir} />
             <SkyDome {...sky} />
-            <SunLight ref={sunRef} position={sun.position} color={sun.color} intensity={sun.intensity} />
+            <SunLight ref={sunRef} position={lightAt} color={sun.color} intensity={sun.intensity} />
             <Hemisphere {...hemi} />
         </>
     );

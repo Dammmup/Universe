@@ -1,80 +1,173 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+    adaptFragment,
+    filmFragment,
+    focusFragment,
+    meterFragment,
+    mixFragment,
+    occlusionBlur,
+    occlusionFragment,
+    quadVertex,
+} from '../../lib/shaders/lens';
+import { HUD_LAYER, optics } from '../../lib/optics';
+
+const METER = 64;
+
+/** Полноэкранный проход: шейдер и его uniform-ы. */
+function makePass(fragmentShader, uniforms, options = {}) {
+    const material = new THREE.ShaderMaterial({
+        vertexShader: quadVertex,
+        fragmentShader,
+        uniforms,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        blending: THREE.NoBlending,
+        ...options,
+    });
+    const quad = new FullScreenQuad(material);
+    return {
+        u: uniforms,
+        render(gl, target) {
+            gl.setRenderTarget(target);
+            quad.render(gl);
+        },
+        dispose() {
+            material.dispose();
+            quad.dispose();
+        },
+    };
+}
+
+const v = (value) => ({ value });
 
 /**
- * Финальный проход: виньетка, лёгкое расхождение каналов к краям и зерно.
- * Всё вместе даёт след настоящей оптики — без него кадр выглядит как рендер
- * без камеры: равномерно резкий и равномерно чистый до самых углов.
+ * Камера: сцена → контактные тени и дымка → фокус → подписи → свечение →
+ * экспозиция и плёнка.
+ *
+ * Сцена рисуется один раз в сглаженный буфер с глубиной. По глубине считаются
+ * тени в стыках и резкость; остальные проходы идут без сглаживания — раньше
+ * MSAA было включено на обоих буферах цепочки и тратилось впустую.
  */
-const FilmShader = {
-    uniforms: {
-        tDiffuse: { value: null },
-        uVignette: { value: 0.44 },
-        uAberration: { value: 0.0016 },
-        uGrain: { value: 0.028 },
-        uTime: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-    `,
-    fragmentShader: /* glsl */ `
-        precision highp float;
-        uniform sampler2D tDiffuse;
-        uniform float uVignette;
-        uniform float uAberration;
-        uniform float uGrain;
-        uniform float uTime;
-        varying vec2 vUv;
+function createCamera(gl) {
+    const hdr = { type: THREE.HalfFloatType, depthBuffer: false };
+    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    const scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture });
+    const mixed = new THREE.WebGLRenderTarget(1, 1, hdr);
+    const sharp = new THREE.WebGLRenderTarget(1, 1, hdr);
+    const shadeA = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const shadeB = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const meter = new THREE.WebGLRenderTarget(METER, METER, {
+        ...hdr, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    const eye = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...hdr, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
 
-        float hash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
+    const depth = { tDepth: v(depthTexture), uNear: v(0.1), uFar: v(1400) };
+    const uTan = v(new THREE.Vector2(1, 1));
+    const half = v(new THREE.Vector2(1, 1));
 
-        void main() {
-            vec2 centered = vUv - 0.5;
-            float r2 = dot(centered, centered);
+    const occlusion = makePass(occlusionFragment, { ...depth, uTan, uTexel: half, uRadius: v(1.5), uReach: v(120) });
+    const blur = makePass(occlusionBlur, { ...depth, tMap: v(shadeA.texture), uTexel: half });
+    const mix = makePass(mixFragment, {
+        ...depth, uTan, tMap: v(scene.texture), tShade: v(shadeB.texture), uShade: v(0),
+        uSunView: v(new THREE.Vector3(0, 0, 1)), uSunColor: v(new THREE.Color(0, 0, 0)), uHaze: v(0),
+    });
+    const focus = makePass(focusFragment, {
+        ...depth, tMap: v(mixed.texture), uFocus: v(40), uAperture: v(0), uAspect: v(1.6), uTexelY: v(0.001),
+    });
+    const meterPass = makePass(meterFragment, { tMap: v(scene.texture), uTexel: v(new THREE.Vector2(1 / METER, 1 / METER)) });
+    const adapt = makePass(adaptFragment, { tMeter: v(meter.texture), tBefore: v(null), uRange: v(new THREE.Vector2(1, 1)), uDelta: v(0) });
+    const film = makePass(filmFragment, {
+        tMap: v(null), tExposure: v(null), uVignette: v(0.44), uAberration: v(0), uGrain: v(0), uTime: v(0),
+        uSize: v(new THREE.Vector2(1, 1)), toneMappingExposure: v(1),
+    });
+    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
 
-            // Хроматическая аберрация растёт к краям, как у реального объектива
-            vec2 shift = centered * r2 * uAberration * 4.0;
-            vec4 color;
-            color.r = texture2D(tDiffuse, vUv + shift).r;
-            color.g = texture2D(tDiffuse, vUv).g;
-            color.b = texture2D(tDiffuse, vUv - shift).b;
-            color.a = 1.0;
+    // Глаз начинает с обычной экспозиции, а не с чёрного кадра
+    const clear = gl.getClearColor(new THREE.Color());
+    const alpha = gl.getClearAlpha();
+    gl.setClearColor('#ffffff', 1);
+    eye.forEach((t) => { gl.setRenderTarget(t); gl.clear(); });
+    gl.setRenderTarget(null);
+    gl.setClearColor(clear, alpha);
 
-            // Виньетка
-            color.rgb *= 1.0 - uVignette * smoothstep(0.18, 0.75, r2);
+    const passes = [occlusion, blur, mix, focus, meterPass, adapt, film];
+    const targets = [scene, mixed, sharp, shadeA, shadeB, meter, ...eye];
 
-            // Зерно: снимает банды на градиентах неба и атмосферы
-            float grain = (hash(vUv * 1024.0 + uTime) - 0.5) * uGrain;
-            color.rgb += grain * (0.35 + 0.65 * (1.0 - r2));
+    return {
+        scene, mixed, sharp, shadeA, shadeB, meter, eye,
+        depth, uTan, occlusion, blur, mix, focus, meterPass, adapt, film, bloom,
+        aperture: 0,
+        focusAt: 40,
+        setSize(w, h) {
+            [scene, mixed, sharp].forEach((t) => t.setSize(w, h));
+            const hw = Math.max(1, Math.round(w / 2));
+            const hh = Math.max(1, Math.round(h / 2));
+            shadeA.setSize(hw, hh);
+            shadeB.setSize(hw, hh);
+            half.value.set(1 / hw, 1 / hh);
+            bloom.setSize(w, h);
+            film.u.uSize.value.set(w, h);
+            focus.u.uTexelY.value = 1 / h;
+            focus.u.uAspect.value = w / h;
+        },
+        dispose() {
+            passes.forEach((p) => p.dispose());
+            targets.forEach((t) => t.dispose());
+            depthTexture.dispose();
+            bloom.dispose();
+        },
+    };
+}
 
-            gl_FragColor = color;
-        }
-    `,
-};
+const POINT = new THREE.Vector3();
+
+function lightsOnBoth(o) {
+    if (o.isLight) o.layers.enable(HUD_LAYER);
+}
 
 /**
- * Постобработка на родных проходах three.
- *
- * Свечение — единственное, что отличает «модель с эмиссивным материалом» от
- * источника света в кадре: без него солнце, огни городов, полярное сияние и
- * синапсы читаются как плоские цветные пятна.
- *
+ * Восстановленный контекст с чужими буферами даёт чёрный экран: цепочку
+ * проходов после потери контекста не поднимаем, картинка важнее эффекта.
+ * Убирать её нужно вместе с подпиской на кадр: пока подписка жива, R3F ждёт,
+ * что сцену нарисует она, и экран остаётся чёрным навсегда.
+ */
+export default function PostFX(props) {
+    const gl = useThree((s) => s.gl);
+    const camera = useThree((s) => s.camera);
+    const raycaster = useThree((s) => s.raycaster);
+    const [enabled, setEnabled] = useState(true);
+
+    useEffect(() => {
+        const canvas = gl.domElement;
+        const onLost = () => setEnabled(false);
+        canvas.addEventListener('webglcontextlost', onLost, false);
+        return () => canvas.removeEventListener('webglcontextlost', onLost);
+    }, [gl]);
+
+    // Подписи живут на своём слое: камера и лучи должны его видеть всегда,
+    // отдельный проход лишь временно убирает его из основного кадра
+    useEffect(() => {
+        camera.layers.enable(HUD_LAYER);
+        raycaster.layers.enable(HUD_LAYER);
+    }, [camera, raycaster]);
+
+    return enabled ? <Lens {...props} /> : null;
+}
+
+/**
  * @react-three/postprocessing 2.16 здесь не годится: он импортирует
  * WebGLMultipleRenderTargets, которого в three 0.183 уже нет.
+ *
+ * shade — сила контактных теней, radius — их размер в единицах сцены;
+ * aperture — раскрытие диафрагмы (0 — всё резко); exposure — границы, в
+ * которых автоэкспозиция может менять кадр.
  */
-export default function PostFX({
+function Lens({
     bloomStrength = 0.5,
     bloomRadius = 0.58,
     bloomThreshold = 0.85,
@@ -83,99 +176,145 @@ export default function PostFX({
     // Доля «оптики» — зерна и расхождения каналов. На маленьком экране с
     // высокой плотностью пикселей они не читаются как плёнка, а мылят кадр.
     film: filmAmount = 1,
+    shade = 0,
+    shadeRadius = 1.5,
+    aperture = 0,
+    exposure = [1, 1],
 }) {
     const gl = useThree((s) => s.gl);
     const scene = useThree((s) => s.scene);
     const camera = useThree((s) => s.camera);
     const size = useThree((s) => s.size);
-    const [enabled, setEnabled] = useState(true);
+    const dpr = useThree((s) => s.viewport.dpr);
 
-    // Восстановленный контекст с чужими буферами даёт чёрный экран: цепочку
-    // проходов после потери контекста не поднимаем, картинка важнее эффекта.
-    useEffect(() => {
-        const canvas = gl.domElement;
-        const onLost = () => setEnabled(false);
-        canvas.addEventListener('webglcontextlost', onLost, false);
-        return () => canvas.removeEventListener('webglcontextlost', onLost);
-    }, [gl]);
-
-    // Композер собирается один раз: пересборка цепочки проходов при каждой
-    // смене настроек свечения роняла бы буферы посреди перехода между слоями.
-    const composer = useMemo(() => {
-        if (!enabled) return null;
-
-        const instance = new EffectComposer(gl);
-        instance.addPass(new RenderPass(scene, camera));
-
-        const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
-        instance.addPass(bloom);
-
-        const film = new ShaderPass(FilmShader);
-        instance.addPass(film);
-
-        // OutputPass приводит линейный кадр к sRGB и накладывает тонмаппинг
-        instance.addPass(new OutputPass());
-
-        instance.filmPass = film;
-        instance.bloomPass = bloom;
-        return instance;
-    }, [enabled, gl, scene, camera]);
+    const rig = useMemo(() => createCamera(gl), [gl]);
+    useEffect(() => () => rig.dispose(), [rig]);
 
     useEffect(() => {
-        const bloom = composer?.bloomPass;
-        if (!bloom) return;
-        bloom.strength = bloomStrength;
-        bloom.radius = bloomRadius;
-        bloom.threshold = bloomThreshold;
-        // Нулевая сила не выключала проход: пять размытий на полкадра
-        // считались вхолостую как раз на слабой машине, где их и обнулили
-        bloom.enabled = bloomStrength > 0;
-    }, [composer, bloomStrength, bloomRadius, bloomThreshold]);
-
-    // Сглаживание живёт в буферах композера, а не в холсте: кадр рисуется в
-    // них, и antialias холста сглаживал только финальный полноэкранный квад —
-    // память под MSAA тратилась, а аксоны и орбиты оставались лесенкой.
-    useEffect(() => {
-        if (!composer) return;
-        [composer.renderTarget1, composer.renderTarget2].forEach((rt) => {
-            if (rt.samples === samples) return;
-            rt.samples = samples;
-            rt.dispose();
-        });
-    }, [composer, samples]);
-
-    useEffect(() => () => composer?.dispose(), [composer]);
+        rig.bloom.strength = bloomStrength;
+        rig.bloom.radius = bloomRadius;
+        rig.bloom.threshold = bloomThreshold;
+    }, [rig, bloomStrength, bloomRadius, bloomThreshold]);
 
     // Счётчики рендера сбрасываются перед каждым проходом, и наружу попадала
     // статистика последнего полноэкранного квада — один draw call на всю сцену.
     // Берём сброс на себя: тогда в gl.info копится сумма по всем проходам.
     useEffect(() => {
-        if (!composer) return undefined;
         gl.info.autoReset = false;
         return () => { gl.info.autoReset = true; };
-    }, [composer, gl]);
+    }, [rig, gl]);
 
     useEffect(() => {
-        if (!composer) return;
-        composer.setPixelRatio(Math.min(gl.getPixelRatio(), 2));
-        composer.setSize(size.width, size.height);
-    }, [composer, gl, size]);
+        const k = Math.min(dpr, 2);
+        rig.setSize(Math.max(1, Math.floor(size.width * k)), Math.max(1, Math.floor(size.height * k)));
+        [[rig.scene, samples], [rig.sharp, samples]].forEach(([target, count]) => {
+            if (target.samples === count) return;
+            target.samples = count;
+            target.dispose();
+        });
+    }, [rig, size, dpr, samples]);
 
-    // priority > 0 отключает собственный рендер R3F — кадр идёт через композер
+    // priority > 0 отключает собственный рендер R3F — кадр идёт через камеру
     useFrame((state, delta) => {
-        if (!composer) return;
-        const film = composer.filmPass;
-        if (film) {
-            film.uniforms.uTime.value = state.clock.elapsedTime;
-            film.uniforms.uGrain.value = 0.028 * filmAmount;
-            film.uniforms.uAberration.value = 0.0016 * filmAmount;
-            // Виньетку ведём плавно: на светлом слое затемнение по краям
-            // читается кольцом, и мгновенное переключение бросается в глаза
-            const v = film.uniforms.uVignette;
-            v.value += (vignette - v.value) * Math.min(1, delta * 2);
-        }
+        const dt = Math.min(delta, 0.1);
         gl.info.reset();
-        composer.render(delta);
+
+        const lens = aperture > 0 || shade > 0;
+        // Свет виден на обоих слоях: иначе набор источников менялся бы дважды
+        // за кадр, и three заново подбирал шейдер каждому материалу
+        if (lens) scene.traverse(lightsOnBoth);
+
+        // ─── Сцена ──────────────────────────────────────────────────────
+        if (lens) camera.layers.disable(HUD_LAYER);
+        gl.setRenderTarget(rig.scene);
+        gl.render(scene, camera);
+        camera.layers.enable(HUD_LAYER);
+
+        rig.depth.uNear.value = camera.near;
+        rig.depth.uFar.value = camera.far;
+        const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        rig.uTan.value.set(tan * camera.aspect, tan);
+
+        // Экспонометр смотрит на сцену до подписей
+        rig.meterPass.render(gl, rig.meter);
+
+        let current = rig.scene;
+        if (lens) {
+            // ─── Контактные тени и дымка ────────────────────────────────
+            if (shade > 0) {
+                rig.occlusion.u.uRadius.value = shadeRadius;
+                rig.occlusion.render(gl, rig.shadeA);
+                rig.blur.render(gl, rig.shadeB);
+            }
+            rig.mix.u.uShade.value = shade;
+            const { dir, color, haze } = optics.sun;
+            rig.mix.u.uHaze.value = dir ? haze : 0;
+            if (dir) {
+                rig.mix.u.uSunView.value.copy(dir).transformDirection(camera.matrixWorldInverse);
+                rig.mix.u.uSunColor.value.copy(color);
+            }
+            rig.mix.render(gl, rig.mixed);
+
+            // ─── Фокус ──────────────────────────────────────────────────
+            // Открыт фактор — резкость уходит на него, а диафрагма раскрывается
+            const subject = optics.focus;
+            const at = subject ?? state.controls?.target ?? POINT.set(0, 0, 0);
+            const distance = Math.max(2, at.distanceTo(camera.position));
+            rig.focusAt = THREE.MathUtils.damp(rig.focusAt, distance, 3.2, dt);
+            // Чем ближе снято, тем меньше глубина резкости, как у объектива
+            const near = THREE.MathUtils.clamp(34 / rig.focusAt, 0.6, 2.6);
+            rig.aperture = THREE.MathUtils.damp(rig.aperture, aperture * near * (subject ? 3 : 1), 2.4, dt);
+            rig.focus.u.uFocus.value = rig.focusAt;
+            rig.focus.u.uAperture.value = rig.aperture;
+            rig.focus.render(gl, rig.sharp);
+            current = rig.sharp;
+
+            // ─── Подписи и вуаль: поверх резкости ───────────────────────
+            const { background } = scene;
+            const { autoClear } = gl;
+            const shadows = gl.shadowMap.autoUpdate;
+            scene.background = null;
+            gl.autoClear = false;
+            gl.shadowMap.autoUpdate = false;
+            camera.layers.set(HUD_LAYER);
+            gl.render(scene, camera);
+            camera.layers.set(0);
+            camera.layers.enable(HUD_LAYER);
+            scene.background = background;
+            gl.autoClear = autoClear;
+            gl.shadowMap.autoUpdate = shadows;
+        }
+
+        // ─── Свечение ───────────────────────────────────────────────────
+        // Нулевая сила выключает проход целиком: пять размытий считались бы
+        // вхолостую как раз на слабой машине
+        if (bloomStrength > 0) {
+            const { autoClear } = gl;
+            gl.autoClear = false;
+            rig.bloom.render(gl, null, current, dt, false);
+            gl.autoClear = autoClear;
+        }
+
+        // ─── Экспозиция ─────────────────────────────────────────────────
+        const [before, after] = rig.eye;
+        rig.adapt.u.tBefore.value = before.texture;
+        rig.adapt.u.uRange.value.set(...exposure);
+        rig.adapt.u.uDelta.value = dt;
+        rig.adapt.render(gl, after);
+        rig.eye.reverse();
+
+        // ─── Плёнка ─────────────────────────────────────────────────────
+        const { u } = rig.film;
+        u.tMap.value = current.texture;
+        u.tExposure.value = after.texture;
+        u.toneMappingExposure.value = gl.toneMappingExposure;
+        u.uTime.value = state.clock.elapsedTime;
+        u.uGrain.value = 0.016 * filmAmount;
+        u.uAberration.value = 0.0016 * filmAmount;
+        // Виньетку ведём плавно: на светлом слое затемнение по краям
+        // читается кольцом, и мгновенное переключение бросается в глаза
+        u.uVignette.value = THREE.MathUtils.damp(u.uVignette.value, vignette, 2, dt);
+        rig.film.render(gl, null);
     }, 1);
 
     return null;
