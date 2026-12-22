@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { seededRandom } from '../lib/geo';
 import { MOON_TEXTURE } from '../lib/quality';
 import { earthWorld } from '../lib/journey';
-import { circleSprite, nebulaSprite, starSprite } from '../lib/sprites';
+import { circleSprite, nebulaSprite } from '../lib/sprites';
 import {
     jupiterTexture,
     marsTexture,
@@ -28,6 +28,7 @@ import {
     windVertex,
 } from '../lib/shaders/cosmos';
 import EarthGlobe from './earth/EarthGlobe';
+import StarField from './effects/StarField';
 import FactorMarker from './effects/FactorMarker';
 
 
@@ -86,59 +87,6 @@ function Rim({ radius, color, intensity = 1.2, power = 3, sunlit = 1, scale = 1.
 // ЗВЁЗДНОЕ НЕБО
 // ═══════════════════════════════════════════════════════════
 
-function StarShell({ count, seed, size, radiusRange, saturation, tex }) {
-    const ref = useRef();
-
-    const [positions, colors] = useMemo(() => {
-        const rand = seededRandom(seed);
-        const pos = new Float32Array(count * 3);
-        const col = new Float32Array(count * 3);
-        const color = new THREE.Color();
-
-        for (let i = 0; i < count; i += 1) {
-            const r = radiusRange[0] + rand() * (radiusRange[1] - radiusRange[0]);
-            const theta = rand() * Math.PI * 2;
-            const phi = Math.acos(2 * rand() - 1);
-            pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-            pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-            pos[i * 3 + 2] = r * Math.cos(phi);
-
-            const roll = rand();
-            const hue = roll < 0.2 ? 0.58 : roll < 0.8 ? 0.12 : 0.03;
-            color.setHSL(hue, saturation, 0.7 + rand() * 0.3);
-            col[i * 3] = color.r;
-            col[i * 3 + 1] = color.g;
-            col[i * 3 + 2] = color.b;
-        }
-        return [pos, col];
-    }, [count, seed, radiusRange, saturation]);
-
-    useFrame((_, delta) => {
-        if (ref.current) ref.current.rotation.y += delta * 0.003;
-    });
-
-    return (
-        <points ref={ref}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-                <bufferAttribute attach="attributes-color" args={[colors, 3]} />
-            </bufferGeometry>
-            <pointsMaterial
-                size={size}
-                vertexColors
-                transparent
-                opacity={0.95}
-                depthWrite={false}
-                sizeAttenuation
-                blending={THREE.AdditiveBlending}
-                map={tex}
-                alphaMap={tex}
-                alphaTest={0.01}
-            />
-        </points>
-    );
-}
-
 /**
  * Млечный Путь: звёзды сгущаются в наклонный диск, как в настоящей галактике,
  * где Солнце сидит на краю одного из спиральных рукавов.
@@ -146,7 +94,7 @@ function StarShell({ count, seed, size, radiusRange, saturation, tex }) {
 function MilkyWay({ scattered, onSelect }) {
     const groupRef = useRef();
     const pointsRef = useRef();
-    const tex = useMemo(() => starSprite(), []);
+    const tex = useMemo(() => circleSprite(), []);
 
     const [positions, colors] = useMemo(() => {
         const count = 6000;
@@ -182,7 +130,7 @@ function MilkyWay({ scattered, onSelect }) {
         if (mat) {
             const target = scattered ? 0.12 : 0.6;
             mat.opacity += (target - mat.opacity) * Math.min(1, delta * 1.5);
-            mat.size = scattered ? 2.6 : 1.5;
+            mat.size = scattered ? 1.3 : 0.75;
         }
     });
 
@@ -843,15 +791,7 @@ function EarthSystem({ reversedFactors, onSelect }) {
                 onPointerOut={() => { document.body.style.cursor = 'auto'; }}
             >
                 <group ref={spinRef}>
-                    <EarthGlobe
-                        radius={RADIUS}
-                        segments={96}
-                        sunDir={sunDir}
-                        cloudOpacity={0.8}
-                        cloudDrift={0.006}
-                        atmosphereIntensity={1.15}
-                        tuning={{ nightGlow: 2.2, waveStrength: 0.05, waveAmp: 0.004, foam: 0.7, ambient: 0.16 }}
-                    />
+                    <EarthGlobe radius={RADIUS} segments={96} sunDir={sunDir} cloudDrift={0.001} />
                 </group>
             </group>
 
@@ -1122,20 +1062,15 @@ export default function Cosmos() {
     // Реверс гравитации рвёт орбиты всей системы, а не только земную
     const antigravity = !!reversedFactors.gravity;
 
-    const starTex = useMemo(() => starSprite(), []);
     const mercuryTex = useMemo(() => mercuryTexture(), []);
     const venusTex = useMemo(() => venusTexture(), []);
     const marsTex = useMemo(() => marsTexture(), []);
     const jupiterTex = useMemo(() => jupiterTexture(), []);
     const saturnTex = useMemo(() => saturnTexture(), []);
 
-    const starRadius = useMemo(() => [150, 320], []);
-    const dustRadius = useMemo(() => [120, 260], []);
-
     return (
         <group>
-            <StarShell count={2600} seed={0x571} size={1.2} radiusRange={starRadius} saturation={0.25} tex={starTex} />
-            <StarShell count={320} seed={0x572} size={3.2} radiusRange={dustRadius} saturation={0.4} tex={starTex} />
+            <StarField radius={600} count={12000} />
             <MilkyWay scattered={!!reversedFactors.galaxy} onSelect={setActiveFactor} />
 
             <Nebula position={[-120, 40, -90]} color="#6a4bff" size={95} />

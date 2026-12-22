@@ -8,12 +8,13 @@ import { latLonToArray, latLonToVec3, seededRandom, sunDirection, surfaceQuatern
 import { locationsForStage } from '../data/locations';
 import { STAGE } from '../lib/stages';
 import { withEchoes } from '../data/consequences';
-import { circleSprite, starSprite } from '../lib/sprites';
+import { circleSprite } from '../lib/sprites';
 import { auroraFragment, auroraVertex } from '../lib/shaders/aurora';
 import FactorMarker from './effects/FactorMarker';
 import EarthGlobe, { PlanetAtmosphere } from './earth/EarthGlobe';
 import NatureLayer from './earth/NatureLayer';
-import CityLayer from './earth/CityLayer';
+import StarField from './effects/StarField';
+import TradeRoutes from './earth/TradeRoutes';
 import {
     Emissions,
     Evaporation,
@@ -48,79 +49,6 @@ const SPIN = {
     [STAGE.NATURE]: NATURE_SPIN,
     [STAGE.SOCIETY]: CITY_SPIN,
 };
-
-/**
- * Звёздное небо в двух слоях: россыпь слабых звёзд и отдельные яркие светила.
- * Разделение нужно потому, что pointsMaterial задаёт один размер точки на весь
- * буфер — двумя слоями получаем разброс величин без кастомного шейдера.
- */
-function StarLayer({ count, seed, size, minRadius, bright, dimmed, tex }) {
-    const pointsRef = useRef();
-
-    const [positions, colors] = useMemo(() => {
-        const rand = seededRandom(seed);
-        const pos = new Float32Array(count * 3);
-        const col = new Float32Array(count * 3);
-        const color = new THREE.Color();
-
-        for (let i = 0; i < count; i += 1) {
-            const radius = minRadius + rand() * 90;
-            const theta = rand() * Math.PI * 2;
-            const phi = Math.acos(2 * rand() - 1);
-            pos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-            pos[i * 3 + 1] = radius * Math.cos(phi);
-            pos[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
-
-            // Разброс спектральных классов: голубые, белые и красные звёзды
-            const roll = rand();
-            const hue = roll < 0.18 ? 0.58 : roll < 0.78 ? 0.12 : 0.04;
-            color.setHSL(hue, roll < 0.18 ? 0.4 : 0.22, (bright ? 0.82 : 0.7) + rand() * 0.18);
-            col[i * 3] = color.r;
-            col[i * 3 + 1] = color.g;
-            col[i * 3 + 2] = color.b;
-        }
-        return [pos, col];
-    }, [count, seed, minRadius, bright]);
-
-    useFrame((state, delta) => {
-        const points = pointsRef.current;
-        if (!points) return;
-        points.rotation.y += delta * 0.004;
-        const twinkle = bright ? 0.85 + Math.sin(state.clock.elapsedTime * 1.7) * 0.12 : 0.8;
-        points.material.opacity = dimmed ? 0.14 : twinkle;
-    });
-
-    return (
-        <points ref={pointsRef}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-                <bufferAttribute attach="attributes-color" args={[colors, 3]} />
-            </bufferGeometry>
-            <pointsMaterial
-                size={size}
-                vertexColors
-                transparent
-                opacity={0.85}
-                depthWrite={false}
-                sizeAttenuation
-                blending={THREE.AdditiveBlending}
-                map={tex}
-                alphaMap={tex}
-                alphaTest={0.01}
-            />
-        </points>
-    );
-}
-
-function StarDome({ dimmed }) {
-    const tex = useMemo(() => starSprite(), []);
-    return (
-        <group>
-            <StarLayer count={2200} seed={0x57a25} size={1.1} minRadius={130} dimmed={dimmed} tex={tex} />
-            <StarLayer count={260} seed={0xb214e} size={3.4} minRadius={125} bright dimmed={dimmed} tex={tex} />
-        </group>
-    );
-}
 
 /**
  * Солнце и его свет. Направление считается единой функцией времени, тот же
@@ -627,16 +555,24 @@ export default function Planet() {
         return () => tween.kill();
     }, [stage]);
 
-    const globeTuning = useMemo(() => ({
-        drought: reversedFactors.ocean || reversedFactors.waterCycle ? 1 : 0,
-        desert: reversedFactors.atmosphere ? 1 : 0,
-        waveStrength: reversedFactors.waves ? 0.004 : 0.055,
-        waveAmp: reversedFactors.waves ? 0.001 : 0.014,
-        nightGlow: reversedFactors.urbanization ? 0.35 : 1.7,
-        foam: reversedFactors.waves ? 0.15 : 1,
-    }), [reversedFactors]);
+    const globeState = useMemo(() => {
+        const r = reversedFactors;
+        return {
+            clouds: r.atmosphere ? 0.25 : (r.waterCycle ? 0.4 : 0.95),
+            sea: r.ocean || r.waterCycle ? -90 : 0,
+            veg: r.photosynthesis ? 0.12 : (r.canopy ? 0.75 : 1),
+            desert: r.atmosphere ? 0.75 : 0,
+            dust: r.atmosphere ? 0.05 : 0,
+            ocean: r.plankton ? 0.25 : 1,
+            ice: r.glaciers ? 0.35 : 1,
+            temp: r.glaciers ? 4.5 : (r.seasons ? -9 : 1.3),
+            lights: r.urbanization || r.progress || r.skyline ? 0.25 : 1,
+            sunlight: r.sunEnergy ? 0.35 : 1,
+            fire: r.fireCycle ? 0.8 : 0,
+            wind: r.waves ? 0 : 1,
+        };
+    }, [reversedFactors]);
 
-    const cloudOpacity = reversedFactors.atmosphere ? 0.22 : (reversedFactors.waterCycle ? 0.4 : 0.85);
     const smoggy = isSociety && !reversedFactors.ecology;
 
     return (
@@ -644,7 +580,8 @@ export default function Planet() {
             <ambientLight intensity={0.32} />
 
             <group>
-                <StarDome dimmed={!!reversedFactors.starField} />
+                {/* Световой туман городов гасит небо */}
+                <StarField radius={180} brightness={reversedFactors.starField ? 0.12 : 1} />
                 <SunSystem
                     sunDir={sunDir}
                     nightMode={!!reversedFactors.dayNight}
@@ -654,14 +591,7 @@ export default function Planet() {
                 <MoonInSky darkened={!!reversedFactors.moonPhase} onSelect={setActiveFactor} />
 
                 <group ref={planetGroup}>
-                    <EarthGlobe
-                        radius={R}
-                        segments={128}
-                        sunDir={sunDir}
-                        cloudOpacity={cloudOpacity}
-                        atmosphereIntensity={reversedFactors.atmosphere ? 0.45 : 1.0}
-                        tuning={globeTuning}
-                    />
+                    <EarthGlobe radius={R} sunDir={sunDir} state={globeState} />
 
                     <NatureLayer
                         radius={R}
@@ -670,7 +600,7 @@ export default function Planet() {
                         active={isNature}
                     />
 
-                    <CityLayer radius={R} reversedFactors={reversedFactors} />
+                    <TradeRoutes radius={R} isolated={!!reversedFactors.trade} />
 
                     {isPlanet && (
                         <>

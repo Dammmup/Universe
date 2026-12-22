@@ -489,7 +489,8 @@ void main() {
     float rim = exp(-pow((lat - edgeS) * 16.0, 2.0)) + exp(-pow((lat - edgeN) * 16.0, 2.0)) * step(0.02, uHoleN);
     float shimmer = 0.85 + 0.15 * sin(uTime * 1.3 + vObj.x * 9.0 + vObj.z * 7.0);
     vec3 col = mix(uColor, uDamageColor, uDamage);
-    float a = (0.05 + fres * 0.5) * keep * shimmer;
+    // Целый слой почти не виден: заметным его делает только разрыв
+    float a = (0.008 + fres * 0.14) * (1.0 + uDamage * 2.2) * keep * shimmer;
     vec3 outCol = col * a + uDamageColor * rim * (0.25 + 0.6 * uDamage);
     gl_FragColor = vec4(outCol, a + rim * 0.3);
     #include <colorspace_fragment>
