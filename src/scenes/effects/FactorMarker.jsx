@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { circleSprite } from '../../lib/sprites';
+import { dropHoveredFactor, setHoveredFactor } from '../../lib/focus';
 
 /**
  * Метка фактора.
@@ -73,13 +74,17 @@ export default function FactorMarker({
         }
     });
 
+    useEffect(() => () => dropHoveredFactor(factorId), [factorId]);
+
     const onOver = (e) => {
         e.stopPropagation();
         setHovered(true);
+        setHoveredFactor(factorId);
         document.body.style.cursor = 'pointer';
     };
     const onOut = () => {
         setHovered(false);
+        dropHoveredFactor(factorId);
         document.body.style.cursor = 'auto';
     };
 

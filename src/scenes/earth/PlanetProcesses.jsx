@@ -1,9 +1,10 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { greatCircleArc, latLonToVec3, seededRandom, surfaceQuaternion } from '../../lib/geo';
+import { latLonToVec3, seededRandom } from '../../lib/geo';
+import { focusStep, isFocused } from '../../lib/focus';
 import { circleSprite } from '../../lib/sprites';
-import { Flow, PathLine } from '../locations/kit';
+import SurfaceRibbons from './SurfaceRibbons';
 
 /**
  * Процессы масштаба всей планеты — слой «Мезо-уровень 1: Планета».
@@ -25,15 +26,19 @@ uniform float uRadius;
 uniform float uRise;
 uniform float uScale;
 uniform vec2 uSize;
+uniform vec3 uSunDir;
 attribute vec3 aNormal;
 attribute vec3 aDrift;
 attribute vec3 aSeed;   // фаза, скорость, разброс
 varying float vAlpha;
 varying float vH;
+varying float vDay;
 void main() {
     float h = fract(aSeed.x + uTime * aSeed.y);
     vec3 side = normalize(cross(aNormal, aDrift + vec3(0.0001)));
-    vec3 p = aNormal * (uRadius + 0.05 + h * uRise) + aDrift * h + side * aSeed.z * (0.3 + h);
+    // Снос идёт вдоль поверхности: по прямой шлейф улетал бы в космос
+    vec3 p = normalize(aNormal * uRadius + aDrift * h + side * aSeed.z * (0.3 + h)) * (uRadius + 0.05 + h * uRise);
+    vDay = 0.05 + 0.95 * smoothstep(-0.08, 0.3, dot(normalize(mat3(modelMatrix) * p), uSunDir));
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     vH = h;
@@ -50,11 +55,12 @@ uniform vec3 uTop;
 uniform float uOpacity;
 varying float vAlpha;
 varying float vH;
+varying float vDay;
 void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     if (d > 1.0) discard;
     float a = exp(-d * d * 2.6) * (1.0 - d) * vAlpha * uOpacity;
-    gl_FragColor = vec4(mix(uColor, uTop, vH), a);
+    gl_FragColor = vec4(mix(uColor, uTop, vH) * vDay, a);
 }
 `;
 
@@ -64,8 +70,8 @@ function pointScale(state) {
 }
 
 /** Облако поднимающихся частиц над списком точек поверхности. */
-function Rising({ sites, perSite, radius, rise, size, color, top, opacity, speed, spread, on, seed, blending = THREE.NormalBlending }) {
-    const level = useRef(on ? 1 : 0);
+function Rising({ sites, perSite, radius, rise, size, color, top, opacity, speed, spread, on, factorId, quiet, sunDir, seed, blending = THREE.NormalBlending }) {
+    const level = useRef(on ? quiet : 0);
     const { normals, drifts, seeds, positions } = useMemo(() => {
         const rand = seededRandom(seed);
         const count = sites.length * perSite;
@@ -93,11 +99,13 @@ function Rising({ sites, perSite, radius, rise, size, color, top, opacity, speed
         uColor: { value: new THREE.Color(color) },
         uTop: { value: new THREE.Color(top) },
         uOpacity: { value: opacity },
+        uSunDir: { value: new THREE.Vector3(1, 0, 0) },
     }), [radius, rise, size, color, top, opacity]);
 
     const ref = useRef();
     useFrame((state, delta) => {
-        level.current = damp(level.current, on ? 1 : 0, 0.9, Math.min(delta, 0.1));
+        level.current = focusStep(level.current, on ? (isFocused(factorId) ? 1 : quiet) : 0, Math.min(delta, 0.1));
+        uniforms.uSunDir.value.copy(sunDir.current);
         if (ref.current) ref.current.visible = level.current > 0.01;
         uniforms.uTime.value = state.clock.elapsedTime;
         uniforms.uScale.value = pointScale(state);
@@ -124,20 +132,9 @@ function Rising({ sites, perSite, radius, rise, size, color, top, opacity, speed
     );
 }
 
-/** Ломаная из координат → точки на сфере, дуги большого круга между узлами. */
-function sphericalPath(nodes, radius, segments = 6) {
-    const out = [];
-    for (let i = 0; i < nodes.length - 1; i += 1) {
-        const arc = greatCircleArc(
-            { lat: nodes[i][0], lon: nodes[i][1] },
-            { lat: nodes[i + 1][0], lon: nodes[i + 1][1] },
-            radius,
-            0,
-            segments,
-        );
-        (i === 0 ? arc : arc.slice(1)).forEach((v) => out.push([v.x, v.y, v.z]));
-    }
-    return out;
+/** Узлы пути на сфере; плавную кривую через них проводит лента. */
+function sphericalPath(nodes, radius) {
+    return nodes.map(([lat, lon]) => latLonToVec3(lat, lon, radius));
 }
 
 // ─── Тектоника ──────────────────────────────────────────────────────────────
@@ -157,27 +154,20 @@ const PLATE_BOUNDARIES = [
     [[60, -148], [52, -132], [42, -126], [32, -117], [22, -107], [14, -95]],
 ];
 
-export function PlateBoundaries({ radius, quaking }) {
-    const paths = useMemo(() => PLATE_BOUNDARIES.map((b) => sphericalPath(b, radius + 0.06, 5)), [radius]);
-    const all = useMemo(() => paths.flat(), [paths]);
-    const lineMats = useRef([]);
+export function PlateBoundaries({ radius, quaking, sunDir }) {
+    const paths = useMemo(() => PLATE_BOUNDARIES.map((b) => sphericalPath(b, radius + 0.02)), [radius]);
+    // Толчки случаются по всей длине разлома, а не только в его узлах
+    const all = useMemo(() => paths.flatMap((p) => new THREE.CatmullRomCurve3(p, false, 'centripetal').getPoints(p.length * 6)), [paths]);
     const pointsRef = useRef();
     const tex = useMemo(() => circleSprite(), []);
     const flash = useMemo(() => new Float32Array(36 * 3), []);
     const rand = useMemo(() => seededRandom(0x7ec7), []);
     const st = useRef({ level: quaking ? 1 : 0, next: 0 });
-    const calm = useMemo(() => new THREE.Color('#ff9a4a'), []);
-    const hot = useMemo(() => new THREE.Color('#ff3a1a'), []);
 
     useFrame((state, delta) => {
         const k = st.current;
         k.level = damp(k.level, quaking ? 1 : 0, 1.4, Math.min(delta, 0.1));
         const t = state.clock.elapsedTime;
-        lineMats.current.forEach((m) => {
-            if (!m) return;
-            m.color.copy(calm).lerp(hot, k.level);
-            m.opacity = 0.35 + k.level * (0.35 + Math.sin(t * 9) * 0.2);
-        });
         const pts = pointsRef.current;
         if (!pts) return;
         pts.visible = k.level > 0.02;
@@ -187,9 +177,10 @@ export function PlateBoundaries({ radius, quaking }) {
             k.next = t + 0.35;
             for (let i = 0; i < 36; i += 1) {
                 const p = all[Math.floor(rand() * all.length)];
-                flash[i * 3] = p[0] * 1.004;
-                flash[i * 3 + 1] = p[1] * 1.004;
-                flash[i * 3 + 2] = p[2] * 1.004;
+                const lift = (radius * 1.004) / p.length();
+                flash[i * 3] = p.x * lift;
+                flash[i * 3 + 1] = p.y * lift;
+                flash[i * 3 + 2] = p.z * lift;
             }
             pts.geometry.attributes.position.needsUpdate = true;
         }
@@ -198,22 +189,16 @@ export function PlateBoundaries({ radius, quaking }) {
 
     return (
         <group>
-            {paths.map((path, i) => (
-                <line key={i} raycast={() => null}>
-                    <bufferGeometry>
-                        <bufferAttribute attach="attributes-position" args={[new Float32Array(path.flat()), 3]} />
-                    </bufferGeometry>
-                    <lineBasicMaterial
-                        ref={(el) => { lineMats.current[i] = el; }}
-                        color="#ff9a4a"
-                        transparent
-                        opacity={0.4}
-                        depthWrite={false}
-                        toneMapped={false}
-                        blending={THREE.AdditiveBlending}
-                    />
-                </line>
-            ))}
+            <SurfaceRibbons
+                paths={paths}
+                kind="fault"
+                color={quaking ? '#ff3a1a' : '#ff9a4a'}
+                width={0.7}
+                factorId="tectonics"
+                sunDir={sunDir}
+                speed={quaking ? 1.6 : 0.12}
+                quiet={quaking ? 0.9 : 0}
+            />
             <points ref={pointsRef} raycast={() => null}>
                 <bufferGeometry>
                     <bufferAttribute attach="attributes-position" args={[flash, 3]} />
@@ -246,15 +231,14 @@ const COLD_CURRENTS = [
     [[-56, -100], [-57, -70], [-56, -40], [-54, -10], [-52, 20], [-50, 50]],
 ];
 
-export function OceanCurrents({ radius, stagnant }) {
-    const warm = useMemo(() => WARM_CURRENTS.map((c) => sphericalPath(c, radius + 0.07, 8)), [radius]);
-    const cold = useMemo(() => COLD_CURRENTS.map((c) => sphericalPath(c, radius + 0.07, 8)), [radius]);
+export function OceanCurrents({ radius, stagnant, sunDir }) {
+    const warm = useMemo(() => WARM_CURRENTS.map((c) => sphericalPath(c, radius + 0.02)), [radius]);
+    const cold = useMemo(() => COLD_CURRENTS.map((c) => sphericalPath(c, radius + 0.02)), [radius]);
+    const common = { kind: 'current', width: 1.3, factorId: 'currents', sunDir, speed: stagnant ? 0 : 0.45, quiet: stagnant ? 0.12 : 0.05 };
     return (
         <group>
-            {warm.map((p, i) => <PathLine key={`w${i}`} points={p} color={stagnant ? '#6a6a5a' : '#ff7a4a'} opacity={0.22} />)}
-            {cold.map((p, i) => <PathLine key={`c${i}`} points={p} color={stagnant ? '#6a6a5a' : '#4ab8ff'} opacity={0.22} />)}
-            <Flow paths={warm} count={260} speed={stagnant ? 0 : 0.05} amount={stagnant ? 0.3 : 1} color={stagnant ? '#8a8474' : '#ff9a5a'} size={0.16} spread={0.12} seed={201} />
-            <Flow paths={cold} count={320} speed={stagnant ? 0 : 0.05} amount={stagnant ? 0.3 : 1} color={stagnant ? '#8a8474' : '#7fd4ff'} size={0.16} spread={0.12} seed={202} />
+            <SurfaceRibbons paths={warm} color={stagnant ? '#8a8474' : '#ff7a45'} {...common} />
+            <SurfaceRibbons paths={cold} color={stagnant ? '#8a8474' : '#4fc3ff'} {...common} />
         </group>
     );
 }
@@ -266,7 +250,7 @@ export function OceanCurrents({ radius, stagnant }) {
  * облаков. Точки — на самой воде: коробка координат лежит между Америками
  * и Африкой, где на этих широтах суши нет.
  */
-export function Evaporation({ radius, dry }) {
+export function Evaporation({ radius, dry, sunDir }) {
     const sites = useMemo(() => {
         const rand = seededRandom(0xe7a9);
         return Array.from({ length: 140 }, () => {
@@ -288,131 +272,12 @@ export function Evaporation({ radius, dry }) {
             speed={0.15}
             spread={0.15}
             on={!dry}
+            factorId="waterCycle"
+            quiet={0}
+            sunDir={sunDir}
             seed={0xe7aa}
             blending={THREE.AdditiveBlending}
         />
-    );
-}
-
-// ─── Давление: циклоны и блокада ────────────────────────────────────────────
-
-const CYCLONES = [
-    { lat: 19, lon: -56, size: 1.5, dir: 1 },   // ураган у Антильских островов
-    { lat: 56, lon: -28, size: 1.9, dir: 1 },   // исландский минимум
-    { lat: -46, lon: -22, size: 1.7, dir: -1 }, // в южном полушарии вращение обратное
-];
-
-const spiralVertex = /* glsl */ `
-varying vec2 vUv;
-void main() {
-    vUv = uv * 2.0 - 1.0;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-/**
- * Облачная спираль циклона: рукава закручиваются к глазу по
- * логарифмической спирали, шум рвёт их на клочья. Прежде это были 210
- * точек вдоль трёх линий — в кадре читалось как узор из бусин.
- */
-const spiralFragment = /* glsl */ `
-uniform float uTime;
-uniform float uDir;
-uniform float uLevel;
-varying vec2 vUv;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void main() {
-    float r = length(vUv);
-    if (r > 1.0) discard;
-    float a = atan(vUv.y, vUv.x) * uDir;
-    // Вращение быстрее у центра — как у настоящего вихря
-    float swirl = a + log(r + 0.04) * 2.6 + uTime * (0.35 + 0.6 * (1.0 - r));
-    float arms = 0.5 + 0.5 * cos(swirl * 3.0);
-    vec2 q = vec2(cos(swirl), sin(swirl)) * r * 4.0;
-    float n = vnoise(q * 1.8 + uTime * 0.1) * 0.6 + vnoise(q * 4.3) * 0.4;
-    float cloud = smoothstep(0.3, 1.0, arms * 0.6 + n * 0.65);
-    // Сплошная облачность вокруг глаза и ясный глаз в центре
-    cloud = max(cloud, smoothstep(0.4, 0.12, r) * 0.8);
-    cloud *= smoothstep(0.03, 0.09, r);
-    cloud *= smoothstep(1.0, 0.35, r);
-    gl_FragColor = vec4(vec3(0.96, 0.98, 1.0), cloud * 0.7 * uLevel);
-}
-`;
-
-function Spiral({ radius, lat, lon, size, dir, fading }) {
-    const meshRef = useRef();
-    const { position, quaternion } = useMemo(() => {
-        const p = latLonToVec3(lat, lon, radius + 0.12);
-        return { position: p.toArray(), quaternion: surfaceQuaternion(p, new THREE.Quaternion()) };
-    }, [radius, lat, lon]);
-    const uniforms = useMemo(() => ({
-        uTime: { value: 0 },
-        uDir: { value: dir },
-        uLevel: { value: 1 },
-    }), [dir]);
-    const clock = useRef(0);
-    useFrame((_, delta) => {
-        const dt = Math.min(delta, 0.1);
-        const level = damp(uniforms.uLevel.value, fading ? 0 : 1, 1, dt);
-        uniforms.uLevel.value = level;
-        // При блокаде вихрь замедляется и рассеивается
-        clock.current += dt * (0.2 + level);
-        uniforms.uTime.value = clock.current;
-        if (meshRef.current) meshRef.current.visible = level > 0.01;
-    });
-    return (
-        <group position={position} quaternion={quaternion}>
-            <mesh ref={meshRef} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
-                <planeGeometry args={[size * 2.6, size * 2.6]} />
-                <shaderMaterial
-                    vertexShader={spiralVertex}
-                    fragmentShader={spiralFragment}
-                    uniforms={uniforms}
-                    transparent
-                    depthWrite={false}
-                />
-            </mesh>
-        </group>
-    );
-}
-
-/** Купол жары над Европой — застрявший антициклон при блокаде. */
-function HeatDome({ radius, on }) {
-    const ref = useRef();
-    const level = useRef(on ? 1 : 0);
-    const { position, quaternion } = useMemo(() => {
-        const p = latLonToVec3(47, 12, radius + 0.1);
-        return { position: p.toArray(), quaternion: surfaceQuaternion(p, new THREE.Quaternion()) };
-    }, [radius]);
-    useFrame((state, delta) => {
-        const m = ref.current;
-        if (!m) return;
-        level.current = damp(level.current, on ? 1 : 0, 1, Math.min(delta, 0.1));
-        m.visible = level.current > 0.01;
-        m.material.opacity = level.current * (0.35 + Math.sin(state.clock.elapsedTime * 1.8) * 0.1);
-    });
-    return (
-        <group position={position} quaternion={quaternion}>
-            <mesh ref={ref} scale={[1, 0.35, 1]} raycast={() => null}>
-                <sphereGeometry args={[2.1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshBasicMaterial color="#ff6a2a" transparent opacity={0} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} />
-            </mesh>
-        </group>
-    );
-}
-
-export function PressureSystems({ radius, blocked }) {
-    return (
-        <group>
-            {CYCLONES.map((c) => <Spiral key={`${c.lat}:${c.lon}`} radius={radius} {...c} fading={blocked} />)}
-            <HeatDome radius={radius} on={blocked} />
-        </group>
     );
 }
 
@@ -427,7 +292,7 @@ const EMITTERS = [
  * Дымовые шлейфы: каждая точка поднимается по нормали и сносится ветром
  * на восток — так выглядят шлейфы на спутниковых снимках.
  */
-export function Emissions({ radius, clean }) {
+export function Emissions({ radius, clean, sunDir }) {
     const sites = useMemo(() => EMITTERS.map(([lat, lon]) => {
         const n = latLonToVec3(lat, lon, 1);
         // Ветер сносит шлейф на восток
@@ -439,14 +304,17 @@ export function Emissions({ radius, clean }) {
             sites={sites}
             perSite={40}
             radius={radius}
-            rise={0.9}
-            size={[0.18, 0.95]}
+            rise={0.16}
+            size={[0.12, 0.7]}
             color="#6b5a46"
             top="#a39886"
             opacity={0.5}
             speed={0.12}
             spread={0.35}
             on={!clean}
+            factorId="emissions"
+            quiet={0.45}
+            sunDir={sunDir}
             seed={0xd1e5}
         />
     );

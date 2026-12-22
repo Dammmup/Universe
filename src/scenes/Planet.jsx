@@ -11,7 +11,7 @@ import { withEchoes } from '../data/consequences';
 import { circleSprite } from '../lib/sprites';
 import { auroraFragment, auroraVertex } from '../lib/shaders/aurora';
 import FactorMarker from './effects/FactorMarker';
-import EarthGlobe, { PlanetAtmosphere } from './earth/EarthGlobe';
+import EarthGlobe from './earth/EarthGlobe';
 import NatureLayer from './earth/NatureLayer';
 import StarField from './effects/StarField';
 import TradeRoutes from './earth/TradeRoutes';
@@ -21,7 +21,6 @@ import {
     OceanCurrents,
     OzoneShell,
     PlateBoundaries,
-    PressureSystems,
 } from './earth/PlanetProcesses';
 
 const R = 10;
@@ -562,7 +561,8 @@ export default function Planet() {
             sea: r.ocean || r.waterCycle ? -90 : 0,
             veg: r.photosynthesis ? 0.12 : (r.canopy ? 0.75 : 1),
             desert: r.atmosphere ? 0.75 : 0,
-            dust: r.atmosphere ? 0.05 : 0,
+            // Смог — та же атмосфера, только мутнее: дымку и рыжину даёт рассеяние
+            dust: (r.atmosphere ? 0.05 : 0) + (isPlanet && !r.emissions ? 0.006 : 0) + (isSociety && !r.ecology ? 0.018 : 0),
             ocean: r.plankton ? 0.25 : 1,
             ice: r.glaciers ? 0.35 : 1,
             temp: r.glaciers ? 4.5 : (r.seasons ? -9 : 1.3),
@@ -570,10 +570,10 @@ export default function Planet() {
             sunlight: r.sunEnergy ? 0.35 : 1,
             fire: r.fireCycle ? 0.8 : 0,
             wind: r.waves ? 0 : 1,
+            storms: r.pressure ? 0 : 1,
+            heat: r.pressure ? 1 : 0,
         };
-    }, [reversedFactors]);
-
-    const smoggy = isSociety && !reversedFactors.ecology;
+    }, [reversedFactors, isPlanet, isSociety]);
 
     return (
         <group>
@@ -598,48 +598,26 @@ export default function Planet() {
                         reversedFactors={reversedFactors}
                         setActiveFactor={openArctic}
                         active={isNature}
+                        sunDir={sunDir}
                     />
 
-                    <TradeRoutes radius={R} isolated={!!reversedFactors.trade} />
+                    {isSociety && <TradeRoutes radius={R} isolated={!!reversedFactors.trade} sunDir={sunDir} />}
 
                     {isPlanet && (
                         <>
                             <AuroraCurtain pole="north" faded={!!reversedFactors.aurora} />
                             <AuroraCurtain pole="south" faded={!!reversedFactors.aurora} />
-                            <PlateBoundaries radius={R} quaking={!!reversedFactors.tectonics} />
-                            <OceanCurrents radius={R} stagnant={!!reversedFactors.currents} />
-                            <Evaporation radius={R} dry={!!reversedFactors.waterCycle} />
-                            <PressureSystems radius={R} blocked={!!reversedFactors.pressure} />
-                            <Emissions radius={R} clean={!!reversedFactors.emissions} />
+                            <PlateBoundaries radius={R} quaking={!!reversedFactors.tectonics} sunDir={sunDir} />
+                            <OceanCurrents radius={R} stagnant={!!reversedFactors.currents} sunDir={sunDir} />
+                            <Evaporation radius={R} dry={!!reversedFactors.waterCycle} sunDir={sunDir} />
+                            <Emissions radius={R} clean={!!reversedFactors.emissions} sunDir={sunDir} />
                             <OzoneShell radius={R} depleted={!!reversedFactors.ozone} />
-                            {!reversedFactors.emissions && (
-                                <PlanetAtmosphere
-                                    radius={R}
-                                    sunDir={sunDir}
-                                    color="#8a7a58"
-                                    sunsetColor="#8a6a3a"
-                                    intensity={0.55}
-                                    power={1.8}
-                                    scale={1.075}
-                                />
-                            )}
                         </>
                     )}
 
                     {isSociety && (
                         <>
                             <WarFlashes radius={R} atPeace={!!reversedFactors.war} />
-                            {smoggy && (
-                                <PlanetAtmosphere
-                                    radius={R}
-                                    sunDir={sunDir}
-                                    color="#7c7a4e"
-                                    sunsetColor="#8a6a3a"
-                                    intensity={1.3}
-                                    power={1.5}
-                                    scale={1.09}
-                                />
-                            )}
                         </>
                     )}
 

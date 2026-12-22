@@ -99,6 +99,8 @@ export default function Millennium() {
         p.fire = clamp01(drying + (s.temp - 3) * 0.14) * clamp01(s.veg * 1.5);
         p.clouds = 0.95 * (1 - dusty * 0.55) * (1 - frozen * 0.5);
         p.dust = dusty * 0.05;
+        // Циклоны кормятся тёплым морем: в ледниковый век их нет
+        p.storms = 1 - frozen;
         return p;
     }, [calm]);
 
