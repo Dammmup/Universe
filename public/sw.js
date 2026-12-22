@@ -35,8 +35,11 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(request)
                 .then((response) => {
-                    const copy = response.clone();
-                    caches.open(VERSION).then((cache) => cache.put('/', copy));
+                    // Страницу ошибки в кэш не кладём: без сети она заменила бы сайт
+                    if (response.ok) {
+                        const copy = response.clone();
+                        caches.open(VERSION).then((cache) => cache.put('/', copy));
+                    }
                     return response;
                 })
                 .catch(() => caches.match('/')),

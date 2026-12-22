@@ -296,7 +296,7 @@ export const SCENARIOS = [
         kind: 'film',
         title: '«Сквозь снег»',
         text: 'Солнце остыло, планета замёрзла. Последние люди едут по кругу в поезде, где каждый вагон — отдельный класс.',
-        factors: ['heating', 'diversity'],
+        factors: ['sun', 'diversity'],
     },
     {
         id: 'avatar',
