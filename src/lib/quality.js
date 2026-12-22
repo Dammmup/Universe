@@ -58,6 +58,7 @@ export const EARTH_TEXTURE_PATHS = {
     water: texturePath('earth_water'),
     night: texturePath('earth_night'),
     clouds: texturePath('earth_clouds'),
+    height: texturePath('earth_height'),
 };
 
 export const MOON_TEXTURE = texturePath('moon');

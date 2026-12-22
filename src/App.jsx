@@ -162,6 +162,8 @@ const STAGE_SHOTS = {
  */
 const TALL_ASPECT = 0.9;
 const TALL_QUERY = `(max-aspect-ratio: ${TALL_ASPECT * 10}/10)`;
+/** Панель машины времени уходит вниз не только на вертикальном экране */
+const isStacked = () => window.innerWidth < 1024;
 
 const TALL_SHOTS = {
     [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
@@ -174,7 +176,7 @@ const MILLENNIUM_SHOTS = {
     wide: { pos: [0, 0.3, 8.6], look: [0, -0.22, 0], fov: 41 },
     tall: { pos: [0, -1.6, 9.6], look: [0, -2.35, 0], fov: 53, fixedFov: true },
 };
-const millenniumShot = (tall) => (tall ? MILLENNIUM_SHOTS.tall : MILLENNIUM_SHOTS.wide);
+const millenniumShot = (tall) => (tall || isStacked() ? MILLENNIUM_SHOTS.tall : MILLENNIUM_SHOTS.wide);
 
 /** Кадр слоя с учётом ориентации экрана. */
 const shotFor = (stage, tall) => (tall && TALL_SHOTS[stage]) || STAGE_SHOTS[stage];

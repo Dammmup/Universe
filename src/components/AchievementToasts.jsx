@@ -28,8 +28,10 @@ function Toast({ id, onDone }) {
 export default function AchievementToasts() {
     const toasts = useStore((s) => s.toasts);
     const dismiss = useStore((s) => s.dismissToast);
+    // В машине времени вверху титр концовки: уведомления встают под планету
+    const below = useStore((s) => s.millennium);
     return (
-        <div aria-live="polite" className="pointer-events-none absolute left-1/2 top-[6.2rem] sm:top-20 z-[115] flex -translate-x-1/2 flex-col items-center gap-2">
+        <div aria-live="polite" className={`pointer-events-none absolute left-1/2 z-[115] flex -translate-x-1/2 flex-col items-center gap-2 ${below ? 'top-[34dvh] lg:top-auto lg:bottom-40' : 'top-[6.2rem] sm:top-20'}`}>
             {toasts.map((id) => <Toast key={id} id={id} onDone={dismiss} />)}
         </div>
     );
