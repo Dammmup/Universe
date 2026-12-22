@@ -68,13 +68,80 @@ const CLOUDS = /* glsl */ `
 uniform sampler2D uClouds;
 uniform float uCloudShift;
 uniform float uCloudAmount;
+uniform vec4 uStormAt[3];   // центр и косинус радиуса
+uniform vec4 uStormForm[3]; // радиус, вращение, глаз, зерно
+uniform float uStorms;
+uniform float uStormTime;
+uniform float uHeat;
+
+vec3 dirOf(vec2 uv) {
+    float lon = (uv.x - 0.5) * 2.0 * PI;
+    float la = (uv.y - 0.5) * PI;
+    return vec3(cos(la) * cos(lon), sin(la), -cos(la) * sin(lon));
+}
+vec2 uvOf(vec3 p) { return vec2(atan(-p.z, p.x) / (2.0 * PI) + 0.5, asin(clamp(p.y, -1.0, 1.0)) / PI + 0.5); }
+
+bool nearStorm(vec3 p) {
+    if (uStorms < 0.01) return false;
+    for (int i = 0; i < 3; i++) if (dot(p, uStormAt[i].xyz) > uStormAt[i].w) return true;
+    return false;
+}
+
+/** Блокада: антициклон стоит над Европой, небо чистое, земля сохнет. */
+float heatAt(vec3 p) {
+    return uHeat * smoothstep(0.93, 0.99, dot(p, vec3(0.667, 0.731, -0.142)));
+}
+
+/**
+ * Циклон закручивает облака, которые уже есть на снимке: место, откуда
+ * берётся карта, повёрнуто тем сильнее, чем ближе к центру. Поверх ложатся
+ * собственные полосы вихря. Возвращает их плотность, uv меняет на месте.
+ */
+float stormAt(inout vec2 uv, float detail) {
+    vec3 q = dirOf(uv);
+    float dens = 0.0;
+    for (int i = 0; i < 3; i++) {
+        vec3 at = uStormAt[i].xyz;
+        if (dot(q, at) < uStormAt[i].w) continue;
+        vec4 form = uStormForm[i];
+        vec3 e = normalize(vec3(at.z, 0.0, -at.x));
+        vec3 no = cross(at, e);
+        vec2 v = vec2(dot(q, e), dot(q, no)) / form.x;
+        float r = length(v);
+        if (r >= 1.0) continue;
+
+        float turn = -form.y * uStorms * 3.2 * (1.0 - r) * (1.0 - r);
+        vec2 w = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * v * form.x;
+        uv = uvOf(normalize(at * sqrt(1.0 - dot(w, w)) + e * w.x + no * w.y));
+
+        // Логарифмическая спираль: вдоль рукава sw постоянна, поэтому шум
+        // от неё вытягивается волокнами, а не пятнами
+        float wind = mix(1.7, 2.7, form.z);
+        float sw = atan(v.y, v.x) + form.y * (wind * log(r + 0.06) - uStormTime * 0.035);
+        vec3 arm = vec3(cos(sw), sin(sw), 0.0);
+        float broad = noise(arm * 1.7 + vec3(form.w, 0.0, r * 1.6));
+        float thin = noise(arm * 5.2 + vec3(form.w, 3.0, r * 4.0));
+        float streak = broad * 0.62 + thin * 0.38;
+        float band = smoothstep(0.40, 0.74, streak + (0.45 - r) * 0.5 + (detail - 0.5) * 0.5) * smoothstep(1.0, 0.5, r);
+        // У депрессии один облачный рукав-запятая и сухой сектор за ним
+        band *= mix(smoothstep(-0.5, 0.6, cos(sw)), 1.0, form.z);
+        float wall = smoothstep(0.40, 0.14, r) * (0.60 + 0.28 * thin + 0.20 * detail) * form.z;
+        float eye = mix(1.0, smoothstep(0.012, 0.038, r), form.z);
+        dens = max(band * 0.86, wall) * eye * uStorms;
+        // Глаз чист и от облаков самого снимка
+        if (r < 0.038) dens = mix(dens, dens - 1.0 + eye, form.z);
+    }
+    return dens;
+}
 
 /** Плотность облака 0…1. Карта крупная, рваный край дорисовывает шум. */
 float cloudAt(vec2 uv, vec3 p, float detail) {
+    float storm = nearStorm(p) ? stormAt(uv, detail) : 0.0;
     float c = texture2D(uClouds, uv + vec2(uCloudShift, 0.0)).r;
+    c = clamp(storm < 0.0 ? c + storm : max(c, storm), 0.0, 1.0);
     float edge = c * (1.0 - c) * 4.0;
     c += edge * (detail - 0.5) * 0.55;
-    return smoothstep(0.10, 0.92, c) * uCloudAmount;
+    return smoothstep(0.10, 0.92, c) * uCloudAmount * (1.0 - heatAt(p) * 0.96);
 }
 `;
 
@@ -164,7 +231,7 @@ void main() {
     float green = (1.0 - smoothstep(0.24, 0.52, lum)) * (1.0 - white) * (1.0 - raw);
     vec3 soil = toLinear(day) * 1.12;
 
-    float bare = smoothstep(n - 0.12, n + 0.12, (1.0 - uVeg) * 1.05 - 0.08);
+    float bare = smoothstep(n - 0.12, n + 0.12, max(1.0 - uVeg, heatAt(vLocal) * 0.85) * 1.05 - 0.08);
     vec3 dry = mix(vec3(0.20, 0.13, 0.07), vec3(0.36, 0.26, 0.15), fine);
     soil = mix(soil, dry * (0.6 + lum), green * bare * 0.92);
     float bloom = clamp((uVeg - 1.0) * 4.0, 0.0, 1.0) * smoothstep(0.42, 0.62, n + coast * 0.35);
@@ -263,17 +330,22 @@ void main() {
     vec3 E = normalize(vEast);
     vec3 No = normalize(vNorth);
     // Где облаков нет, дальше считать нечего — а это половина планеты
-    if (texture2D(uClouds, vUv + vec2(uCloudShift, 0.0)).r < 0.03) discard;
+    if (texture2D(uClouds, vUv + vec2(uCloudShift, 0.0)).r < 0.03 && !nearStorm(vLocal)) discard;
     float detail = fbm(vLocal * 42.0);
     float c = cloudAt(vUv, vLocal, detail);
     if (c < 0.004) discard;
 
     // Толщина облака — его рельеф: солнечный бок ярче, дальний в тени
     float mu = dot(N, uSunDir);
+#ifdef LIGHT
+    // Лёгкий режим: рельеф передаёт одна тень, без двух лишних выборок
+    vec3 relief = N;
+#else
     vec2 px = vec2(0.0011, 0.0022);
     float cx = cloudAt(vUv + vec2(px.x, 0.0), vLocal, detail);
     float cy = cloudAt(vUv + vec2(0.0, px.y), vLocal, detail);
     vec3 relief = normalize(N - (E * (cx - c) + No * (cy - c)) * 2.2);
+#endif
     float cosLat = max(sqrt(1.0 - vLocal.y * vLocal.y), 0.08);
     vec2 toSun = vec2(dot(uSunDir, E) / (2.0 * PI * cosLat), dot(uSunDir, No) / PI) * 0.011;
     float behind = cloudAt(vUv + toSun, vLocal, detail);

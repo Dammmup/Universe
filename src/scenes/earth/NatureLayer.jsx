@@ -1,15 +1,15 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ICE_REGIONS, MIGRATION_PATHS } from '../../data/geography';
 import { greatCircleArc, latLonToVec3 } from '../../lib/geo';
+import SurfaceRibbons from './SurfaceRibbons';
 
 const skipRaycast = () => {};
 
 /** Птичьи стаи летят по реальным пролётным путям; при рассеивании теряют строй. */
-function Migration({ radius, scattered }) {
+function Migration({ radius, scattered, sunDir }) {
     const meshRef = useRef();
-    const lineRef = useRef();
     const dummy = useMemo(() => new THREE.Object3D(), []);
     const scratch = useMemo(() => new THREE.Vector3(), []);
 
@@ -24,20 +24,7 @@ function Migration({ radius, scattered }) {
     const birdsPerFlock = 9;
     const total = flocks.length * birdsPerFlock;
 
-    const routeGeometry = useMemo(() => {
-        const positions = [];
-        flocks.forEach(({ points }) => {
-            for (let i = 0; i < points.length - 1; i += 1) {
-                positions.push(points[i].x, points[i].y, points[i].z);
-                positions.push(points[i + 1].x, points[i + 1].y, points[i + 1].z);
-            }
-        });
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        return geo;
-    }, [flocks]);
-
-    useLayoutEffect(() => () => routeGeometry.dispose(), [routeGeometry]);
+    const routes = useMemo(() => flocks.map((f) => f.points), [flocks]);
 
     useFrame((state) => {
         const mesh = meshRef.current;
@@ -70,23 +57,11 @@ function Migration({ radius, scattered }) {
             }
         }
         mesh.instanceMatrix.needsUpdate = true;
-
-        const lineMat = lineRef.current;
-        if (lineMat) lineMat.opacity = scattered ? 0.04 : 0.18;
     });
 
     return (
         <group>
-            <lineSegments geometry={routeGeometry}>
-                <lineBasicMaterial
-                    ref={lineRef}
-                    color="#bfe8ff"
-                    transparent
-                    opacity={0.18}
-                    depthWrite={false}
-                    blending={THREE.AdditiveBlending}
-                />
-            </lineSegments>
+            <SurfaceRibbons paths={routes} kind="route" color="#bfe8ff" width={0.07} factorId="migration" sunDir={sunDir} speed={0.045} quiet={scattered ? 0.1 : 0.5} above />
             <instancedMesh ref={meshRef} args={[undefined, undefined, total]} frustumCulled={false} raycast={skipRaycast}>
                 <sphereGeometry args={[1, 6, 4]} />
                 <meshBasicMaterial color="#eef7ff" />
@@ -118,11 +93,11 @@ function Glaciers({ radius, onSelect }) {
  * Живое поверх природной карты. Лесов, гор и городов здесь больше нет: на
  * снимке они настоящие, а фигурки поверх снимка выдавали модель.
  */
-export default function NatureLayer({ radius, reversedFactors, setActiveFactor, active }) {
+export default function NatureLayer({ radius, reversedFactors, setActiveFactor, active, sunDir }) {
     if (!active) return null;
     return (
         <group>
-            <Migration radius={radius} scattered={!!reversedFactors.migration} />
+            <Migration radius={radius} scattered={!!reversedFactors.migration} sunDir={sunDir} />
             <Glaciers radius={radius} onSelect={setActiveFactor} />
         </group>
     );

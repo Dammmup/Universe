@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { useEarthTextures } from '../../lib/earthTextures';
+import { STORMS } from '../../lib/storms';
 import { AIR_TOP, airFragment, airVertex, photoClouds, photoSurface, photoVertex } from '../../lib/shaders/photoEarth';
 
 /** Поверхность и воздух не должны перехватывать клики по факторам. */
@@ -30,6 +31,11 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
             uClouds: { value: textures.clouds },
             uCloudShift: { value: 0 },
             uCloudAmount: { value: 1 },
+            uStormAt: { value: STORMS.map((s) => s.at) },
+            uStormForm: { value: STORMS.map((s) => s.form) },
+            uStorms: { value: 1 },
+            uStormTime: { value: 0 },
+            uHeat: { value: 0 },
         };
         return {
             shared,
@@ -67,6 +73,9 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
         shared.uDust.value = s.dust;
         shared.uCloudShift.value = drift.current;
         shared.uCloudAmount.value = s.clouds;
+        shared.uStorms.value = s.storms;
+        shared.uStormTime.value = state.clock.elapsedTime;
+        shared.uHeat.value = s.heat;
         surface.uTime.value = state.clock.elapsedTime;
         surface.uTemp.value = s.temp;
         surface.uIce.value = s.ice;
