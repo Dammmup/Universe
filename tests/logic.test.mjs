@@ -30,6 +30,7 @@ before(async () => {
         chronicle: await load('/src/data/chronicle.js'),
         trials: await load('/src/data/challenges.js'),
         epoch: await load('/src/lib/epoch.js'),
+        arctic: await load('/src/lib/arcticForms.js'),
     });
 });
 
@@ -369,4 +370,29 @@ test('«Прожить» из любого слоя ведёт через ито
     settle();
     assert.equal(useStore.getState().millennium, true);
     assert.equal(useStore.getState().pendingMillennium, false);
+});
+
+test('Арктика: посёлок стоит на суше, льдины плавают и не налезают друг на друга', () => {
+    const { BERGS, CHURCH, HOUSES, LAMPS, landHeight, spreadFloes } = mods.arctic;
+    [...HOUSES, CHURCH, ...LAMPS].forEach(([x, z]) => {
+        assert.ok(landHeight(x, z) > 1, `постройка в воде или у самой кромки: ${x}, ${z}`);
+    });
+    const floes = spreadFloes(230);
+    assert.ok(floes.length > 150, `льдин мало: ${floes.length}`);
+    floes.forEach((a, i) => {
+        assert.ok(landHeight(a.x, a.z) < -1, 'льдина на берегу');
+        floes.slice(i + 1).forEach((b) => {
+            assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= (a.k + b.k) * 0.9, 'льдины налезли друг на друга');
+        });
+    });
+    BERGS.forEach(([x, z]) => assert.ok(landHeight(x, z) < -1, `айсберг на суше: ${x}, ${z}`));
+});
+
+test('Арктика: формы без пустых вершин', () => {
+    const { bergGeometry, floeGeometry, glacierGeometry, hullGeometry, landGeometry } = mods.arctic;
+    [landGeometry(40), glacierGeometry(60, 24), bergGeometry(1, { detail: 5 }), bergGeometry(2, { flat: true, detail: 5 }), floeGeometry(3), hullGeometry()].forEach((geo) => {
+        ['position', 'normal'].forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
 });

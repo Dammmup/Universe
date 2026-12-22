@@ -904,8 +904,8 @@ export default function App() {
                             enablePan={false}
                             zoomSpeed={0.7}
                             minDistance={10}
-                            maxDistance={110}
-                            maxPolarAngle={Math.PI * 0.46}
+                            maxDistance={activePlace.shot.far ?? 110}
+                            maxPolarAngle={Math.PI * (activePlace.shot.polar ?? 0.46)}
                             touches={isTouch
                                 ? { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}

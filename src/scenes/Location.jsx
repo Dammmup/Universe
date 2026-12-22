@@ -1,6 +1,7 @@
 import React from 'react';
 import { useStore } from '../store';
-import { Arctic, Desert, Jungle, Mountains, Ocean, Taiga } from './locations/NatureLocations';
+import { Arctic } from './locations/Arctic';
+import { Desert, Jungle, Mountains, Ocean, Taiga } from './locations/NatureLocations';
 import { Amsterdam, Cairo, Dubai, Mumbai, NewYork, Shenzhen, Tokyo } from './locations/CityLocations';
 
 const SCENES = {
