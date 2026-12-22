@@ -11,7 +11,10 @@ export default defineConfig({
           groups: [
             {
               name: 'react-vendor',
-              test: /node_modules[\\/](react|react-dom|scheduler|zustand)/,
+              // Граница имени обязательна: без [\\/] после имени сюда же
+              // попадали react-reconciler и прочие react-* — чанк раздувало
+              // до полумегабайта
+              test: /node_modules[\\/](react|react-dom|scheduler|zustand)[\\/]/,
               priority: 30,
             },
             {

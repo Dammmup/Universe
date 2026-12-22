@@ -30,6 +30,13 @@ export function SoundController() {
         const events = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
         events.forEach((e) => window.addEventListener(e, unlock, { passive: true }));
 
+        // Свёрнутая или фоновая вкладка молчит и продолжает с того же места
+        const onVisibility = () => {
+            sound.setHidden(document.hidden);
+            music.setHidden(document.hidden);
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+
         const apply = (state) => {
             const isCity = CITY_LOCATIONS.some((l) => l.id === state.location);
             sound.setProfile(profileFor({ stage: state.stage, location: state.location, STAGE, isCity }));
@@ -66,6 +73,7 @@ export function SoundController() {
 
         return () => {
             unsubscribe();
+            document.removeEventListener('visibilitychange', onVisibility);
             music.stop();
             events.forEach((e) => window.removeEventListener(e, unlock));
         };
@@ -98,6 +106,29 @@ export function SoundToggle({ light = false }) {
             className={`pointer-events-auto rounded-full border px-3.5 py-1.5 text-[10px] sm:text-[11px] uppercase tracking-[0.25em] backdrop-blur-md transition-colors ${chip}`}
         >
             {on ? '♪ Звук' : '♪ Тихо'}
+        </button>
+    );
+}
+
+/**
+ * Кнопка «Качество»: лёгкий режим без теней и свечения, с меньшим числом
+ * деревьев в диорамах. Выбор помнится между визитами; смена пересоздаёт холст.
+ */
+export function QualityToggle({ light = false, compact = false }) {
+    const quality = useStore((s) => s.quality);
+    const setQuality = useStore((s) => s.setQuality);
+    const low = quality === 'low';
+    const chip = light
+        ? 'border-slate-300 bg-white/75 text-slate-600 hover:text-slate-950'
+        : 'border-white/20 bg-black/50 text-white/60 hover:text-white';
+    return (
+        <button
+            onClick={() => setQuality(low ? 'high' : 'low', true)}
+            aria-pressed={!low}
+            title={low ? 'Лёгкий режим: без теней и свечения. Нажми — полное качество' : 'Полное качество. Нажми — лёгкий режим для слабой машины'}
+            className={`pointer-events-auto ${compact ? '' : 'hidden sm:block'} rounded-full border px-3.5 py-1.5 text-[10px] sm:text-[11px] uppercase tracking-[0.25em] backdrop-blur-md transition-colors ${chip}`}
+        >
+            {low ? 'Лёгкий' : 'HD'}
         </button>
     );
 }

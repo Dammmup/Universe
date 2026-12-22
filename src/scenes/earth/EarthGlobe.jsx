@@ -122,7 +122,9 @@ export function PlanetAtmosphere({
         uSunDir: { value: new THREE.Vector3(1, 0.3, 0).normalize() },
         uIntensity: { value: intensity },
         uPower: { value: power },
-    }), [color, sunsetColor, intensity, power]);
+        // Косинус у лимба планеты: зависит от того, насколько оболочка больше
+        uEdge: { value: Math.sqrt(1 - 1 / (scale * scale)) },
+    }), [color, sunsetColor, intensity, power, scale]);
 
     useEffect(() => {
         const u = materialRef.current?.uniforms;
@@ -207,7 +209,7 @@ export default function EarthGlobe({
                 radius={radius}
                 sunDir={sunDir}
                 intensity={atmosphereIntensity}
-                scale={1.045}
+                scale={1.1}
             />
             {children}
         </group>

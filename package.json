@@ -7,8 +7,12 @@
         "dev": "vite",
         "build": "vite build",
         "lint": "eslint . --max-warnings 0",
+        "check:data": "node scripts/check-data.mjs",
+        "test:logic": "node --test tests/logic.test.mjs",
+        "verify": "npm run lint && npm run check:data && npm run test:logic && npm run build",
         "preview": "vite preview",
-        "textures": "node scripts/textures.mjs"
+        "textures": "node scripts/textures.mjs",
+        "icons": "node scripts/icons.mjs"
     },
     "dependencies": {
         "@react-three/drei": "^9.122.0",

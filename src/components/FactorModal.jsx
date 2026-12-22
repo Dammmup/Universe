@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useStore } from '../store';
 import { FACTORS_DATA } from '../data/factors';
 import { placeOfFactor } from '../data/locations';
 import { SCENARIOS } from '../data/scenarios';
 import { activeSourcesOf, echoesOf } from '../data/consequences';
 import { STAGE } from '../lib/stages';
+import { challengeById, lockOf } from '../data/challenges';
 
 /**
  * Карточка фактора.
@@ -23,28 +24,57 @@ export default function FactorModal() {
     const discovered = useStore((s) => s.discoveredScenarios);
     const blocked = useStore((s) => s.scenarioQueue.length > 0);
     const reversedAll = useStore((s) => s.reversedFactors);
-    // В «Разуме» карточка уходит вбок: сеть нейронов — главное, что меняет клик
+    // В «Разуме» карточка по центру высоты: сеть нейронов занимает весь кадр
     const docked = useStore((s) => s.stage === STAGE.MIND);
+    const goToFactor = useStore((s) => s.goToFactor);
+    const challenge = challengeById(useStore((s) => s.challenge));
+    const toggleRef = useRef(null);
 
     const factor = activeFactorId ? FACTORS_DATA[activeFactorId] : null;
-    if (!factor || blocked) return null;
+    const open = !!factor && !blocked;
+
+    // Escape закрывает карточку — как окно сценария. Пока сценарий поверх,
+    // клавиша достаётся ему.
+    useEffect(() => {
+        if (!open) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') clearFactor(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open, clearFactor]);
+
+    // Фокус — на переключатель: главное действие карточки. После клика мышью
+    // кольцо фокуса не рисуется (:focus-visible), а с клавиатуры Enter сразу
+    // переворачивает фактор
+    useEffect(() => {
+        if (open) toggleRef.current?.focus({ preventScroll: true });
+    }, [open, activeFactorId]);
+
+    if (!open) return null;
 
     const place = placeOfFactor(activeFactorId);
     const related = SCENARIOS.filter((s) => s.factors.includes(activeFactorId));
     const found = related.filter((s) => discovered[s.id]);
+    const lock = lockOf(challenge, reversedAll, activeFactorId);
     const accent = isReversed ? 'text-cyan-300' : 'text-fuchsia-300';
     const incoming = activeSourcesOf(reversedAll, activeFactorId);
     const outgoing = echoesOf(activeFactorId);
 
     return (
         <div
-            className={docked
-                ? 'absolute right-4 top-1/2 -translate-y-1/2 z-[100] w-[calc(100vw-2rem)] max-w-sm pointer-events-auto animate-fade-in max-h-[80vh] overflow-y-auto'
-                : 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg pointer-events-auto animate-fade-in'}
+            /* На десктопе карточка всегда сбоку, в правом нижнем углу: по
+               центру она закрывала ровно то, что меняет переключатель, —
+               перевернул фактор и не видишь, что стало с миром. На телефоне
+               места сбоку нет: по центру, с прокруткой */
+            className={`absolute z-[100] w-[calc(100vw-2rem)] pointer-events-auto animate-fade-in overflow-y-auto max-h-[80dvh]
+                top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-w-lg
+                sm:left-auto sm:right-5 sm:translate-x-0 sm:max-w-sm
+                ${docked
+                    ? 'sm:top-1/2 sm:-translate-y-1/2'
+                    : 'sm:top-auto sm:bottom-6 sm:translate-y-0 sm:max-h-[calc(100dvh-8rem)]'}`}
             role="dialog"
             aria-label={isReversed ? factor.reverseName : factor.name}
         >
-            <div className={`relative overflow-hidden rounded-2xl border bg-[#07080d]/90 backdrop-blur-xl p-5 sm:p-7 flex flex-col gap-4 transition-shadow duration-700 ${isReversed
+            <div className={`relative overflow-hidden rounded-2xl border bg-[#07080d]/[0.97] sm:bg-[#07080d]/90 backdrop-blur-xl p-5 sm:p-7 flex flex-col gap-4 transition-shadow duration-700 ${isReversed
                 ? 'border-cyan-300/25 shadow-[0_0_60px_rgba(80,220,255,0.18)]'
                 : 'border-fuchsia-300/25 shadow-[0_0_60px_rgba(240,120,255,0.16)]'}`}
             >
@@ -79,8 +109,12 @@ export default function FactorModal() {
 
                 {/* Переключатель: оба полюса видны, активный подсвечен */}
                 <button
+                    ref={toggleRef}
                     onClick={toggleReverse}
-                    className="relative grid grid-cols-2 rounded-full border border-white/15 bg-black/40 p-1 text-[11px] sm:text-xs uppercase tracking-wider"
+                    aria-pressed={isReversed}
+                    aria-disabled={!!lock}
+                    aria-describedby={lock ? 'factor-lock' : undefined}
+                    className={`${lock ? 'opacity-50 cursor-not-allowed' : ''} relative grid grid-cols-2 rounded-full border border-white/15 bg-black/40 p-1 text-[11px] sm:text-xs uppercase tracking-wider`}
                     aria-label={`Переключить на ${isReversed ? factor.name : factor.reverseName}`}
                 >
                     <span
@@ -96,19 +130,22 @@ export default function FactorModal() {
                     </span>
                 </button>
 
+                {lock && <p id="factor-lock" className="relative -mt-2 text-[11px] text-amber-200/80">{lock}</p>}
+
                 {/* Эхо: связь с другими слоями — откуда пришло и куда уйдёт */}
                 {(incoming.length > 0 || outgoing.length > 0) && (
                     <div className="relative flex flex-col gap-1.5 rounded-xl border border-amber-200/15 bg-amber-200/[0.04] px-4 py-3">
                         <span className="text-[10px] uppercase tracking-[0.3em] text-amber-200/60">Эхо между слоями</span>
+                        {/* Каждая строка — переход туда, откуда пришло или куда уйдёт эхо */}
                         {incoming.map((l) => (
-                            <p key={`in-${l.from}`} className="text-xs text-amber-100/85 leading-snug">
-                                ← Сейчас действует: {l.text}
-                            </p>
+                            <button key={`in-${l.from}`} onClick={() => goToFactor(l.from)} className="text-left text-xs text-amber-100/85 leading-snug hover:text-amber-50">
+                                ← Сейчас действует: {l.text} <span className="text-amber-200/50">· к источнику</span>
+                            </button>
                         ))}
                         {outgoing.map((l) => (
-                            <p key={`out-${l.to}`} className={`text-xs leading-snug ${isReversed ? 'text-white/75' : 'text-white/45'}`}>
-                                → {isReversed ? '' : 'Если перевернуть: '}{l.text}
-                            </p>
+                            <button key={`out-${l.to}`} onClick={() => goToFactor(l.to)} className={`text-left text-xs leading-snug hover:text-white ${isReversed ? 'text-white/75' : 'text-white/45'}`}>
+                                → {isReversed ? '' : 'Если перевернуть: '}{l.text} <span className="text-white/35">· посмотреть</span>
+                            </button>
                         ))}
                     </div>
                 )}

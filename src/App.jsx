@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
@@ -10,6 +10,15 @@ import { BODY_OVERVIEW } from './data/bodyLayers';
 import Onboarding from './components/Onboarding';
 import FactorModal from './components/FactorModal';
 import Echoes from './components/Echoes';
+import JourneyRail from './components/JourneyRail';
+import FactTicker from './components/FactTicker';
+import GuestBanner from './components/GuestBanner';
+import FactorList from './components/FactorList';
+import AchievementToasts from './components/AchievementToasts';
+import SceneBoundary from './components/SceneBoundary';
+import { lazyWithRetry } from './lib/lazyRetry';
+import { LEVELS, scaleLabel } from './data/levels';
+import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
 import MesoPanel from './components/MesoPanel';
@@ -28,16 +37,20 @@ const loadMicroCosmos = () => import('./scenes/MicroCosmos');
 const loadHumanBody = () => import('./scenes/HumanBody');
 const loadMind = () => import('./scenes/Mind');
 const loadFinale = () => import('./scenes/Finale');
+const loadMillennium = () => import('./scenes/Millennium');
 const loadLocation = () => import('./scenes/Location');
 
-const BigBang = lazy(loadBigBang);
-const Cosmos = lazy(loadCosmos);
-const Planet = lazy(loadPlanet);
-const MicroCosmos = lazy(loadMicroCosmos);
-const HumanBody = lazy(loadHumanBody);
-const Mind = lazy(loadMind);
-const Finale = lazy(loadFinale);
-const Location = lazy(loadLocation);
+const BigBang = lazyWithRetry(loadBigBang);
+const Cosmos = lazyWithRetry(loadCosmos);
+const Planet = lazyWithRetry(loadPlanet);
+const MicroCosmos = lazyWithRetry(loadMicroCosmos);
+const HumanBody = lazyWithRetry(loadHumanBody);
+const Mind = lazyWithRetry(loadMind);
+const Finale = lazyWithRetry(loadFinale);
+const Location = lazyWithRetry(loadLocation);
+const Millennium = lazyWithRetry(loadMillennium);
+// Панель тянет за собой симуляцию — до итога она не нужна
+const MillenniumPanel = lazyWithRetry(() => import('./components/MillenniumPanel'));
 
 /**
  * Порядок слоёв — в lib/stages.js. Человек стоит перед клеткой: масштаб
@@ -140,6 +153,33 @@ const STAGE_SHOTS = {
 };
 
 /**
+ * Вертикальный экран. Широкие кадры на телефоне компенсируются расширением
+ * угла (fovForAspect), и вертикальным объектам это вредит: фигура и клетка
+ * съёживались до половины высоты, а над ними висела пустая треть экрана.
+ * Здесь кадры для узкого экрана с углом «как есть» (fixedFov): объект
+ * крупнее и стоит выше нижней панели. Космос снят сверху — эллипс орбит
+ * становится круглее и помещается по ширине, Земля не уходит за край.
+ */
+const TALL_ASPECT = 0.9;
+const TALL_QUERY = `(max-aspect-ratio: ${TALL_ASPECT * 10}/10)`;
+
+const TALL_SHOTS = {
+    [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
+    [HUMAN_STAGE]: { pos: [0, -1.8, 14.6], look: [0, -1.9, 0], fov: 50, fixedFov: true },
+    [CELL_STAGE]: { pos: [0, 0.5, 12.4], look: [0, -0.9, 0], fov: 78, fixedFov: true },
+};
+
+/** Машина времени: планета целиком, на телефоне — над панелью. */
+const MILLENNIUM_SHOTS = {
+    wide: { pos: [0, 0.3, 8.6], look: [0, -0.22, 0], fov: 41 },
+    tall: { pos: [0, -1.6, 9.6], look: [0, -2.35, 0], fov: 53, fixedFov: true },
+};
+const millenniumShot = (tall) => (tall ? MILLENNIUM_SHOTS.tall : MILLENNIUM_SHOTS.wide);
+
+/** Кадр слоя с учётом ориентации экрана. */
+const shotFor = (stage, tall) => (tall && TALL_SHOTS[stage]) || STAGE_SHOTS[stage];
+
+/**
  * Откуда начинается въезд в слой. Кадр открывается уже в движении: камера
  * подъезжает к финальной точке, пока вуаль сходит, — из-за этого переход
  * читается как продолжение полёта, а не как появление новой картинки.
@@ -162,6 +202,11 @@ const STAGE_ENTRIES = {
 const DESIGN_ASPECT = 1.6;
 const MAX_FOV = 84;
 
+/** Угол кадра на этом экране: широкие кадры расширяются, вертикальные — нет. */
+function fovForShot(shot, aspect) {
+    return shot.fixedFov ? shot.fov : fovForAspect(shot.fov, aspect);
+}
+
 function fovForAspect(fov, aspect) {
     if (!aspect || aspect >= DESIGN_ASPECT) return fov;
     const half = THREE.MathUtils.degToRad(fov * 0.5);
@@ -178,7 +223,18 @@ function fovForAspect(fov, aspect) {
  * 2→3: камера стоит, Земля поворачивается к городам.
  * Остальные стыки накрыты вуалью, и камера продолжает движение сквозь неё.
  */
-function JourneyCamera() {
+/**
+ * Стоит ли указатель над тем, что само прокручивается: журнал, летопись,
+ * карточка. Там колесо и свайп листают текст, а не слои пути.
+ */
+function inScrollable(target) {
+    for (let el = target; el && el !== document.body; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
+}
+
+function JourneyCamera({ tall }) {
     const stage = useStore((s) => s.stage);
     const approaching = useStore((s) => s.approachingEarth);
     const shift = useStore((s) => s.shift);
@@ -187,17 +243,21 @@ function JourneyCamera() {
     const finishEarthApproach = useStore((s) => s.finishEarthApproach);
     const setFreeLook = useStore((s) => s.setFreeLook);
     const { camera } = useThree();
-    const prevStage = useRef(stage);
+    // Отсчёт — от начала пути, а не от текущего слоя: путь, открытый по
+    // ссылке (#finale), монтирует холст уже на нужном слое, и камера, решив,
+    // что ничего не менялось, оставалась в стартовой точке сингулярности
+    const prevStage = useRef(STAGE.SINGULARITY);
     const prevApproach = useRef(approaching);
-    const prevLocation = useRef(location);
+    const prevLocation = useRef(null);
     const look = useRef(new THREE.Vector3(0, 0, 0));
     const aimLookAt = useRef(true);
     const unlockTimer = useRef(null);
 
-    const shotFov = useRef(60);
+    // Текущий кадр: при повороте экрана угол пересчитывается по нему
+    const currentShot = useRef({ fov: 60 });
 
     const tweenTo = useCallback((shot, duration, ease = 'power2.inOut', keepAim = true) => {
-        shotFov.current = shot.fov;
+        currentShot.current = shot;
         gsap.killTweensOf(camera.position);
         gsap.killTweensOf(camera);
         gsap.killTweensOf(look.current);
@@ -223,7 +283,7 @@ function JourneyCamera() {
         });
         gsap.to(look.current, { x: shot.look[0], y: shot.look[1], z: shot.look[2], duration, ease });
         gsap.to(camera, {
-            fov: fovForAspect(shot.fov, camera.aspect),
+            fov: fovForShot(shot, camera.aspect),
             duration,
             ease,
             onUpdate: () => camera.updateProjectionMatrix(),
@@ -251,6 +311,7 @@ function JourneyCamera() {
         if (shift.kind === 'bang') inward = false;
         // Нырок в локацию — вниз к земле, выход на карту — отрыв назад
         else if (commit?.type === 'location') inward = !!commit.id;
+        else if (commit?.type === 'millennium') inward = commit.open;
         else inward = target === null || target > prevStage.current;
 
         const dir = new THREE.Vector3().subVectors(look.current, camera.position);
@@ -346,7 +407,7 @@ function JourneyCamera() {
             return undefined;
         }
 
-        const shot = STAGE_SHOTS[stage];
+        const shot = shotFor(stage, tall);
         if (!shot) return undefined;
 
         // В спокойном режиме въезда нет: камера появляется почти на месте.
@@ -357,12 +418,12 @@ function JourneyCamera() {
             // Под вуалью ставим камеру в точку въезда — зритель этого не видит
             camera.position.set(...entry);
             look.current.set(...shot.look);
-            camera.fov = fovForAspect(Math.min(shot.fov + 12, 85), camera.aspect);
+            camera.fov = fovForShot({ ...shot, fov: Math.min(shot.fov + 12, 85) }, camera.aspect);
             camera.updateProjectionMatrix();
         } else if (shift) {
             camera.position.set(...shot.pos);
             look.current.set(...shot.look);
-            camera.fov = fovForAspect(shot.fov, camera.aspect);
+            camera.fov = fovForShot(shot, camera.aspect);
             camera.updateProjectionMatrix();
         }
 
@@ -371,6 +432,7 @@ function JourneyCamera() {
         // shift читаем как «есть ли активная вуаль», перезапуск от него не нужен
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [stage, approaching, camera, finishEarthApproach, setFreeLook, tweenTo]);
+    // tall читается в момент въезда; смену ориентации ведёт эффект ниже
 
     // Локации мезо-уровней: под вуалью камера ставится высоко над местностью
     // и опускается к кадру диорамы; при выходе — снова портрет планеты.
@@ -405,12 +467,44 @@ function JourneyCamera() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location, stage, camera, tweenTo]);
 
+    // Машина времени и возврат из неё — подмена кадра внутри итога
+    const millennium = useStore((s) => s.millennium);
+    const prevMillennium = useRef(false);
+    useEffect(() => {
+        const before = prevMillennium.current;
+        prevMillennium.current = millennium;
+        if (before === millennium || stage !== STAGE.FINALE) return;
+        const shot = millennium ? millenniumShot(tall) : shotFor(stage, tall);
+        camera.position.set(shot.pos[0], shot.pos[1] + 1.2, calm ? shot.pos[2] : shot.pos[2] * 2.2);
+        look.current.set(...shot.look);
+        camera.fov = fovForShot(shot, camera.aspect);
+        camera.updateProjectionMatrix();
+        tweenTo(shot, 2.2, 'power2.out', false);
+    }, [millennium, stage, camera, tall, calm, tweenTo]);
+
     // Поворот телефона меняет соотношение сторон, а значит и нужный угол
     const viewport = useThree((s) => s.size);
     useEffect(() => {
-        camera.fov = fovForAspect(shotFov.current, camera.aspect);
+        camera.fov = fovForShot(currentShot.current, camera.aspect);
         camera.updateProjectionMatrix();
     }, [viewport, camera]);
+
+    // Экран перевернули из вертикали в горизонталь или обратно — у слоя
+    // другой кадр, камера переезжает в него. Во время переходов и в
+    // диорамах кадр ведёт кто-то другой.
+    const prevTall = useRef(tall);
+    useEffect(() => {
+        if (prevTall.current === tall) return;
+        prevTall.current = tall;
+        const state = useStore.getState();
+        if (state.shift || state.location || state.approachingEarth) return;
+        if (state.millennium) {
+            tweenTo(millenniumShot(tall), 0.9, 'power2.inOut', false);
+            return;
+        }
+        if (!TALL_SHOTS[state.stage]) return;
+        tweenTo(shotFor(state.stage, tall), 0.9, 'power2.inOut', false);
+    }, [tall, tweenTo]);
 
     useFrame(() => {
         if (aimLookAt.current) camera.lookAt(look.current);
@@ -431,14 +525,14 @@ export default function App() {
     const freeLook = useStore((s) => s.freeLook);
     const shift = useStore((s) => s.shift);
     const nextStage = useStore((s) => s.nextStage);
+    const millennium = useStore((s) => s.millennium);
 
     // Сенсорный экран меняет и управление, и формулировки подсказок: «скролль»
     // и «наведи курсор» на телефоне ничего не значат
     // Режим качества: высокий по умолчанию, низкий — если кадры проседают
-    // (PerformanceMonitor ниже) или задан вручную: ?quality=low
-    const [quality, setQuality] = useState(() => (
-        typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('quality') === 'low' ? 'low' : 'high'
-    ));
+    // (PerformanceMonitor ниже), выбран кнопкой «Качество» или задан ?quality=low.
+    // Живёт в сторе: сцены читают его при монтаже (lib/quality.js помнит выбор)
+    const quality = useStore((s) => s.quality);
     const lowQuality = quality === 'low';
 
     // Следим за сменой, а не читаем один раз: в адаптивном режиме браузера
@@ -456,15 +550,29 @@ export default function App() {
     }, []);
     const controlsRef = useRef(null);
 
+    // Вертикальный экран: у тела, клетки и космоса для него свои кадры
+    const [tall, setTall] = useState(() => (typeof window !== 'undefined' && !!window.matchMedia?.(TALL_QUERY).matches));
+    useEffect(() => {
+        const mq = window.matchMedia?.(TALL_QUERY);
+        if (!mq) return undefined;
+        const onChange = () => setTall(mq.matches);
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+
     const shifting = !!shift;
     const activePlace = locationById(location);
-    const bodyLook = BODY_OVERVIEW.look;
+    // Облёт крутится вокруг той же точки, куда смотрит кадр: иначе управление,
+    // перехватив камеру после наезда, дёргало бы взгляд
+    const orbitLook = (millennium ? millenniumShot(tall) : shotFor(stage, tall))?.look ?? [0, 0, 0];
 
     // Заголовок слоя, в который идёт переход. Нырок в локацию титруется её именем.
     const incomingStage = shift?.commit?.type === 'stage' ? shift.commit.to : stage;
     const incomingPlace = shift?.commit?.type === 'location' ? locationById(shift.commit.id) : null;
     const title = incomingPlace
         ? { kicker: incomingPlace.place, title: incomingPlace.title }
+        : shift?.commit?.type === 'millennium' && shift.commit.open
+            ? { kicker: 'Что будет дальше', title: 'Тысяча лет' }
         : (shift?.commit?.type === 'location' ? { kicker: STAGE_TITLES[stage].kicker, title: 'Карта планеты' } : STAGE_TITLES[incomingStage]);
 
     const onCanvasCreated = useCallback(({ gl }) => {
@@ -479,9 +587,20 @@ export default function App() {
         if (state.activeFactorId) state.clearFactor();
     }, []);
 
+    // Метка под курсором размонтируется вместе со сценой (клик по локации,
+    // смена слоя), а pointerout R3F ей уже не пришлёт: курсор оставался
+    // «рукой» над пустым кадром. Любая смена кадра возвращает обычный.
+    useEffect(() => {
+        document.body.style.cursor = 'auto';
+    }, [stage, location, shifting]);
+
     // Системную настройку «меньше движения» меняют на ходу — путь не должен
     // требовать перезагрузки, чтобы её заметить
     useEffect(() => watchReducedMotion(useStore.getState().setCalm), []);
+
+    // Адрес места: `#society/tokyo` открывает путь сразу там, а каждый шаг
+    // переписывает адрес — перезагрузка больше не отбрасывает к взрыву
+    useEffect(() => bindDeepLink(), []);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.
@@ -500,6 +619,7 @@ export default function App() {
             });
             loadFinale();
             loadLocation();
+            loadMillennium();
         });
         return () => {
             if (window.cancelIdleCallback) window.cancelIdleCallback(handle);
@@ -533,7 +653,7 @@ export default function App() {
                 const from = state.stage;
 
                 if (forward) {
-                    if (from === 0 && !state.isExploded) {
+                    if (from === STAGE.SINGULARITY && !state.isExploded) {
                         state.triggerBang();
                     } else {
                         state.nextStage();
@@ -566,6 +686,7 @@ export default function App() {
         const handleWheel = (e) => {
             // Ctrl/Cmd + колесо и pinch оставляем OrbitControls как зум
             if (e.ctrlKey || e.metaKey) return;
+            if (inScrollable(e.target)) return;
 
             // Единый порог на всех слоях. Отдельный порог 320 на микро-уровне
             // отдавал колесо зуму, но реальная мышь шлёт 120 — из клетки нельзя
@@ -600,7 +721,7 @@ export default function App() {
 
         const onTouchStart = (e) => {
             // Второй палец: жест становится облётом, ограничения снимаются
-            if (e.touches.length !== 1 || e.target?.closest?.('button')) {
+            if (e.touches.length !== 1 || e.target?.closest?.('button, input, summary') || inScrollable(e.target)) {
                 release();
                 touch = null;
                 return;
@@ -667,6 +788,25 @@ export default function App() {
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
             if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter')) return;
 
+            // Цифры — прыжок на уровень по карте пути: 1 — начало, 9 — итог.
+            // По коду клавиши, а не по символу: на русской раскладке тоже
+            const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+            if (digit) {
+                e.preventDefault();
+                useStore.getState().jumpTo(Number(digit[2]) - 1);
+                return;
+            }
+
+            // R — перевернуть открытый фактор (на русской раскладке это «К»)
+            if (e.code === 'KeyR') {
+                const state = useStore.getState();
+                if (state.activeFactorId && !state.scenarioQueue.length) {
+                    e.preventDefault();
+                    state.toggleReverse();
+                }
+                return;
+            }
+
             const forward = FORWARD_KEYS.has(e.key);
             const back = BACK_KEYS.has(e.key);
             if (!forward && !back) return;
@@ -695,8 +835,14 @@ export default function App() {
     return (
         <div className={`relative w-screen h-dvh overflow-hidden touch-none font-sans transition-colors duration-[1200ms] ${stage === HUMAN_STAGE ? 'bg-[#e9edf4] text-slate-950' : 'bg-black text-white'}`}>
 
+            {/* Диктору: где ты сейчас. Объявляется при каждой смене слоя */}
+            <p className="sr-only" aria-live="polite">
+                {shifting ? '' : `${STAGE_TITLES[stage].kicker}: ${activePlace ? `${activePlace.title}, ${activePlace.place}` : STAGE_TITLES[stage].title}${LEVELS[stage]?.power !== null && LEVELS[stage] ? `. Масштаб ${scaleLabel(LEVELS[stage].power)}` : ''}`}
+            </p>
+            <FactorList hidden={!isExploded || shifting} />
+
             {/* 3D Canvas */}
-            <div className="absolute inset-0">
+            <div className="absolute inset-0" role="img" aria-label={`Трёхмерная сцена: ${STAGE_TITLES[stage].title}`}>
                 <Canvas
                     /* Смена качества пересоздаёт холст целиком. Safari (и на
                        iPhone) после переключения теней, разрешения или свечения
@@ -723,12 +869,12 @@ export default function App() {
                     <RendererGuard />
                     <ControlsBridge target={controlsRef} />
                     <SceneBackground />
-                    <JourneyCamera />
+                    <JourneyCamera tall={tall} />
 
                     {/* Во время киношного наезда мышь не крутит камеру.
                         На природе и в городе после кадра — тот же облёт, чтобы
                         дотянуться до факторов на краях и обратной стороне. */}
-                    {isExploded && stage >= 1 && !approachingEarth && freeLook && !shifting && activePlace && (
+                    {isExploded && stage >= STAGE.COSMOS && !approachingEarth && freeLook && !shifting && activePlace && (
                         /* В диораме облёт вокруг центра местности и не ниже земли */
                         <OrbitControls
                             key={`loc-${activePlace.id}`}
@@ -747,7 +893,7 @@ export default function App() {
                             makeDefault
                         />
                     )}
-                    {isExploded && stage >= 1 && !approachingEarth && freeLook && !shifting && !activePlace && (
+                    {isExploded && stage >= STAGE.COSMOS && !approachingEarth && freeLook && !shifting && !activePlace && (
                         <OrbitControls
                             /* На теле облёт должен крутиться вокруг выбранной области.
                                С общей точкой [0,0,0] управление, перехватив камеру
@@ -765,11 +911,12 @@ export default function App() {
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
                             dampingFactor={0.08}
                             enableDamping
-                            target={isEarthStage(stage) ? [0, 0.4, 0] : (stage === HUMAN_STAGE ? bodyLook : [0, 0, 0])}
+                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
                             makeDefault
                         />
                     )}
 
+                    <SceneBoundary resetKey={`${stage}:${location ?? ''}:${millennium}`}>
                     <Suspense fallback={
                         <Html center>
                             <div className="flex flex-col items-center justify-center text-white">
@@ -785,8 +932,10 @@ export default function App() {
                         {stage === HUMAN_STAGE && <HumanBody />}
                         {stage === MIND_STAGE && <Mind />}
                         {stage === CELL_STAGE && <MicroCosmos />}
-                        {stage === FINALE_STAGE && <Finale />}
+                        {stage === FINALE_STAGE && !millennium && <Finale />}
+                        {stage === FINALE_STAGE && millennium && <Millennium />}
                     </Suspense>
+                    </SceneBoundary>
 
                     {/* Вуаль рисуется последней и накрывает стык слоёв */}
                     <SceneVeil />
@@ -797,7 +946,11 @@ export default function App() {
                         чтобы светились огни и лава, а не весь горизонт */}
                     {/* Слабая машина: если кадров стабильно мало, падают
                         разрешение, тени и свечение — сцена остаётся плавной */}
-                    <PerformanceMonitor flipflops={2} onDecline={() => setQuality('low')} onFallback={() => setQuality('low')} />
+                    <PerformanceMonitor
+                        flipflops={2}
+                        onDecline={() => useStore.getState().setQuality('low')}
+                        onFallback={() => useStore.getState().setQuality('low')}
+                    />
                     <PostFX
                         bloomStrength={lowQuality ? 0 : (stage === HUMAN_STAGE ? 0.32 : (location ? 0.42 : 0.5))}
                         bloomThreshold={stage === HUMAN_STAGE ? 1.15 : (location ? 0.95 : 0.85)}
@@ -828,8 +981,16 @@ export default function App() {
                 )}
             </div>
 
-            <Onboarding stage={stage} hidden={shifting || !!activeFactorId || scenarioOpen} light={stage === HUMAN_STAGE} touch={isTouch} />
-            <ScenarioJournal light={stage === HUMAN_STAGE} hidden={stage === 0 || shifting} />
+            <Onboarding stage={stage} hidden={shifting || millennium || !!activeFactorId || scenarioOpen} light={stage === HUMAN_STAGE} touch={isTouch} />
+            <ScenarioJournal light={stage === HUMAN_STAGE} hidden={stage === STAGE.SINGULARITY || shifting} />
+            <JourneyRail light={stage === HUMAN_STAGE} hidden={!isExploded || shifting} />
+            <FactTicker
+                light={stage === HUMAN_STAGE}
+                touch={isTouch}
+                hidden={!isExploded || shifting || !!activeFactorId || scenarioOpen || stage === FINALE_STAGE || approachingEarth}
+            />
+            <GuestBanner />
+            <AchievementToasts />
 
             {/* Подложка под нижней панелью: на песке, снегу и небе без неё текст теряется */}
             <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />
@@ -895,8 +1056,14 @@ export default function App() {
                 )}
                 {stage === HUMAN_STAGE && <HumanPanel touch={isTouch} />}
                 {stage === MIND_STAGE && <MindPanel touch={isTouch} />}
-                {stage === FINALE_STAGE && <FinaleSummary />}
+                {stage === FINALE_STAGE && !millennium && <FinaleSummary />}
             </div>
+
+            {millennium && (
+                <Suspense fallback={null}>
+                    <MillenniumPanel shifting={shifting} />
+                </Suspense>
+            )}
 
             <SoundController />
             <FactorModal />

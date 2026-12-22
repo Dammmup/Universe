@@ -1,0 +1,372 @@
+/**
+ * Логика пути без браузера: адреса мест, места факторов, подсказки миров,
+ * чужой мир, факты уровней. Модули грузит Vite — те же, что в приложении.
+ *
+ * Запуск: npm run test:logic
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+let vite;
+const mods = {};
+
+before(async () => {
+    vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+    const load = (p) => vite.ssrLoadModule(p);
+    Object.assign(mods, {
+        stages: await load('/src/lib/stages.js'),
+        deeplink: await load('/src/lib/deeplink.js'),
+        place: await load('/src/lib/factorPlace.js'),
+        levels: await load('/src/data/levels.js'),
+        locations: await load('/src/data/locations.js'),
+        body: await load('/src/data/bodyLayers.js'),
+        scales: await load('/src/data/scales.js'),
+        factors: await load('/src/data/factors.js'),
+        scenarios: await load('/src/data/scenarios.js'),
+        store: await load('/src/store.js'),
+        sim: await load('/src/lib/simulation.js'),
+        effects: await load('/src/data/effects.js'),
+        chronicle: await load('/src/data/chronicle.js'),
+        trials: await load('/src/data/challenges.js'),
+        epoch: await load('/src/lib/epoch.js'),
+    });
+});
+
+after(async () => { await vite?.close(); });
+
+const fresh = () => {
+    const { useStore } = mods.store;
+    useStore.setState({
+        stage: mods.stages.STAGE.COSMOS, isExploded: true, hasPlayedBang: true, location: null, bodyLayer: 0,
+        shift: null, approachingEarth: false, reversedFactors: {}, discoveredScenarios: {}, hints: {},
+        scenarioQueue: [], echoes: [], guestWorld: false, activeFactorId: null, pendingFactor: null,
+        visited: { stages: {}, locations: {} }, achievements: {}, toasts: [], endings: {}, millennium: false,
+        challenge: null, solved: {}, pendingMillennium: false,
+    });
+    return useStore;
+};
+
+test('адрес места: туда и обратно для каждого слоя, локации и подуровня тела', () => {
+    const { parseHash, hashFor } = mods.deeplink;
+    const { STAGE, MAX_STAGE } = mods.stages;
+    for (let stage = 1; stage <= MAX_STAGE; stage += 1) {
+        const hash = hashFor({ stage, location: null, bodyLayer: 0 });
+        assert.equal(parseHash(hash).stage, stage, hash);
+    }
+    for (const loc of mods.locations.ALL_LOCATIONS) {
+        const stage = mods.locations.NATURE_LOCATIONS.includes(loc) ? STAGE.NATURE : STAGE.SOCIETY;
+        const back = parseHash(hashFor({ stage, location: loc.id, bodyLayer: 0 }));
+        assert.equal(back.location, loc.id);
+        assert.equal(back.stage, stage);
+    }
+    mods.body.BODY_LAYERS.forEach((layer, i) => {
+        const back = parseHash(hashFor({ stage: STAGE.HUMAN, location: null, bodyLayer: i }));
+        assert.equal(back.bodyLayer, i === 0 ? null : i, layer.id);
+    });
+    assert.equal(hashFor({ stage: STAGE.SINGULARITY }), '');
+});
+
+test('адрес: мусор не ломает путь, чужая локация не принимается', () => {
+    const { parseHash } = mods.deeplink;
+    assert.equal(parseHash(''), null);
+    assert.equal(parseHash('#nonsense'), null);
+    // Токио — город, на слое природы его нет
+    assert.equal(parseHash('#nature/tokyo').location, null);
+    const w = parseHash('#finale?w=ocean.bogus.war');
+    assert.deepEqual(w.world, ['ocean', 'war']);
+});
+
+test('у каждого фактора сцены есть место в пути, и оно совпадает с масштабом итога', () => {
+    const { placeOf } = mods.place;
+    const STAGE_OF = { cosmos: 1, planet: 2, nature: 3, society: 4, human: 5, mind: 6, cell: 7 };
+    for (const scale of mods.scales.SCALES) {
+        for (const id of scale.factors) {
+            const place = placeOf(id);
+            assert.ok(place, `нет места у ${id}`);
+            assert.equal(place.stage, STAGE_OF[scale.id], `${id}: слой ${place.stage}, масштаб ${scale.id}`);
+        }
+    }
+});
+
+test('масштаб строкой', () => {
+    const { scaleLabel } = mods.levels;
+    assert.equal(scaleLabel(13), '10¹³ м');
+    assert.equal(scaleLabel(-35), '10⁻³⁵ м');
+    assert.equal(scaleLabel(0), '1 м');
+    assert.equal(scaleLabel(null), '');
+});
+
+test('факты: у каждого уровня есть, у локаций — только настоящие локации, место идёт первым', () => {
+    const { LEVELS, LOCATION_FACTS, factsFor } = mods.levels;
+    for (let s = 0; s <= mods.stages.MAX_STAGE; s += 1) assert.ok(LEVELS[s]?.facts.length, `нет фактов у слоя ${s}`);
+    const ids = new Set(mods.locations.ALL_LOCATIONS.map((l) => l.id));
+    Object.keys(LOCATION_FACTS).forEach((id) => assert.ok(ids.has(id), `факты для несуществующей локации ${id}`));
+    ids.forEach((id) => assert.ok(LOCATION_FACTS[id]?.length, `нет фактов у локации ${id}`));
+    assert.equal(factsFor(mods.stages.STAGE.SOCIETY, 'tokyo')[0], LOCATION_FACTS.tokyo[0]);
+});
+
+test('подсказки: первая бесплатно, дальше — за открытые миры, весь мир не раскрывается', () => {
+    const useStore = fresh();
+    const [first, second] = mods.scenarios.SCENARIOS;
+    useStore.getState().revealHint(first.id);
+    assert.equal(useStore.getState().hints[first.id].length, 1, 'первая подсказка бесплатно');
+    useStore.getState().revealHint(second.id);
+    assert.equal(useStore.getState().hints[second.id], undefined, 'вторая — только после открытого мира');
+
+    useStore.setState({ discoveredScenarios: { [second.id]: true } });
+    useStore.getState().revealHint(first.id);
+    const known = useStore.getState().hints[first.id];
+    assert.equal(new Set(known).size, known.length, 'подсказки не повторяются');
+    assert.ok(known.every((f) => first.factors.includes(f)));
+    // Даже с запасом подсказок последний фактор мира остаётся тайной
+    useStore.setState({ discoveredScenarios: Object.fromEntries(mods.scenarios.SCENARIOS.slice(1, 8).map((x) => [x.id, true])) });
+    for (let i = 0; i < 5; i += 1) useStore.getState().revealHint(first.id);
+    assert.equal(useStore.getState().hints[first.id].length, first.factors.length - 1, 'последний фактор не раскрывается');
+
+    // Для уже открытого мира подсказка не тратится
+    const before = JSON.stringify(useStore.getState().hints);
+    useStore.getState().revealHint(second.id);
+    assert.equal(JSON.stringify(useStore.getState().hints), before);
+});
+
+test('чужой мир: открывает сложившиеся миры, «к своему» его снимает', () => {
+    const useStore = fresh();
+    useStore.getState().openGuestWorld(['ocean', 'desalination']);
+    const s = useStore.getState();
+    assert.equal(s.guestWorld, true);
+    assert.ok(s.discoveredScenarios.kinDzaDza, 'сложившийся мир виден сразу');
+    useStore.getState().leaveGuestWorld();
+    assert.equal(useStore.getState().guestWorld, false);
+    assert.equal(useStore.getState().reversedFactors.ocean, undefined);
+});
+
+test('прыжок между слоями планеты — без вуали, на другой масштаб — под вуалью', () => {
+    const { STAGE } = mods.stages;
+    const useStore = fresh();
+    useStore.setState({ stage: STAGE.PLANET });
+    useStore.getState().jumpTo(STAGE.SOCIETY);
+    assert.equal(useStore.getState().stage, STAGE.SOCIETY);
+    assert.equal(useStore.getState().shift, null);
+
+    useStore.getState().jumpTo(STAGE.CELL);
+    const shift = useStore.getState().shift;
+    assert.ok(shift, 'переход под вуалью');
+    assert.deepEqual(shift.commit, { type: 'stage', to: STAGE.CELL });
+    useStore.getState().commitShift();
+    useStore.getState().endShift();
+    assert.equal(useStore.getState().stage, STAGE.CELL);
+});
+
+test('эхо несёт цель — уведомление может вести к фактору', () => {
+    const useStore = fresh();
+    useStore.getState().setActiveFactor('aurora');
+    useStore.getState().toggleReverse();
+    const echo = useStore.getState().echoes.find((e) => e.to === 'connectivity');
+    assert.ok(echo, 'эхо магнитного щита дошло до Шэньчжэня');
+});
+
+test('цели: первый перевёрнутый фактор даёт цель и уведомление, чужой мир — нет', () => {
+    const useStore = fresh();
+    useStore.getState().setActiveFactor('gravity');
+    useStore.getState().toggleReverse();
+    assert.ok(useStore.getState().achievements.firstFlip, 'цель получена');
+    assert.ok(useStore.getState().toasts.includes('firstFlip'), 'уведомление в очереди');
+
+    const guest = fresh();
+    guest.getState().openGuestWorld(['ocean', 'desalination']);
+    assert.equal(guest.getState().achievements.firstWorld, undefined, 'чужой мир целей не даёт');
+});
+
+test('посещение: слой отмечается, когда сошла вуаль, локация — при входе', () => {
+    const { STAGE } = mods.stages;
+    const useStore = fresh();
+    useStore.getState().jumpTo(STAGE.MIND);
+    assert.equal(useStore.getState().visited.stages[STAGE.MIND], undefined, 'под вуалью ещё не посещение');
+    useStore.getState().commitShift();
+    useStore.getState().endShift();
+    assert.ok(useStore.getState().visited.stages[STAGE.MIND], 'после вуали — посещение');
+
+    useStore.setState({ stage: STAGE.NATURE, location: 'jungle' });
+    assert.ok(useStore.getState().visited.locations.jungle);
+});
+
+test('цели переживают «Пройти путь снова»', () => {
+    const useStore = fresh();
+    useStore.getState().setActiveFactor('gravity');
+    useStore.getState().toggleReverse();
+    useStore.getState().resetJourney();
+    assert.ok(useStore.getState().achievements.firstFlip);
+    assert.deepEqual(useStore.getState().reversedFactors, {});
+});
+
+// ─── Машина времени ─────────────────────────────────────────────────────────
+
+test('симуляция: у каждого фактора пути есть действие или объяснение, почему его нет', () => {
+    const { EFFECTS, BEYOND } = mods.effects;
+    const levers = new Set(mods.sim.LEVERS);
+    Object.keys(mods.factors.FACTORS_DATA).filter((id) => mods.place.placeOf(id)).forEach((id) => {
+        assert.ok(!!EFFECTS[id] !== !!BEYOND[id], `${id}: нужно ровно одно — действие или объяснение`);
+    });
+    Object.entries(EFFECTS).forEach(([id, e]) => {
+        assert.ok(mods.place.placeOf(id), `${id}: такого фактора в пути нет`);
+        Object.keys(e).forEach((k) => assert.ok(levers.has(k), `${id}: неизвестный рычаг ${k}`));
+    });
+});
+
+test('симуляция: числа остаются в физических пределах в любом мире', () => {
+    const { simulate, co2Of, seaLevel, YEARS } = mods.sim;
+    const worlds = [[], Object.keys(mods.effects.EFFECTS), ...mods.scenarios.SCENARIOS.map((s) => s.factors),
+        ...Object.keys(mods.effects.EFFECTS).map((id) => [id])];
+    worlds.forEach((ids) => {
+        const states = simulate(ids);
+        assert.equal(states.length, YEARS + 1);
+        states.forEach((s) => {
+            Object.entries(s).forEach(([k, v]) => assert.ok(Number.isFinite(v), `${ids}: ${k} = ${v}`));
+            assert.ok(s.pop >= 0 && s.pop < 20 && s.ice >= 0 && s.veg >= 0 && s.ocean >= 0 && s.fossil >= -1e-9, ids.join());
+            assert.ok(co2Of(s) > 150 && co2Of(s) < 2000, `${ids}: CO2 ${co2Of(s)}`);
+            assert.ok(seaLevel(s) > -150 && seaLevel(s) < 75, `${ids}: море ${seaLevel(s)}`);
+        });
+    });
+});
+
+test('симуляция: направления верны — Солнце холодит, чистое небо спасает от жары, мир без перемен держится', () => {
+    const { simulate, runWorld } = mods.sim;
+    const base = simulate([]);
+    assert.ok(simulate(['sun'])[200].temp < -8);
+    assert.ok(simulate(['emissions'])[150].temp < base[150].temp - 0.5);
+    assert.ok(simulate(['glaciers'])[1000].ice < base[1000].ice);
+    assert.ok(simulate(['photosynthesis'])[100].veg < 0.6);
+    assert.equal(runWorld([]).ending.id, 'held');
+    // Мёртвые не воскресают
+    const dead = simulate(['sun', 'photosynthesis', 'medicine', 'cellMembrane']);
+    const last = dead.findIndex((s) => s.pop === 0);
+    assert.ok(last > 0 && dead.slice(last).every((s) => s.pop === 0));
+});
+
+test('симуляция: история одна и та же для одного мира, а вклад факторов честный', () => {
+    const { runWorld, influences } = mods.sim;
+    const a = runWorld(['war', 'plankton', 'galaxy']);
+    const b = runWorld(['war', 'plankton', 'galaxy']);
+    assert.deepEqual(a.events, b.events);
+    const by = Object.fromEntries(influences(['war', 'plankton']).map((x) => [x.id, x.delta]));
+    assert.ok(by.war > 0, 'мир помогает');
+    assert.ok(by.plankton < 0, 'мёртвый океан вредит');
+    assert.deepEqual(a.beyond, ['galaxy']);
+});
+
+test('летопись: миры ведут к разным концовкам, годы идут по порядку', () => {
+    const endings = new Set();
+    mods.scenarios.SCENARIOS.forEach((s) => {
+        const run = mods.sim.runWorld(s.factors);
+        endings.add(run.ending.id);
+        run.events.forEach((e, i) => assert.ok(!i || e.year >= run.events[i - 1].year));
+    });
+    assert.ok(endings.size >= 7, `концовок всего ${endings.size}: ${[...endings]}`);
+});
+
+test('часы: событие не пропускается, в конце история помечена прожитой', () => {
+    const { useEpoch } = mods.epoch;
+    useEpoch.getState().start(['war']);
+    const titles = [];
+    for (let i = 0; i < 400 && useEpoch.getState().playing; i += 1) {
+        const e = useEpoch.getState().advance(3);
+        if (e) titles.push(e.title);
+    }
+    assert.ok(titles.includes('Последнее перемирие'));
+    assert.equal(useEpoch.getState().year, 1000);
+    assert.equal(useEpoch.getState().finished, true);
+    useEpoch.getState().toggle();
+    assert.equal(useEpoch.getState().year, 0, 'после конца — сначала');
+});
+
+test('машина времени: шаг вперёд от итога, шаг назад — обратно, адрес и ссылка', () => {
+    const { STAGE } = mods.stages;
+    const useStore = fresh();
+    useStore.setState({ stage: STAGE.FINALE });
+    const settle = () => { useStore.getState().commitShift(); useStore.getState().endShift(); };
+    useStore.getState().nextStage();
+    settle();
+    assert.equal(useStore.getState().millennium, true);
+    assert.equal(mods.deeplink.hashFor(useStore.getState()), '#finale/millennium');
+    assert.equal(mods.deeplink.parseHash('#finale/millennium?w=war').millennium, true);
+    useStore.getState().prevStage();
+    settle();
+    assert.equal(useStore.getState().millennium, false);
+    assert.equal(useStore.getState().stage, STAGE.FINALE);
+
+    // Уход на другой слой закрывает машину времени
+    useStore.setState({ millennium: true });
+    useStore.getState().jumpTo(STAGE.CELL);
+    settle();
+    assert.equal(useStore.getState().millennium, false);
+});
+
+test('концовки: свои запоминаются и дают цели, чужие — нет', () => {
+    const useStore = fresh();
+    useStore.getState().sawEnding('starAge');
+    assert.ok(useStore.getState().achievements.starAge && useStore.getState().achievements.millennium);
+    const guest = fresh();
+    guest.getState().openGuestWorld(['war']);
+    guest.getState().sawEnding('starAge');
+    assert.deepEqual(guest.getState().endings, {});
+});
+
+// ─── Испытания ──────────────────────────────────────────────────────────────
+
+test('испытания: решаются за отведённые ходы и ни одним ходом меньше', () => {
+    const { EFFECTS } = mods.effects;
+    const run = (ids) => mods.sim.simulate(ids);
+    // Рычаги, которые вообще способны помочь: греют, студят или что-то улучшают
+    const useful = Object.keys(EFFECTS).filter((id) => Object.entries(EFFECTS[id]).some(([k, v]) => k === 'force' || k === 'co2e' || v > 0));
+    const solve = (c, picked, from, left) => {
+        if (c.check(run([...c.given, ...picked]))) return picked;
+        if (!left) return null;
+        for (let i = from; i < useful.length; i += 1) {
+            if (c.given.includes(useful[i])) continue;
+            const found = solve(c, [...picked, useful[i]], i + 1, left - 1);
+            if (found) return found;
+        }
+        return null;
+    };
+    mods.trials.CHALLENGES.forEach((c) => {
+        c.given.forEach((id) => assert.ok(EFFECTS[id], `${c.id}: ${id}`));
+        // Короче отведённого: проверяем все факторы, а не только полезные
+        const all = Object.keys(EFFECTS).filter((id) => !c.given.includes(id));
+        assert.ok(!c.check(run(c.given)), `${c.id} решено без ходов`);
+        if (c.moves > 1) all.forEach((id) => assert.ok(!c.check(run([...c.given, id])), `${c.id} решается одним ходом: ${id}`));
+        if (c.moves > 2) assert.equal(solve(c, [], 0, c.moves - 1), null, `${c.id} решается короче`);
+        assert.ok(solve(c, [], 0, c.moves), `${c.id} не решается за ${c.moves}`);
+    });
+});
+
+test('испытание: условие не отменить, лишний ход не сделать, свой мир цел', () => {
+    const useStore = fresh();
+    const flip = (id) => { useStore.getState().setActiveFactor(id); useStore.getState().toggleReverse(); };
+    const on = (id) => !!useStore.getState().reversedFactors[id];
+    useStore.getState().startChallenge('tide');
+    flip('glaciers');
+    assert.ok(on('glaciers'), 'условие на месте');
+    flip('war');
+    flip('emissions');
+    assert.ok(on('war') && !on('emissions'), 'ход один');
+    useStore.getState().flipBack('war');
+    flip('emissions');
+    assert.ok(on('emissions') && !on('war'));
+    assert.deepEqual(useStore.getState().scenarioQueue, []);
+    const { hashFor, parseHash } = mods.deeplink;
+    assert.equal(parseHash(`${hashFor(useStore.getState())}?w=glaciers&c=tide`).challenge, 'tide');
+    useStore.getState().leaveGuestWorld();
+    assert.equal(useStore.getState().challenge, null);
+    assert.ok(!on('glaciers'));
+});
+
+test('«Прожить» из любого слоя ведёт через итог в будущее', () => {
+    const useStore = fresh();
+    const settle = () => { useStore.getState().commitShift(); useStore.getState().endShift(); };
+    useStore.getState().liveMillennium();
+    settle();
+    settle();
+    assert.equal(useStore.getState().millennium, true);
+    assert.equal(useStore.getState().pendingMillennium, false);
+});

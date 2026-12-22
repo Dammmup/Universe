@@ -1,10 +1,14 @@
 import { create } from 'zustand';
 import { prefersReducedMotion } from './lib/motion';
-import { newlyCompleted } from './data/scenarios';
+import { initialQuality, rememberQuality } from './lib/quality';
+import { SCENARIOS, newlyCompleted } from './data/scenarios';
 import { echoesOf } from './data/consequences';
 import { MAX_STAGE, STAGE, isEarthStage, isMapStage } from './lib/stages';
 import { BODY_LAYER_COUNT } from './data/bodyLayers';
 import { DEFAULT_MIND_SYSTEM, systemOfFactor } from './data/mind';
+import { placeOf } from './lib/factorPlace';
+import { newlyEarned } from './data/achievements';
+import { challengeById, lockOf } from './data/challenges';
 
 // Слои пути и их порядок — в lib/stages.js. Мезо-уровень — три слоя одной
 // планеты: общие процессы Земли, природные локации и города.
@@ -42,6 +46,7 @@ const enterStage = (stage, state, extra = {}) => ({
     hasPlayedBang: state.hasPlayedBang || stage > 0,
     activeFactorId: null,
     location: null,
+    millennium: false,
     // Тело открывается с кожи; возврат из разума — на нервы, самый глубокий подуровень
     bodyLayer: 0,
     mindFocus: null,
@@ -65,6 +70,8 @@ export const useStore = create((set, get) => ({
     setActiveFactor: (id) => set({ activeFactorId: id }),
     toggleReverse: () => set((state) => {
         if (!state.activeFactorId) return state;
+        // В испытании условие не отменить и лишних ходов не сделать
+        if (lockOf(challengeById(state.challenge), state.reversedFactors, state.activeFactorId)) return state;
 
         const reversedFactors = {
             ...state.reversedFactors,
@@ -74,14 +81,15 @@ export const useStore = create((set, get) => ({
         // Эхо: переворот отзывается на других слоях — зритель должен это
         // увидеть, иначе последствие случится там, где его сейчас нет в кадре
         const echoes = reversedFactors[state.activeFactorId]
-            ? echoesOf(state.activeFactorId).map((l) => ({ key: `${l.from}>${l.to}:${Date.now()}`, text: l.text }))
+            ? echoesOf(state.activeFactorId).map((l) => ({ key: `${l.from}>${l.to}:${Date.now()}`, text: l.text, to: l.to }))
             : [];
         const echoState = echoes.length ? { echoes: [...state.echoes, ...echoes].slice(-4) } : {};
 
         // Сценарий срабатывает один раз за путь: иначе, щёлкая один фактор
         // туда-обратно, зритель получал бы одно и то же окно раз за разом
         const fresh = newlyCompleted(reversedFactors, state.discoveredScenarios);
-        if (!fresh.length) return { reversedFactors, ...echoState };
+        // Испытание решают ради судьбы мира: окна комбинаций там мешают
+        if (!fresh.length || state.challenge) return { reversedFactors, ...echoState };
 
         const discoveredScenarios = { ...state.discoveredScenarios };
         fresh.forEach((id) => { discoveredScenarios[id] = true; });
@@ -92,8 +100,50 @@ export const useStore = create((set, get) => ({
             scenarioQueue: [...state.scenarioQueue, ...fresh],
         };
     }),
-    isFactorReversed: (id) => Boolean(useStore.getState().reversedFactors[id]),
     clearFactor: () => set({ activeFactorId: null }),
+
+    // Мир, открытый по чужой ссылке: смотреть можно, но в своё хранилище он
+    // не пишется — свой прогресс возвращается одной кнопкой
+    guestWorld: false,
+    openGuestWorld: (ids) => set(() => {
+        const reversedFactors = Object.fromEntries(ids.map((id) => [id, true]));
+        const discoveredScenarios = Object.fromEntries(newlyCompleted(reversedFactors, {}).map((id) => [id, true]));
+        return { guestWorld: true, challenge: null, reversedFactors, discoveredScenarios, scenarioQueue: [], echoes: [], activeFactorId: null };
+    }),
+    // ─── Испытания (data/challenges.js) ──────────────────────────────────────
+    // Чужой мир с условием и счётом ходов: свой прогресс так же не трогается
+    challenge: null,
+    solved: {},
+    startChallenge: (id) => {
+        const challenge = challengeById(id);
+        if (!challenge || get().shift) return;
+        get().openGuestWorld(challenge.given);
+        set({ challenge: id });
+        if (get().millennium) get().closeMillennium();
+    },
+    flipBack: (id) => set((state) => (lockOf(challengeById(state.challenge), state.reversedFactors, id)
+        ? state
+        : { reversedFactors: { ...state.reversedFactors, [id]: false } })),
+    /** Решённое пишется прямо в своё хранилище: чужой мир туда не сохраняется. */
+    solveChallenge: (id) => {
+        if (get().solved[id]) return;
+        set((state) => ({ solved: { ...state.solved, [id]: true } }));
+        writeProgress({ ...readProgress(), solved: get().solved });
+    },
+    /** Прожить мир из любого места пути: перелёт к итогу, оттуда — в будущее. */
+    pendingMillennium: false,
+    liveMillennium: () => {
+        const state = get();
+        if (state.shift || state.approachingEarth) return;
+        if (state.stage === FINALE) {
+            state.openMillennium();
+            return;
+        }
+        set({ pendingMillennium: true, activeFactorId: null });
+        state.jumpTo(FINALE);
+    },
+
+    leaveGuestWorld: () => set(() => ({ guestWorld: false, challenge: null, ...readProgress(), scenarioQueue: [], echoes: [], activeFactorId: null })),
 
     // Уведомления об эхе на других слоях (data/consequences.js)
     echoes: [],
@@ -120,6 +170,26 @@ export const useStore = create((set, get) => ({
         if (state.shift || !state.location) return;
         get().beginShift('ascend', { type: 'location', id: null });
     },
+
+    // ─── Машина времени (scenes/Millennium.jsx) ─────────────────────────────
+    // Тысяча лет собранного мира. Живёт внутри итога, как диорама внутри
+    // карты: отдельный кадр под вуалью, но не отдельный слой пути.
+    millennium: false,
+    openMillennium: () => {
+        const state = get();
+        if (state.shift || state.millennium || state.stage !== FINALE) return;
+        get().beginShift('origin', { type: 'millennium', open: true });
+    },
+    closeMillennium: () => {
+        const state = get();
+        if (state.shift || !state.millennium) return;
+        get().beginShift('collapse', { type: 'millennium', open: false });
+    },
+    // Какие концовки зритель уже видел — своих миров, не чужих
+    endings: {},
+    sawEnding: (id) => set((state) => (state.guestWorld || state.endings[id]
+        ? state
+        : { endings: { ...state.endings, [id]: true } })),
 
     // Подуровень тела на антропо-уровне: 0 — кожа … последний — нервы
     // (data/bodyLayers.js). Меняется без вуали: слой снимается с фигуры.
@@ -163,6 +233,15 @@ export const useStore = create((set, get) => ({
     shift: null,
     setFreeLook: (freeLook) => set({ freeLook }),
 
+    // Режим качества: 'high' или 'low'. Смена пересоздаёт холст (App.jsx), и
+    // сцены читают его при монтаже — например, джунгли сажают меньше деревьев.
+    quality: initialQuality(),
+    setQuality: (quality, manual = false) => set((state) => {
+        if (state.quality === quality) return state;
+        rememberQuality(quality, manual);
+        return { quality };
+    }),
+
     // Спокойный режим: система просит меньше движения (prefers-reduced-motion)
     // или зритель попросил сам через ?calm=1. Переходы остаются, но короче и
     // без разгона камеры с полосами — см. lib/motion.js
@@ -184,6 +263,7 @@ export const useStore = create((set, get) => ({
         const commit = state.shift?.commit;
         if (!commit) return state;
         if (commit.type === 'earthArrive') return { approachingEarth: false };
+        if (commit.type === 'millennium') return { millennium: commit.open, freeLook: false };
         if (commit.type === 'location') {
             return { location: commit.id, activeFactorId: null, freeLook: false };
         }
@@ -196,7 +276,12 @@ export const useStore = create((set, get) => ({
 
     nextStage: () => {
         const state = get();
-        if (state.shift || state.stage >= MAX_STAGE || state.approachingEarth) return;
+        if (state.shift || state.approachingEarth) return;
+        // За итогом — будущее собранного мира
+        if (state.stage >= MAX_STAGE) {
+            get().openMillennium();
+            return;
+        }
         const from = state.stage;
         const to = from + 1;
 
@@ -248,6 +333,12 @@ export const useStore = create((set, get) => ({
             return;
         }
 
+        // Из будущего — обратно к итогу
+        if (state.millennium) {
+            get().closeMillennium();
+            return;
+        }
+
         // Шаг назад из локации — сначала обратно на карту своего слоя
         if (state.location) {
             get().leaveLocation();
@@ -269,6 +360,78 @@ export const useStore = create((set, get) => ({
         get().beginShift(veilKindFor(from, to), { type: 'stage', to, extra });
     },
 
+    /**
+     * Прыжок сразу на нужный уровень — с карты пути, клавишей или по ссылке.
+     * Тот же переход под вуалью, что и шаг колесом, только без промежуточных
+     * слоёв. Между слоями одной планеты вуали нет: глобус доворачивается сам.
+     */
+    jumpTo: (to) => {
+        const state = get();
+        if (state.shift || state.approachingEarth) return;
+        if (to < 0 || to > MAX_STAGE) return;
+        if (to === state.stage) {
+            if (state.location) get().leaveLocation();
+            else get().closeMillennium();
+            return;
+        }
+        const from = state.stage;
+        if (!state.location && isEarthStage(from) && isEarthStage(to)) {
+            set((s) => ({ ...enterStage(to, s) }));
+            return;
+        }
+        let kind = VEIL_KIND[`${from}>${to}`];
+        if (!kind) {
+            if (state.location) kind = 'ascend';
+            else if (from === STAGE.SINGULARITY) kind = 'bang';
+            else kind = to > from ? 'dive' : 'ascend';
+        }
+        get().beginShift(kind, { type: 'stage', to });
+    },
+
+    /**
+     * Перелёт к фактору с любого места пути: прыжок на его слой, вход в
+     * локацию или подуровень тела и открытая карточка в конце. Шаги идут
+     * друг за другом — каждый ждёт, пока сойдёт вуаль предыдущего
+     * (см. подписку advanceFactorTrip ниже).
+     */
+    pendingFactor: null,
+    goToFactor: (id) => {
+        const place = placeOf(id);
+        if (!place || get().shift) return;
+        set({ pendingFactor: id, activeFactorId: null, scenarioQueue: [] });
+        advanceFactorTrip();
+    },
+
+    // ─── Исследование и цели (data/achievements.js) ──────────────────────────
+    // Где зритель уже побывал и какие цели получил. Переживают «Пройти путь
+    // снова»: это история зрителя, а не свойство текущего мира.
+    visited: { stages: {}, locations: {} },
+    achievements: {},
+    // Очередь коротких уведомлений о новых целях
+    toasts: [],
+    dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t !== id) })),
+
+    // ─── Подсказки миров ─────────────────────────────────────────────────────
+    // Каждый открытый мир даёт одну подсказку: она раскрывает фактор скрытой
+    // комбинации. Первая подсказка — бесплатно, чтобы было с чего начать.
+    hints: {},
+    revealHint: (scenarioId) => set((state) => {
+        const scenario = SCENARIOS.find((s) => s.id === scenarioId);
+        if (!scenario || state.discoveredScenarios[scenarioId]) return state;
+        const used = Object.values(state.hints).reduce((n, list) => n + list.length, 0);
+        const earned = 1 + Object.keys(state.discoveredScenarios).length;
+        if (used >= earned) return state;
+        const known = state.hints[scenarioId] ?? [];
+        // Последний фактор подсказка не раскрывает никогда: мир должен
+        // сложиться руками зрителя, а не журналом
+        if (known.length >= scenario.factors.length - 1) return state;
+        // Сначала — то, что ещё не перевёрнуто: раскрывать уже сделанное бессмысленно
+        const next = scenario.factors.find((f) => !known.includes(f) && !state.reversedFactors[f])
+            ?? scenario.factors.find((f) => !known.includes(f));
+        if (!next) return state;
+        return { hints: { ...state.hints, [scenarioId]: [...known, next] } };
+    }),
+
     triggerBang: () => set((state) => {
         if (state.hasPlayedBang) {
             if (state.shift) return state;
@@ -282,21 +445,25 @@ export const useStore = create((set, get) => ({
         return { isExploded: true, hasPlayedBang: true, activeFactorId: null };
     }),
 
-    resetJourney: () => set({
+    // Из чужого мира «пройти снова» — это начать свой путь: собственный
+    // прогресс возвращается, а не стирается вместе с гостевым
+    resetJourney: () => set((state) => ({
+        ...(state.guestWorld ? readProgress() : { reversedFactors: {}, discoveredScenarios: {}, hints: {} }),
+        guestWorld: false,
+        challenge: null,
         stage: 0,
         isExploded: false,
         hasPlayedBang: false,
         activeFactorId: null,
         bodyLayer: 0,
         location: null,
-        reversedFactors: {},
-        discoveredScenarios: {},
+        millennium: false,
         scenarioQueue: [],
         echoes: [],
         approachingEarth: false,
         freeLook: true,
         shift: null,
-    }),
+    })),
 
     /** Конец пролёта к Земле: подменяем космос на планету под вспышкой атмосферы. */
     finishEarthApproach: () => {
@@ -304,10 +471,6 @@ export const useStore = create((set, get) => ({
         if (!state.approachingEarth || state.shift) return;
         get().beginShift('dive', { type: 'earthArrive' });
     },
-
-    // Дополнительные данные, если понадобятся для камеры
-    cameraTarget: [0, 0, 0],
-    setCameraTarget: (target) => set({ cameraTarget: target })
 }));
 
 // ─── Сохранение прогресса ───────────────────────────────────────────────────
@@ -315,36 +478,136 @@ export const useStore = create((set, get) => ({
 // мир — это то, к чему хочется вернуться. «Пройти путь снова» его сбрасывает.
 const PROGRESS_KEY = 'reality:progress';
 
-try {
-    const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? 'null');
-    if (saved && typeof saved === 'object') {
-        useStore.setState({
-            reversedFactors: saved.reversedFactors ?? {},
-            discoveredScenarios: saved.discoveredScenarios ?? {},
-        });
+function readProgress() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? 'null');
+        if (saved && typeof saved === 'object') {
+            return {
+                reversedFactors: saved.reversedFactors ?? {},
+                discoveredScenarios: saved.discoveredScenarios ?? {},
+                hints: saved.hints ?? {},
+                visited: { stages: saved.visited?.stages ?? {}, locations: saved.visited?.locations ?? {} },
+                achievements: saved.achievements ?? {},
+                endings: saved.endings ?? {},
+                solved: saved.solved ?? {},
+            };
+        }
+    } catch {
+        // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-} catch {
-    // Хранилище недоступно или испорчено — начинаем с чистого мира
+    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {}, endings: {}, solved: {} };
 }
+
+function writeProgress(progress) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+    } catch {
+        // Приватный режим: прогресс просто не сохранится
+    }
+}
+
+useStore.setState(readProgress());
 
 let saveTimer = null;
 useStore.subscribe((state, prev) => {
-    if (state.reversedFactors === prev.reversedFactors && state.discoveredScenarios === prev.discoveredScenarios) return;
+    // Чужой мир по ссылке не затирает свой
+    if (state.guestWorld) return;
+    if (state.reversedFactors === prev.reversedFactors
+        && state.discoveredScenarios === prev.discoveredScenarios
+        && state.hints === prev.hints
+        && state.visited === prev.visited
+        && state.achievements === prev.achievements
+        && state.endings === prev.endings
+        && state.solved === prev.solved) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-        try {
-            localStorage.setItem(PROGRESS_KEY, JSON.stringify({
-                reversedFactors: state.reversedFactors,
-                discoveredScenarios: state.discoveredScenarios,
-            }));
-        } catch {
-            // Приватный режим: прогресс просто не сохранится
-        }
+        writeProgress({
+            reversedFactors: state.reversedFactors,
+            discoveredScenarios: state.discoveredScenarios,
+            hints: state.hints,
+            visited: state.visited,
+            achievements: state.achievements,
+            endings: state.endings,
+            solved: state.solved,
+        });
     }, 300);
+});
+
+// ─── Перелёт к фактору ──────────────────────────────────────────────────────
+// Один шаг за раз: слой → локация → подуровень тела → карточка. Следующий
+// шаг делается, когда вуаль предыдущего сошла.
+function advanceFactorTrip() {
+    const state = useStore.getState();
+    const id = state.pendingFactor;
+    if (!id || state.shift || state.approachingEarth) return;
+    const place = placeOf(id);
+    if (!place) {
+        useStore.setState({ pendingFactor: null });
+        return;
+    }
+    if (state.stage !== place.stage) {
+        state.jumpTo(place.stage);
+        return;
+    }
+    if (place.location !== state.location) {
+        if (place.location) state.enterLocation(place.location);
+        else state.leaveLocation();
+        return;
+    }
+    if (place.bodyLayer !== null && state.bodyLayer !== place.bodyLayer) state.setBodyLayer(place.bodyLayer);
+    if (place.stage === STAGE.MIND) state.setMindFocus(id);
+    useStore.setState({ pendingFactor: null, activeFactorId: id });
+}
+
+useStore.subscribe((state, prev) => {
+    if (state.pendingFactor && prev.shift && !state.shift) advanceFactorTrip();
+    // Между слоями одной планеты вуали нет — шаг делается сразу
+    else if (state.pendingFactor && !state.shift && state.stage !== prev.stage) setTimeout(advanceFactorTrip, 0);
+});
+
+// ─── Исследование и цели ────────────────────────────────────────────────────
+// Посещение отмечается, когда кадр открылся (вуаль сошла), — пролёт сквозь
+// слой под вуалью посещением не считается.
+useStore.subscribe((state, prev) => {
+    if (state.shift || state.guestWorld) return;
+    const stageNew = state.stage !== prev.stage || (prev.shift && !state.shift)
+        // Сингулярность считается пройденной в момент взрыва: с неё путь
+        // начинается, и смены слоя здесь нет
+        || (state.isExploded && !prev.isExploded);
+    const markStage = stageNew && !state.visited.stages[state.stage];
+    const markLoc = state.location && !state.visited.locations[state.location];
+    if (markStage || markLoc) {
+        useStore.setState({
+            visited: {
+                stages: markStage ? { ...state.visited.stages, [state.stage]: true } : state.visited.stages,
+                locations: markLoc ? { ...state.visited.locations, [state.location]: true } : state.visited.locations,
+            },
+        });
+        return;
+    }
+    if (state.reversedFactors === prev.reversedFactors
+        && state.discoveredScenarios === prev.discoveredScenarios
+        && state.visited === prev.visited
+        && state.endings === prev.endings
+        && state.solved === prev.solved) return;
+    const fresh = newlyEarned(state);
+    if (!fresh.length) return;
+    const now = Date.now();
+    useStore.setState({
+        achievements: { ...state.achievements, ...Object.fromEntries(fresh.map((id) => [id, now])) },
+        toasts: [...state.toasts, ...fresh].slice(-3),
+    });
+});
+
+useStore.subscribe((state, prev) => {
+    if (!state.pendingMillennium || !prev.shift || state.shift) return;
+    useStore.setState({ pendingMillennium: false });
+    if (state.stage === FINALE) state.openMillennium();
 });
 
 // В режиме разработки стор доступен из консоли — так можно прыгать по стадиям
 // и проверять факторы без прохождения всего пути заново.
-if (import.meta.env.DEV) {
+// Проверка window: стор грузится и вне браузера — в тестах логики
+if (import.meta.env.DEV && typeof window !== 'undefined') {
     window.realityStore = useStore;
 }
