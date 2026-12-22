@@ -28,6 +28,7 @@ before(async () => {
         sim: await load('/src/lib/simulation.js'),
         effects: await load('/src/data/effects.js'),
         chronicle: await load('/src/data/chronicle.js'),
+        trials: await load('/src/data/challenges.js'),
         epoch: await load('/src/lib/epoch.js'),
     });
 });
@@ -41,6 +42,7 @@ const fresh = () => {
         shift: null, approachingEarth: false, reversedFactors: {}, discoveredScenarios: {}, hints: {},
         scenarioQueue: [], echoes: [], guestWorld: false, activeFactorId: null, pendingFactor: null,
         visited: { stages: {}, locations: {} }, achievements: {}, toasts: [], endings: {}, millennium: false,
+        challenge: null, solved: {}, pendingMillennium: false,
     });
     return useStore;
 };
@@ -308,4 +310,63 @@ test('концовки: свои запоминаются и дают цели, 
     guest.getState().openGuestWorld(['war']);
     guest.getState().sawEnding('starAge');
     assert.deepEqual(guest.getState().endings, {});
+});
+
+// ─── Испытания ──────────────────────────────────────────────────────────────
+
+test('испытания: решаются за отведённые ходы и ни одним ходом меньше', () => {
+    const { EFFECTS } = mods.effects;
+    const run = (ids) => mods.sim.simulate(ids);
+    // Рычаги, которые вообще способны помочь: греют, студят или что-то улучшают
+    const useful = Object.keys(EFFECTS).filter((id) => Object.entries(EFFECTS[id]).some(([k, v]) => k === 'force' || k === 'co2e' || v > 0));
+    const solve = (c, picked, from, left) => {
+        if (c.check(run([...c.given, ...picked]))) return picked;
+        if (!left) return null;
+        for (let i = from; i < useful.length; i += 1) {
+            if (c.given.includes(useful[i])) continue;
+            const found = solve(c, [...picked, useful[i]], i + 1, left - 1);
+            if (found) return found;
+        }
+        return null;
+    };
+    mods.trials.CHALLENGES.forEach((c) => {
+        c.given.forEach((id) => assert.ok(EFFECTS[id], `${c.id}: ${id}`));
+        // Короче отведённого: проверяем все факторы, а не только полезные
+        const all = Object.keys(EFFECTS).filter((id) => !c.given.includes(id));
+        assert.ok(!c.check(run(c.given)), `${c.id} решено без ходов`);
+        if (c.moves > 1) all.forEach((id) => assert.ok(!c.check(run([...c.given, id])), `${c.id} решается одним ходом: ${id}`));
+        if (c.moves > 2) assert.equal(solve(c, [], 0, c.moves - 1), null, `${c.id} решается короче`);
+        assert.ok(solve(c, [], 0, c.moves), `${c.id} не решается за ${c.moves}`);
+    });
+});
+
+test('испытание: условие не отменить, лишний ход не сделать, свой мир цел', () => {
+    const useStore = fresh();
+    const flip = (id) => { useStore.getState().setActiveFactor(id); useStore.getState().toggleReverse(); };
+    const on = (id) => !!useStore.getState().reversedFactors[id];
+    useStore.getState().startChallenge('tide');
+    flip('glaciers');
+    assert.ok(on('glaciers'), 'условие на месте');
+    flip('war');
+    flip('emissions');
+    assert.ok(on('war') && !on('emissions'), 'ход один');
+    useStore.getState().flipBack('war');
+    flip('emissions');
+    assert.ok(on('emissions') && !on('war'));
+    assert.deepEqual(useStore.getState().scenarioQueue, []);
+    const { hashFor, parseHash } = mods.deeplink;
+    assert.equal(parseHash(`${hashFor(useStore.getState())}?w=glaciers&c=tide`).challenge, 'tide');
+    useStore.getState().leaveGuestWorld();
+    assert.equal(useStore.getState().challenge, null);
+    assert.ok(!on('glaciers'));
+});
+
+test('«Прожить» из любого слоя ведёт через итог в будущее', () => {
+    const useStore = fresh();
+    const settle = () => { useStore.getState().commitShift(); useStore.getState().endShift(); };
+    useStore.getState().liveMillennium();
+    settle();
+    settle();
+    assert.equal(useStore.getState().millennium, true);
+    assert.equal(useStore.getState().pendingMillennium, false);
 });

@@ -8,6 +8,7 @@ import { placeOf as placeInPath } from '../lib/factorPlace';
 import { LEVELS } from '../data/levels';
 import { MAX_STAGE } from '../lib/stages';
 import { ACHIEVEMENTS } from '../data/achievements';
+import { CHALLENGES } from '../data/challenges';
 
 /**
  * Все факторы пути по уровням. Без этого списка 142 фактора были разбросаны
@@ -174,6 +175,35 @@ export function ScenarioModal() {
  * Журнал миров: сколько комбинаций уже сложилось и сколько ещё скрыто.
  * Неоткрытые показывают только число нужных факторов — цель, но не ответ.
  */
+/** Испытания: мир с условием и несколькими ходами. */
+function ChallengeList({ onStart }) {
+    const solved = useStore((s) => s.solved);
+    const active = useStore((s) => s.challenge);
+    const start = useStore((s) => s.startChallenge);
+    return (
+        <div className="flex flex-col gap-1">
+            <p className="mb-1.5 text-[11px] leading-snug text-white/45">Мир в беде и несколько ходов. Измените его и проживите тысячу лет. Ваш собственный мир подождёт.</p>
+            {CHALLENGES.map((c) => (
+                <button
+                    key={c.id}
+                    onClick={() => { start(c.id); onStart(); }}
+                    className={`!rounded-xl border px-3 py-2 text-left hover:border-amber-200/50 ${active === c.id ? 'border-amber-200/60' : 'border-white/10'}`}
+                >
+                    <span className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs text-white/90">
+                            {solved[c.id] && <span aria-hidden="true" className="mr-1 text-emerald-300">✓</span>}
+                            {c.title}
+                            <span className="sr-only">{solved[c.id] ? ', решено' : ''}</span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-white/45">ходов: {c.moves}</span>
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-white/50">{c.text}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
 /** Цели пути: полученные — ярко, с датой, остальные — приглушённо. */
 function GoalList() {
     const achievements = useStore((s) => s.achievements);
@@ -226,6 +256,7 @@ export function ScenarioJournal({ light = false, hidden = false }) {
     const flipped = placed.filter((id) => reversed[id]).length;
     const totalFactors = placed.length;
     const goals = useStore((s) => Object.keys(s.achievements).length);
+    const solvedCount = useStore((s) => Object.keys(s.solved).length);
     const used = Object.values(hints).reduce((n, list) => n + list.length, 0);
     const spare = Math.max(0, 1 + found - used);
 
@@ -250,21 +281,23 @@ export function ScenarioJournal({ light = false, hidden = false }) {
             {open && (
                 <div className="pointer-events-auto w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/85 p-4 backdrop-blur-xl animate-fade-in">
                     {/* Две вкладки: миры-комбинации и все факторы пути */}
-                    <div role="tablist" className="mb-3 grid grid-cols-3 rounded-full border border-white/15 p-0.5 text-[9px] uppercase tracking-wider">
-                        {[['worlds', `Миры ${found}/${SCENARIOS.length}`], ['factors', `Факторы ${flipped}/${totalFactors}`], ['goals', `Цели ${goals}/${ACHIEVEMENTS.length}`]].map(([id, label]) => (
+                    <div role="tablist" className="mb-3 grid grid-cols-4 !rounded-2xl border border-white/15 p-0.5 text-[11px]">
+                        {[['worlds', 'Миры', `${found}/${SCENARIOS.length}`], ['trials', 'Испытания', `${solvedCount}/${CHALLENGES.length}`], ['factors', 'Факторы', `${flipped}/${totalFactors}`], ['goals', 'Цели', `${goals}/${ACHIEVEMENTS.length}`]].map(([id, label, tally]) => (
                             <button
                                 key={id}
                                 role="tab"
                                 aria-selected={tab === id}
                                 onClick={() => setTab(id)}
-                                className={`rounded-full px-2 py-1 transition-colors ${tab === id ? 'bg-white text-black' : 'text-white/55 hover:text-white'}`}
+                                className={`!rounded-xl px-1 py-1 leading-tight transition-colors ${tab === id ? 'bg-white text-black' : 'text-white/55 hover:text-white'}`}
                             >
                                 {label}
+                                <span className="block text-[9px] tabular-nums opacity-60">{tally}</span>
                             </button>
                         ))}
                     </div>
                     {tab === 'factors' && <FactorIndex reversed={reversed} onGo={(id) => { setOpen(false); goToFactor(id); }} />}
                     {tab === 'goals' && <GoalList />}
+                    {tab === 'trials' && <ChallengeList onStart={() => setOpen(false)} />}
                     {tab === 'worlds' && (
                     <>
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/40 mb-1">

@@ -7,6 +7,7 @@ import { worldLink } from '../lib/deeplink';
 import { FACTORS_DATA } from '../data/factors';
 import { BEYOND } from '../data/effects';
 import { ENDING_COUNT } from '../data/chronicle';
+import { CHALLENGES, challengeById } from '../data/challenges';
 import MillenniumCharts, { MillenniumTable } from './MillenniumCharts';
 
 /** Лет в секунду при обычной скорости: тысячелетие — чуть больше полуминуты. */
@@ -160,10 +161,31 @@ function Causes({ run }) {
     );
 }
 
+/** Итог испытания: вышло или нет, что получилось и что дальше. */
+function Verdict({ run, challenge }) {
+    const solved = useStore((s) => s.solved);
+    const close = useStore((s) => s.closeMillennium);
+    const start = useStore((s) => s.startChallenge);
+    const won = challenge.check(run.states);
+    const next = CHALLENGES.find((c) => !solved[c.id] && c.id !== challenge.id);
+    return (
+        <div className={`rounded-xl border p-3 ${won ? 'border-emerald-300/40' : 'border-amber-200/40'}`} role="status">
+            <p className="text-sm text-white">{won ? '✓ Испытание пройдено' : 'Пока не вышло'}</p>
+            <p className="mt-1 text-[11px] leading-snug text-white/70">{challenge.result(run.states)}.</p>
+            {!won && <p className="mt-1 text-[11px] leading-snug text-white/50">Нужно: {challenge.goal}.</p>}
+            <div className="mt-2.5 flex flex-wrap gap-2">
+                {!won && <button onClick={close} className="rounded-full bg-white px-3 py-1 text-[11px] text-black hover:bg-cyan-200">Изменить ходы</button>}
+                {won && next && <button onClick={() => start(next.id)} className="rounded-full bg-white px-3 py-1 text-[11px] text-black hover:bg-cyan-200">Дальше: {next.title}</button>}
+            </div>
+        </div>
+    );
+}
+
 function Finish({ run }) {
     const reversed = useStore((s) => s.reversedFactors);
     const seen = useStore((s) => Object.keys(s.endings).length);
     const guest = useStore((s) => s.guestWorld);
+    const challenge = challengeById(useStore((s) => s.challenge));
     const [copied, setCopied] = useState(false);
     const share = async () => {
         const url = worldLink(reversed, true);
@@ -182,6 +204,7 @@ function Finish({ run }) {
     };
     return (
         <div className="flex flex-col gap-3 border-b border-white/10 pb-3">
+            {challenge && <Verdict run={run} challenge={challenge} />}
             <p className="text-[13px] leading-snug text-white/85">{run.ending.text}</p>
             <Causes run={run} />
             <div className="flex items-center justify-between gap-2">
@@ -215,7 +238,11 @@ export default function MillenniumPanel({ shifting }) {
     useClock(shifting);
 
     useEffect(() => {
-        if (finished && run) sawEnding(run.ending.id);
+        if (!finished || !run) return;
+        sawEnding(run.ending.id);
+        const state = useStore.getState();
+        const challenge = challengeById(state.challenge);
+        if (challenge?.check(run.states)) state.solveChallenge(challenge.id);
     }, [finished, run, sawEnding]);
 
     // Пробел — пауза, стрелки вбок — листать годы. Перехватываем раньше

@@ -5,6 +5,7 @@ import { placeOfFactor } from '../data/locations';
 import { SCENARIOS } from '../data/scenarios';
 import { activeSourcesOf, echoesOf } from '../data/consequences';
 import { STAGE } from '../lib/stages';
+import { challengeById, lockOf } from '../data/challenges';
 
 /**
  * Карточка фактора.
@@ -26,6 +27,7 @@ export default function FactorModal() {
     // В «Разуме» карточка по центру высоты: сеть нейронов занимает весь кадр
     const docked = useStore((s) => s.stage === STAGE.MIND);
     const goToFactor = useStore((s) => s.goToFactor);
+    const challenge = challengeById(useStore((s) => s.challenge));
     const toggleRef = useRef(null);
 
     const factor = activeFactorId ? FACTORS_DATA[activeFactorId] : null;
@@ -52,6 +54,7 @@ export default function FactorModal() {
     const place = placeOfFactor(activeFactorId);
     const related = SCENARIOS.filter((s) => s.factors.includes(activeFactorId));
     const found = related.filter((s) => discovered[s.id]);
+    const lock = lockOf(challenge, reversedAll, activeFactorId);
     const accent = isReversed ? 'text-cyan-300' : 'text-fuchsia-300';
     const incoming = activeSourcesOf(reversedAll, activeFactorId);
     const outgoing = echoesOf(activeFactorId);
@@ -109,7 +112,9 @@ export default function FactorModal() {
                     ref={toggleRef}
                     onClick={toggleReverse}
                     aria-pressed={isReversed}
-                    className="relative grid grid-cols-2 rounded-full border border-white/15 bg-black/40 p-1 text-[11px] sm:text-xs uppercase tracking-wider"
+                    aria-disabled={!!lock}
+                    aria-describedby={lock ? 'factor-lock' : undefined}
+                    className={`${lock ? 'opacity-50 cursor-not-allowed' : ''} relative grid grid-cols-2 rounded-full border border-white/15 bg-black/40 p-1 text-[11px] sm:text-xs uppercase tracking-wider`}
                     aria-label={`Переключить на ${isReversed ? factor.name : factor.reverseName}`}
                 >
                     <span
@@ -124,6 +129,8 @@ export default function FactorModal() {
                         {factor.reverseName}
                     </span>
                 </button>
+
+                {lock && <p id="factor-lock" className="relative -mt-2 text-[11px] text-amber-200/80">{lock}</p>}
 
                 {/* Эхо: связь с другими слоями — откуда пришло и куда уйдёт */}
                 {(incoming.length > 0 || outgoing.length > 0) && (

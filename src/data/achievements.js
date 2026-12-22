@@ -1,6 +1,7 @@
 import { SCENARIOS } from './scenarios';
 import { SCALES } from './scales';
 import { NATURE_LOCATIONS, CITY_LOCATIONS } from './locations';
+import { CHALLENGES } from './challenges';
 import { LINKS } from './consequences';
 import { MAX_STAGE } from '../lib/stages';
 
@@ -31,6 +32,8 @@ export const ACHIEVEMENTS = [
     { id: 'millennium', title: 'Тысяча лет', text: 'Прожить тысячелетие собранного мира до конца', check: (s) => count(s.endings) >= 1 },
     { id: 'fiveFates', title: 'Пять судеб', text: 'Увидеть пять разных концовок тысячелетия', check: (s) => count(s.endings) >= 5 },
     { id: 'starAge', title: 'Звёздный век', text: 'Собрать мир, который доживёт до звёзд', check: (s) => !!s.endings?.starAge },
+    { id: 'firstSolved', title: 'Спаситель', text: 'Решить первое испытание', check: (s) => count(s.solved) >= 1 },
+    { id: 'allSolved', title: 'Архитектор судеб', text: `Решить все испытания: ${CHALLENGES.length}`, check: (s) => count(s.solved) >= CHALLENGES.length },
     { id: 'halfWorlds', title: 'Половина вселенных', text: `Собрать ${Math.ceil(SCENARIOS.length / 2)} миров`, check: (s) => count(s.discoveredScenarios) >= Math.ceil(SCENARIOS.length / 2) },
     { id: 'allWorlds', title: 'Конструктор реальности', text: `Собрать все ${SCENARIOS.length} миров`, check: (s) => count(s.discoveredScenarios) >= SCENARIOS.length },
 ];

@@ -3,6 +3,7 @@ import { STAGE, MAX_STAGE } from './stages';
 import { BODY_LAYERS } from '../data/bodyLayers';
 import { locationsForStage } from '../data/locations';
 import { FACTORS_DATA } from '../data/factors';
+import { challengeById } from '../data/challenges';
 
 /**
  * Адрес места в пути: `#society/tokyo`, `#human/organs`, `#finale`.
@@ -27,13 +28,15 @@ export function parseHash(hash) {
     const stage = SLUGS.indexOf(slug);
     if (stage < 0) return null;
 
-    const out = { stage, location: null, bodyLayer: null, world: null, millennium: false };
+    const out = { stage, location: null, bodyLayer: null, world: null, millennium: false, challenge: null };
     if (sub && locationsForStage(stage).some((l) => l.id === sub)) out.location = sub;
     if (sub && stage === STAGE.HUMAN) {
         const i = BODY_LAYERS.findIndex((l) => l.id === sub);
         if (i >= 0) out.bodyLayer = i;
     }
     if (stage === STAGE.FINALE && sub === 'millennium') out.millennium = true;
+    const c = challengeById(new URLSearchParams(query).get('c'));
+    if (c) out.challenge = c.id;
     const w = new URLSearchParams(query).get('w');
     if (w !== null) out.world = w.split('.').filter((id) => FACTORS_DATA[id]);
     return out;
@@ -59,7 +62,13 @@ export function worldLink(reversed, millennium = false) {
 /** Поставить путь в место из адреса. Вызывается после монтажа сцены. */
 function apply(target) {
     const store = useStore.getState();
-    if (target.world) store.openGuestWorld(target.world);
+    if (target.challenge) {
+        // Условие и лимит ходов ставит само испытание: ссылкой его не обойти
+        store.startChallenge(target.challenge);
+        const { given, moves } = challengeById(target.challenge);
+        const own = (target.world ?? []).filter((id) => !given.includes(id)).slice(0, moves);
+        useStore.setState({ reversedFactors: Object.fromEntries([...given, ...own].map((id) => [id, true])) });
+    } else if (target.world) store.openGuestWorld(target.world);
     if (target.stage === STAGE.SINGULARITY) return;
     store.setStage(target.stage);
     if (target.bodyLayer !== null) useStore.getState().setBodyLayer(target.bodyLayer);
@@ -81,7 +90,7 @@ export function bindDeepLink() {
         if (state.shift || state.approachingEarth) return;
         let next = hashFor(state);
         // Гостевой мир сохраняет ссылку на себя — её можно переслать дальше
-        if (state.guestWorld && next) next += `?w=${Object.keys(state.reversedFactors).filter((id) => state.reversedFactors[id]).join('.')}`;
+        if (state.guestWorld && next) next += `?w=${Object.keys(state.reversedFactors).filter((id) => state.reversedFactors[id]).join('.')}${state.challenge ? `&c=${state.challenge}` : ''}`;
         if (next === last || (!next && !last)) return;
         last = next;
         const url = `${window.location.pathname}${window.location.search}${next}`;

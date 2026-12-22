@@ -8,6 +8,7 @@ import { BODY_LAYER_COUNT } from './data/bodyLayers';
 import { DEFAULT_MIND_SYSTEM, systemOfFactor } from './data/mind';
 import { placeOf } from './lib/factorPlace';
 import { newlyEarned } from './data/achievements';
+import { challengeById, lockOf } from './data/challenges';
 
 // Слои пути и их порядок — в lib/stages.js. Мезо-уровень — три слоя одной
 // планеты: общие процессы Земли, природные локации и города.
@@ -69,6 +70,8 @@ export const useStore = create((set, get) => ({
     setActiveFactor: (id) => set({ activeFactorId: id }),
     toggleReverse: () => set((state) => {
         if (!state.activeFactorId) return state;
+        // В испытании условие не отменить и лишних ходов не сделать
+        if (lockOf(challengeById(state.challenge), state.reversedFactors, state.activeFactorId)) return state;
 
         const reversedFactors = {
             ...state.reversedFactors,
@@ -85,7 +88,8 @@ export const useStore = create((set, get) => ({
         // Сценарий срабатывает один раз за путь: иначе, щёлкая один фактор
         // туда-обратно, зритель получал бы одно и то же окно раз за разом
         const fresh = newlyCompleted(reversedFactors, state.discoveredScenarios);
-        if (!fresh.length) return { reversedFactors, ...echoState };
+        // Испытание решают ради судьбы мира: окна комбинаций там мешают
+        if (!fresh.length || state.challenge) return { reversedFactors, ...echoState };
 
         const discoveredScenarios = { ...state.discoveredScenarios };
         fresh.forEach((id) => { discoveredScenarios[id] = true; });
@@ -104,9 +108,42 @@ export const useStore = create((set, get) => ({
     openGuestWorld: (ids) => set(() => {
         const reversedFactors = Object.fromEntries(ids.map((id) => [id, true]));
         const discoveredScenarios = Object.fromEntries(newlyCompleted(reversedFactors, {}).map((id) => [id, true]));
-        return { guestWorld: true, reversedFactors, discoveredScenarios, scenarioQueue: [], echoes: [], activeFactorId: null };
+        return { guestWorld: true, challenge: null, reversedFactors, discoveredScenarios, scenarioQueue: [], echoes: [], activeFactorId: null };
     }),
-    leaveGuestWorld: () => set(() => ({ guestWorld: false, ...readProgress(), scenarioQueue: [], echoes: [], activeFactorId: null })),
+    // ─── Испытания (data/challenges.js) ──────────────────────────────────────
+    // Чужой мир с условием и счётом ходов: свой прогресс так же не трогается
+    challenge: null,
+    solved: {},
+    startChallenge: (id) => {
+        const challenge = challengeById(id);
+        if (!challenge || get().shift) return;
+        get().openGuestWorld(challenge.given);
+        set({ challenge: id });
+        if (get().millennium) get().closeMillennium();
+    },
+    flipBack: (id) => set((state) => (lockOf(challengeById(state.challenge), state.reversedFactors, id)
+        ? state
+        : { reversedFactors: { ...state.reversedFactors, [id]: false } })),
+    /** Решённое пишется прямо в своё хранилище: чужой мир туда не сохраняется. */
+    solveChallenge: (id) => {
+        if (get().solved[id]) return;
+        set((state) => ({ solved: { ...state.solved, [id]: true } }));
+        writeProgress({ ...readProgress(), solved: get().solved });
+    },
+    /** Прожить мир из любого места пути: перелёт к итогу, оттуда — в будущее. */
+    pendingMillennium: false,
+    liveMillennium: () => {
+        const state = get();
+        if (state.shift || state.approachingEarth) return;
+        if (state.stage === FINALE) {
+            state.openMillennium();
+            return;
+        }
+        set({ pendingMillennium: true, activeFactorId: null });
+        state.jumpTo(FINALE);
+    },
+
+    leaveGuestWorld: () => set(() => ({ guestWorld: false, challenge: null, ...readProgress(), scenarioQueue: [], echoes: [], activeFactorId: null })),
 
     // Уведомления об эхе на других слоях (data/consequences.js)
     echoes: [],
@@ -413,6 +450,7 @@ export const useStore = create((set, get) => ({
     resetJourney: () => set((state) => ({
         ...(state.guestWorld ? readProgress() : { reversedFactors: {}, discoveredScenarios: {}, hints: {} }),
         guestWorld: false,
+        challenge: null,
         stage: 0,
         isExploded: false,
         hasPlayedBang: false,
@@ -451,12 +489,21 @@ function readProgress() {
                 visited: { stages: saved.visited?.stages ?? {}, locations: saved.visited?.locations ?? {} },
                 achievements: saved.achievements ?? {},
                 endings: saved.endings ?? {},
+                solved: saved.solved ?? {},
             };
         }
     } catch {
         // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {}, endings: {} };
+    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {}, endings: {}, solved: {} };
+}
+
+function writeProgress(progress) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+    } catch {
+        // Приватный режим: прогресс просто не сохранится
+    }
 }
 
 useStore.setState(readProgress());
@@ -470,21 +517,19 @@ useStore.subscribe((state, prev) => {
         && state.hints === prev.hints
         && state.visited === prev.visited
         && state.achievements === prev.achievements
-        && state.endings === prev.endings) return;
+        && state.endings === prev.endings
+        && state.solved === prev.solved) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-        try {
-            localStorage.setItem(PROGRESS_KEY, JSON.stringify({
-                reversedFactors: state.reversedFactors,
-                discoveredScenarios: state.discoveredScenarios,
-                hints: state.hints,
-                visited: state.visited,
-                achievements: state.achievements,
-                endings: state.endings,
-            }));
-        } catch {
-            // Приватный режим: прогресс просто не сохранится
-        }
+        writeProgress({
+            reversedFactors: state.reversedFactors,
+            discoveredScenarios: state.discoveredScenarios,
+            hints: state.hints,
+            visited: state.visited,
+            achievements: state.achievements,
+            endings: state.endings,
+            solved: state.solved,
+        });
     }, 300);
 });
 
@@ -543,7 +588,8 @@ useStore.subscribe((state, prev) => {
     if (state.reversedFactors === prev.reversedFactors
         && state.discoveredScenarios === prev.discoveredScenarios
         && state.visited === prev.visited
-        && state.endings === prev.endings) return;
+        && state.endings === prev.endings
+        && state.solved === prev.solved) return;
     const fresh = newlyEarned(state);
     if (!fresh.length) return;
     const now = Date.now();
@@ -551,6 +597,12 @@ useStore.subscribe((state, prev) => {
         achievements: { ...state.achievements, ...Object.fromEntries(fresh.map((id) => [id, now])) },
         toasts: [...state.toasts, ...fresh].slice(-3),
     });
+});
+
+useStore.subscribe((state, prev) => {
+    if (!state.pendingMillennium || !prev.shift || state.shift) return;
+    useStore.setState({ pendingMillennium: false });
+    if (state.stage === FINALE) state.openMillennium();
 });
 
 // В режиме разработки стор доступен из консоли — так можно прыгать по стадиям
