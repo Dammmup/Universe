@@ -222,7 +222,7 @@ export default function FinaleSummary() {
                 ))}
             </div>
 
-            <p className="mb-3 text-[10px] text-white/35">Снимки Земли — NASA. Карта берегов — <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer" className="underline hover:text-white">Solar System Scope</a>, CC BY 4.0</p>
+            <p className="mb-3 text-[10px] text-white/35">Снимки Земли — NASA. Берега и облака — <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer" className="underline hover:text-white">Solar System Scope</a>, CC BY 4.0</p>
 
             {/* На телефоне цитата уступает место: карточка не должна закрывать нить */}
             <p className="hidden sm:block text-base text-white/90 italic mb-5">«Я не просто изучаю вселенную. Я её активирую.»</p>

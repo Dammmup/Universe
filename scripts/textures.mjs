@@ -24,9 +24,9 @@ const SRC = 'assets-src/textures/planets';
 const OUT = 'public/textures/planets';
 
 /**
- * mode: color — как есть; gray — один канал; cloud — альфа вмешивается в
- * яркость; mask — вода из двух карт; night — огни без синего фона.
- * lo — ширина карты лёгкого набора.
+ * mode: color — как есть; gray — один канал; mask — вода из двух карт;
+ * night — огни без синего фона. lo — ширина карты
+ * лёгкого набора.
  */
 const MAPS = [
     { src: 'earth_blue_marble_4096.jpg', name: 'earth_day', mode: 'color', quality: 84, lo: 2048 },
@@ -37,7 +37,7 @@ const MAPS = [
     { src: 'earth_night_4096.jpg', name: 'earth_night', mode: 'night', quality: 82, lo: 1024 },
     // Высоты читаются как числа: сжатие с потерями сдвинуло бы берега
     { src: 'earth_topology_2048.png', name: 'earth_height', mode: 'gray', lossless: true, lo: 1024 },
-    { src: 'earth_clouds_1024.png', name: 'earth_clouds', mode: 'cloud', quality: 82, lo: 1024 },
+    { src: 'earth_clouds_solarsystemscope_3840.jpg', name: 'earth_clouds', mode: 'gray', quality: 50, lo: 2048 },
     { src: 'moon_1024.jpg', name: 'moon', mode: 'color', quality: 78, lo: 512 },
 ];
 
@@ -71,20 +71,8 @@ async function bakeNight(input) {
     return gray(out, info);
 }
 
-/** Облака: coverage = alpha × яркость. Считаем заранее — остаётся один канал. */
-async function bakeClouds(input) {
-    const { data, info } = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const out = Buffer.alloc(info.width * info.height);
-    for (let i = 0, p = 0; i < out.length; i += 1, p += info.channels) {
-        const bright = Math.max(data[p], data[p + 1], data[p + 2]);
-        out[i] = Math.round((bright * data[p + 3]) / 255);
-    }
-    return sharp(out, { raw: { width: info.width, height: info.height, channels: 1 } });
-}
-
 async function source(map) {
     const file = `${SRC}/${map.src}`;
-    if (map.mode === 'cloud') return bakeClouds(file);
     if (map.mode === 'mask') return bakeWater(file);
     if (map.mode === 'night') return bakeNight(file);
     if (map.mode === 'gray') return sharp(file).toColourspace('b-w');
