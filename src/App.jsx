@@ -37,6 +37,7 @@ const loadMicroCosmos = () => import('./scenes/MicroCosmos');
 const loadHumanBody = () => import('./scenes/HumanBody');
 const loadMind = () => import('./scenes/Mind');
 const loadFinale = () => import('./scenes/Finale');
+const loadMillennium = () => import('./scenes/Millennium');
 const loadLocation = () => import('./scenes/Location');
 
 const BigBang = lazyWithRetry(loadBigBang);
@@ -47,6 +48,9 @@ const HumanBody = lazyWithRetry(loadHumanBody);
 const Mind = lazyWithRetry(loadMind);
 const Finale = lazyWithRetry(loadFinale);
 const Location = lazyWithRetry(loadLocation);
+const Millennium = lazyWithRetry(loadMillennium);
+// Панель тянет за собой симуляцию — до итога она не нужна
+const MillenniumPanel = lazyWithRetry(() => import('./components/MillenniumPanel'));
 
 /**
  * Порядок слоёв — в lib/stages.js. Человек стоит перед клеткой: масштаб
@@ -165,6 +169,13 @@ const TALL_SHOTS = {
     [CELL_STAGE]: { pos: [0, 0.5, 12.4], look: [0, -0.9, 0], fov: 78, fixedFov: true },
 };
 
+/** Машина времени: планета целиком, на телефоне — над панелью. */
+const MILLENNIUM_SHOTS = {
+    wide: { pos: [0, 0.3, 8.6], look: [0, -0.22, 0], fov: 41 },
+    tall: { pos: [0, -1.6, 9.6], look: [0, -2.35, 0], fov: 53, fixedFov: true },
+};
+const millenniumShot = (tall) => (tall ? MILLENNIUM_SHOTS.tall : MILLENNIUM_SHOTS.wide);
+
 /** Кадр слоя с учётом ориентации экрана. */
 const shotFor = (stage, tall) => (tall && TALL_SHOTS[stage]) || STAGE_SHOTS[stage];
 
@@ -212,6 +223,17 @@ function fovForAspect(fov, aspect) {
  * 2→3: камера стоит, Земля поворачивается к городам.
  * Остальные стыки накрыты вуалью, и камера продолжает движение сквозь неё.
  */
+/**
+ * Стоит ли указатель над тем, что само прокручивается: журнал, летопись,
+ * карточка. Там колесо и свайп листают текст, а не слои пути.
+ */
+function inScrollable(target) {
+    for (let el = target; el && el !== document.body; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
+}
+
 function JourneyCamera({ tall }) {
     const stage = useStore((s) => s.stage);
     const approaching = useStore((s) => s.approachingEarth);
@@ -289,6 +311,7 @@ function JourneyCamera({ tall }) {
         if (shift.kind === 'bang') inward = false;
         // Нырок в локацию — вниз к земле, выход на карту — отрыв назад
         else if (commit?.type === 'location') inward = !!commit.id;
+        else if (commit?.type === 'millennium') inward = commit.open;
         else inward = target === null || target > prevStage.current;
 
         const dir = new THREE.Vector3().subVectors(look.current, camera.position);
@@ -444,6 +467,21 @@ function JourneyCamera({ tall }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location, stage, camera, tweenTo]);
 
+    // Машина времени и возврат из неё — подмена кадра внутри итога
+    const millennium = useStore((s) => s.millennium);
+    const prevMillennium = useRef(false);
+    useEffect(() => {
+        const before = prevMillennium.current;
+        prevMillennium.current = millennium;
+        if (before === millennium || stage !== STAGE.FINALE) return;
+        const shot = millennium ? millenniumShot(tall) : shotFor(stage, tall);
+        camera.position.set(shot.pos[0], shot.pos[1] + 1.2, calm ? shot.pos[2] : shot.pos[2] * 2.2);
+        look.current.set(...shot.look);
+        camera.fov = fovForShot(shot, camera.aspect);
+        camera.updateProjectionMatrix();
+        tweenTo(shot, 2.2, 'power2.out', false);
+    }, [millennium, stage, camera, tall, calm, tweenTo]);
+
     // Поворот телефона меняет соотношение сторон, а значит и нужный угол
     const viewport = useThree((s) => s.size);
     useEffect(() => {
@@ -459,7 +497,12 @@ function JourneyCamera({ tall }) {
         if (prevTall.current === tall) return;
         prevTall.current = tall;
         const state = useStore.getState();
-        if (state.shift || state.location || state.approachingEarth || !TALL_SHOTS[state.stage]) return;
+        if (state.shift || state.location || state.approachingEarth) return;
+        if (state.millennium) {
+            tweenTo(millenniumShot(tall), 0.9, 'power2.inOut', false);
+            return;
+        }
+        if (!TALL_SHOTS[state.stage]) return;
         tweenTo(shotFor(state.stage, tall), 0.9, 'power2.inOut', false);
     }, [tall, tweenTo]);
 
@@ -482,6 +525,7 @@ export default function App() {
     const freeLook = useStore((s) => s.freeLook);
     const shift = useStore((s) => s.shift);
     const nextStage = useStore((s) => s.nextStage);
+    const millennium = useStore((s) => s.millennium);
 
     // Сенсорный экран меняет и управление, и формулировки подсказок: «скролль»
     // и «наведи курсор» на телефоне ничего не значат
@@ -520,13 +564,15 @@ export default function App() {
     const activePlace = locationById(location);
     // Облёт крутится вокруг той же точки, куда смотрит кадр: иначе управление,
     // перехватив камеру после наезда, дёргало бы взгляд
-    const orbitLook = shotFor(stage, tall)?.look ?? [0, 0, 0];
+    const orbitLook = (millennium ? millenniumShot(tall) : shotFor(stage, tall))?.look ?? [0, 0, 0];
 
     // Заголовок слоя, в который идёт переход. Нырок в локацию титруется её именем.
     const incomingStage = shift?.commit?.type === 'stage' ? shift.commit.to : stage;
     const incomingPlace = shift?.commit?.type === 'location' ? locationById(shift.commit.id) : null;
     const title = incomingPlace
         ? { kicker: incomingPlace.place, title: incomingPlace.title }
+        : shift?.commit?.type === 'millennium' && shift.commit.open
+            ? { kicker: 'Что будет дальше', title: 'Тысяча лет' }
         : (shift?.commit?.type === 'location' ? { kicker: STAGE_TITLES[stage].kicker, title: 'Карта планеты' } : STAGE_TITLES[incomingStage]);
 
     const onCanvasCreated = useCallback(({ gl }) => {
@@ -573,6 +619,7 @@ export default function App() {
             });
             loadFinale();
             loadLocation();
+            loadMillennium();
         });
         return () => {
             if (window.cancelIdleCallback) window.cancelIdleCallback(handle);
@@ -639,6 +686,7 @@ export default function App() {
         const handleWheel = (e) => {
             // Ctrl/Cmd + колесо и pinch оставляем OrbitControls как зум
             if (e.ctrlKey || e.metaKey) return;
+            if (inScrollable(e.target)) return;
 
             // Единый порог на всех слоях. Отдельный порог 320 на микро-уровне
             // отдавал колесо зуму, но реальная мышь шлёт 120 — из клетки нельзя
@@ -673,7 +721,7 @@ export default function App() {
 
         const onTouchStart = (e) => {
             // Второй палец: жест становится облётом, ограничения снимаются
-            if (e.touches.length !== 1 || e.target?.closest?.('button')) {
+            if (e.touches.length !== 1 || e.target?.closest?.('button, input, summary') || inScrollable(e.target)) {
                 release();
                 touch = null;
                 return;
@@ -863,12 +911,12 @@ export default function App() {
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
                             dampingFactor={0.08}
                             enableDamping
-                            target={isEarthStage(stage) ? [0, 0.4, 0] : (stage === HUMAN_STAGE || TALL_SHOTS[stage] && tall ? orbitLook : [0, 0, 0])}
+                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
                             makeDefault
                         />
                     )}
 
-                    <SceneBoundary resetKey={`${stage}:${location ?? ''}`}>
+                    <SceneBoundary resetKey={`${stage}:${location ?? ''}:${millennium}`}>
                     <Suspense fallback={
                         <Html center>
                             <div className="flex flex-col items-center justify-center text-white">
@@ -884,7 +932,8 @@ export default function App() {
                         {stage === HUMAN_STAGE && <HumanBody />}
                         {stage === MIND_STAGE && <Mind />}
                         {stage === CELL_STAGE && <MicroCosmos />}
-                        {stage === FINALE_STAGE && <Finale />}
+                        {stage === FINALE_STAGE && !millennium && <Finale />}
+                        {stage === FINALE_STAGE && millennium && <Millennium />}
                     </Suspense>
                     </SceneBoundary>
 
@@ -932,7 +981,7 @@ export default function App() {
                 )}
             </div>
 
-            <Onboarding stage={stage} hidden={shifting || !!activeFactorId || scenarioOpen} light={stage === HUMAN_STAGE} touch={isTouch} />
+            <Onboarding stage={stage} hidden={shifting || millennium || !!activeFactorId || scenarioOpen} light={stage === HUMAN_STAGE} touch={isTouch} />
             <ScenarioJournal light={stage === HUMAN_STAGE} hidden={stage === STAGE.SINGULARITY || shifting} />
             <JourneyRail light={stage === HUMAN_STAGE} hidden={!isExploded || shifting} />
             <FactTicker
@@ -1007,8 +1056,14 @@ export default function App() {
                 )}
                 {stage === HUMAN_STAGE && <HumanPanel touch={isTouch} />}
                 {stage === MIND_STAGE && <MindPanel touch={isTouch} />}
-                {stage === FINALE_STAGE && <FinaleSummary />}
+                {stage === FINALE_STAGE && !millennium && <FinaleSummary />}
             </div>
+
+            {millennium && (
+                <Suspense fallback={null}>
+                    <MillenniumPanel shifting={shifting} />
+                </Suspense>
+            )}
 
             <SoundController />
             <FactorModal />

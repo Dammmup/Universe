@@ -45,6 +45,7 @@ const enterStage = (stage, state, extra = {}) => ({
     hasPlayedBang: state.hasPlayedBang || stage > 0,
     activeFactorId: null,
     location: null,
+    millennium: false,
     // Тело открывается с кожи; возврат из разума — на нервы, самый глубокий подуровень
     bodyLayer: 0,
     mindFocus: null,
@@ -133,6 +134,26 @@ export const useStore = create((set, get) => ({
         get().beginShift('ascend', { type: 'location', id: null });
     },
 
+    // ─── Машина времени (scenes/Millennium.jsx) ─────────────────────────────
+    // Тысяча лет собранного мира. Живёт внутри итога, как диорама внутри
+    // карты: отдельный кадр под вуалью, но не отдельный слой пути.
+    millennium: false,
+    openMillennium: () => {
+        const state = get();
+        if (state.shift || state.millennium || state.stage !== FINALE) return;
+        get().beginShift('origin', { type: 'millennium', open: true });
+    },
+    closeMillennium: () => {
+        const state = get();
+        if (state.shift || !state.millennium) return;
+        get().beginShift('collapse', { type: 'millennium', open: false });
+    },
+    // Какие концовки зритель уже видел — своих миров, не чужих
+    endings: {},
+    sawEnding: (id) => set((state) => (state.guestWorld || state.endings[id]
+        ? state
+        : { endings: { ...state.endings, [id]: true } })),
+
     // Подуровень тела на антропо-уровне: 0 — кожа … последний — нервы
     // (data/bodyLayers.js). Меняется без вуали: слой снимается с фигуры.
     bodyLayer: 0,
@@ -205,6 +226,7 @@ export const useStore = create((set, get) => ({
         const commit = state.shift?.commit;
         if (!commit) return state;
         if (commit.type === 'earthArrive') return { approachingEarth: false };
+        if (commit.type === 'millennium') return { millennium: commit.open, freeLook: false };
         if (commit.type === 'location') {
             return { location: commit.id, activeFactorId: null, freeLook: false };
         }
@@ -217,7 +239,12 @@ export const useStore = create((set, get) => ({
 
     nextStage: () => {
         const state = get();
-        if (state.shift || state.stage >= MAX_STAGE || state.approachingEarth) return;
+        if (state.shift || state.approachingEarth) return;
+        // За итогом — будущее собранного мира
+        if (state.stage >= MAX_STAGE) {
+            get().openMillennium();
+            return;
+        }
         const from = state.stage;
         const to = from + 1;
 
@@ -269,6 +296,12 @@ export const useStore = create((set, get) => ({
             return;
         }
 
+        // Из будущего — обратно к итогу
+        if (state.millennium) {
+            get().closeMillennium();
+            return;
+        }
+
         // Шаг назад из локации — сначала обратно на карту своего слоя
         if (state.location) {
             get().leaveLocation();
@@ -301,6 +334,7 @@ export const useStore = create((set, get) => ({
         if (to < 0 || to > MAX_STAGE) return;
         if (to === state.stage) {
             if (state.location) get().leaveLocation();
+            else get().closeMillennium();
             return;
         }
         const from = state.stage;
@@ -385,6 +419,7 @@ export const useStore = create((set, get) => ({
         activeFactorId: null,
         bodyLayer: 0,
         location: null,
+        millennium: false,
         scenarioQueue: [],
         echoes: [],
         approachingEarth: false,
@@ -415,12 +450,13 @@ function readProgress() {
                 hints: saved.hints ?? {},
                 visited: { stages: saved.visited?.stages ?? {}, locations: saved.visited?.locations ?? {} },
                 achievements: saved.achievements ?? {},
+                endings: saved.endings ?? {},
             };
         }
     } catch {
         // Хранилище недоступно или испорчено — начинаем с чистого мира
     }
-    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {} };
+    return { reversedFactors: {}, discoveredScenarios: {}, hints: {}, visited: { stages: {}, locations: {} }, achievements: {}, endings: {} };
 }
 
 useStore.setState(readProgress());
@@ -433,7 +469,8 @@ useStore.subscribe((state, prev) => {
         && state.discoveredScenarios === prev.discoveredScenarios
         && state.hints === prev.hints
         && state.visited === prev.visited
-        && state.achievements === prev.achievements) return;
+        && state.achievements === prev.achievements
+        && state.endings === prev.endings) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         try {
@@ -443,6 +480,7 @@ useStore.subscribe((state, prev) => {
                 hints: state.hints,
                 visited: state.visited,
                 achievements: state.achievements,
+                endings: state.endings,
             }));
         } catch {
             // Приватный режим: прогресс просто не сохранится
@@ -504,7 +542,8 @@ useStore.subscribe((state, prev) => {
     }
     if (state.reversedFactors === prev.reversedFactors
         && state.discoveredScenarios === prev.discoveredScenarios
-        && state.visited === prev.visited) return;
+        && state.visited === prev.visited
+        && state.endings === prev.endings) return;
     const fresh = newlyEarned(state);
     if (!fresh.length) return;
     const now = Date.now();

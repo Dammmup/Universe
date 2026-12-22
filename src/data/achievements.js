@@ -28,6 +28,9 @@ export const ACHIEVEMENTS = [
     { id: 'doom', title: 'Точка невозврата', text: 'Собрать мир-катастрофу', check: (s) => worldsOfKind(s, 'doom') >= 1 },
     { id: 'utopia', title: 'Утопист', text: 'Собрать мир-утопию', check: (s) => worldsOfKind(s, 'utopia') >= 1 },
     { id: 'cinephile', title: 'Киноман', text: 'Собрать пять миров по фильмам', check: (s) => worldsOfKind(s, 'film') >= 5 },
+    { id: 'millennium', title: 'Тысяча лет', text: 'Прожить тысячелетие собранного мира до конца', check: (s) => count(s.endings) >= 1 },
+    { id: 'fiveFates', title: 'Пять судеб', text: 'Увидеть пять разных концовок тысячелетия', check: (s) => count(s.endings) >= 5 },
+    { id: 'starAge', title: 'Звёздный век', text: 'Собрать мир, который доживёт до звёзд', check: (s) => !!s.endings?.starAge },
     { id: 'halfWorlds', title: 'Половина вселенных', text: `Собрать ${Math.ceil(SCENARIOS.length / 2)} миров`, check: (s) => count(s.discoveredScenarios) >= Math.ceil(SCENARIOS.length / 2) },
     { id: 'allWorlds', title: 'Конструктор реальности', text: `Собрать все ${SCENARIOS.length} миров`, check: (s) => count(s.discoveredScenarios) >= SCENARIOS.length },
 ];

@@ -4,7 +4,8 @@ import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../store';
 import { seededRandom } from '../lib/geo';
-import { circleSprite, starSprite } from '../lib/sprites';
+import { circleSprite } from '../lib/sprites';
+import StarField from './effects/StarField';
 import { SCALES, reversedInScale } from '../data/scales';
 
 /**
@@ -41,50 +42,6 @@ const TALL_NODES = SCALES.map((scale, i) => ({
 
 /** Ниже этого соотношения сторон кадр считается вертикальным. */
 const TALL_ASPECT = 0.9;
-
-function StarField() {
-    const ref = useRef();
-    const tex = useMemo(() => starSprite(), []);
-
-    const positions = useMemo(() => {
-        const rand = seededRandom(0x5f1a);
-        const count = 1400;
-        const arr = new Float32Array(count * 3);
-        for (let i = 0; i < count; i += 1) {
-            const radius = 26 + rand() * 55;
-            const theta = rand() * Math.PI * 2;
-            const phi = Math.acos(2 * rand() - 1);
-            arr[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-            arr[i * 3 + 1] = radius * Math.cos(phi);
-            arr[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
-        }
-        return arr;
-    }, []);
-
-    useFrame((_, delta) => {
-        if (ref.current) ref.current.rotation.y += delta * 0.006;
-    });
-
-    return (
-        <points ref={ref} raycast={() => null}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-            </bufferGeometry>
-            <pointsMaterial
-                size={0.9}
-                color="#cfe0ff"
-                transparent
-                opacity={0.7}
-                depthWrite={false}
-                sizeAttenuation
-                blending={THREE.AdditiveBlending}
-                map={tex}
-                alphaMap={tex}
-                alphaTest={0.01}
-            />
-        </points>
-    );
-}
 
 /** Узел масштаба: ядро, гало и подпись. */
 function ScaleNode({ node, index }) {

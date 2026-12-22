@@ -27,12 +27,13 @@ export function parseHash(hash) {
     const stage = SLUGS.indexOf(slug);
     if (stage < 0) return null;
 
-    const out = { stage, location: null, bodyLayer: null, world: null };
+    const out = { stage, location: null, bodyLayer: null, world: null, millennium: false };
     if (sub && locationsForStage(stage).some((l) => l.id === sub)) out.location = sub;
     if (sub && stage === STAGE.HUMAN) {
         const i = BODY_LAYERS.findIndex((l) => l.id === sub);
         if (i >= 0) out.bodyLayer = i;
     }
+    if (stage === STAGE.FINALE && sub === 'millennium') out.millennium = true;
     const w = new URLSearchParams(query).get('w');
     if (w !== null) out.world = w.split('.').filter((id) => FACTORS_DATA[id]);
     return out;
@@ -44,14 +45,15 @@ export function hashFor(state) {
     let path = SLUGS[state.stage];
     if (state.location) path += `/${state.location}`;
     else if (state.stage === STAGE.HUMAN && state.bodyLayer > 0) path += `/${BODY_LAYERS[state.bodyLayer].id}`;
+    else if (state.stage === STAGE.FINALE && state.millennium) path += '/millennium';
     return `#${path}`;
 }
 
 /** Ссылка на собранный мир — для «Поделиться». */
-export function worldLink(reversed) {
+export function worldLink(reversed, millennium = false) {
     const ids = Object.keys(reversed).filter((id) => reversed[id] && FACTORS_DATA[id]);
     const { origin, pathname } = window.location;
-    return `${origin}${pathname}#finale?w=${ids.join('.')}`;
+    return `${origin}${pathname}#finale${millennium ? '/millennium' : ''}?w=${ids.join('.')}`;
 }
 
 /** Поставить путь в место из адреса. Вызывается после монтажа сцены. */
@@ -62,6 +64,7 @@ function apply(target) {
     store.setStage(target.stage);
     if (target.bodyLayer !== null) useStore.getState().setBodyLayer(target.bodyLayer);
     if (target.location) useStore.setState({ location: target.location, freeLook: false });
+    if (target.millennium) useStore.setState({ millennium: true, freeLook: false });
 }
 
 /**
@@ -94,7 +97,9 @@ export function bindDeepLink() {
         if (!target) return;
         const store = useStore.getState();
         if (target.world) store.openGuestWorld(target.world);
-        if (target.location) {
+        if (target.millennium && store.stage === STAGE.FINALE) {
+            store.openMillennium();
+        } else if (target.location) {
             if (store.stage !== target.stage) store.jumpTo(target.stage);
             else store.enterLocation(target.location);
         } else {

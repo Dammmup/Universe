@@ -145,6 +145,7 @@ export default function FinaleSummary() {
     const reversed = useStore((s) => s.reversedFactors);
     const discovered = useStore((s) => s.discoveredScenarios);
     const resetJourney = useStore((s) => s.resetJourney);
+    const openMillennium = useStore((s) => s.openMillennium);
     const [copied, setCopied] = useState(false);
 
     const reversedIds = useMemo(() => Object.keys(reversed).filter((k) => reversed[k]), [reversed]);
@@ -228,7 +229,10 @@ export default function FinaleSummary() {
 
             {/* Телефон: главная кнопка во всю ширину, две второстепенные делят строку */}
             <div className="shrink-0 pt-3 sm:pt-0 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-center">
-                <button onClick={save} className="col-span-2 px-5 py-2 rounded-full bg-white text-black text-xs uppercase tracking-wider hover:bg-cyan-200 transition-colors">
+                <button onClick={openMillennium} className="col-span-2 px-5 py-2 rounded-full bg-white text-black text-xs uppercase tracking-wider hover:bg-cyan-200 transition-colors">
+                    Прожить тысячу лет
+                </button>
+                <button onClick={save} className="col-span-2 sm:col-span-1 px-5 py-2 border border-white/30 rounded-full text-[11px] sm:text-xs uppercase tracking-wider text-white/70 hover:bg-white hover:text-black transition-colors">
                     Сохранить карточку
                 </button>
                 <button onClick={share} className="px-2 sm:px-5 py-2 border border-white/30 rounded-full text-[11px] sm:text-xs uppercase tracking-wider text-white/70 hover:bg-white hover:text-black transition-colors">
