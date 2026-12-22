@@ -104,7 +104,7 @@ void main() {
     // в четверть планеты.
     vec3 V = normalize(cameraPosition - vPosW);
     vec3 H = normalize(uSunDir + V);
-    float glint = pow(max(dot(waterN, H), 0.0), 140.0) * water * terminator;
+    float glint = pow(max(dot(waterN, H), 0.0), 480.0) * water * terminator;
 
     // Прибой: береговая линия ищется как перепад маски воды между соседними точками
     float shore = 0.0;
@@ -202,6 +202,7 @@ uniform vec3 uSunsetColor;
 uniform vec3 uSunDir;
 uniform float uIntensity;
 uniform float uPower;
+uniform float uEdge;
 
 varying vec3 vNormalW;
 varying vec3 vPosW;
@@ -210,8 +211,10 @@ void main() {
     vec3 N = normalize(vNormalW);
     vec3 V = normalize(cameraPosition - vPosW);
 
-    // Френель: свечение собирается по краю диска планеты
-    float rim = pow(max(0.0, 1.0 - abs(dot(N, V))), uPower);
+    // Ярче всего у лимба планеты и на нет к краю оболочки. Прежний френель
+    // делал наоборот: свечение обрывалось на самом ярком месте, и вокруг
+    // Земли стояла ровная синяя кайма с резкой границей
+    float rim = pow(clamp(abs(dot(N, V)) / uEdge, 0.0, 1.0), uPower);
     float sun = max(dot(N, uSunDir), 0.0);
 
     // На линии терминатора рассеяние краснеет, как настоящий закат

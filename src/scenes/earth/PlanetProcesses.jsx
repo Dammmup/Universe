@@ -479,7 +479,9 @@ varying vec3 vNormalV;
 varying vec3 vViewV;
 void main() {
     float lat = vObj.y;
-    float fres = pow(max(0.0, 1.0 - abs(dot(normalize(vNormalV), normalize(vViewV)))), 2.4);
+    float facing = abs(dot(normalize(vNormalV), normalize(vViewV)));
+    // К самому краю оболочка сходит на нет — иначе вокруг Земли стоит кайма
+    float fres = pow(max(0.0, 1.0 - facing), 2.4) * smoothstep(0.0, 0.34, facing);
     // Дыры — полярные шапки, где слоя нет; по краю дыры светится ультрафиолет
     float edgeS = -1.0 + uHoleS;
     float edgeN = 1.0 - uHoleN;
