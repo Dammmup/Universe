@@ -38,6 +38,10 @@ float noise(vec3 x) {
                mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 float fbm(vec3 p) {
+#ifdef LIGHT
+    // Лёгкий режим: две октавы вместо четырёх, разницу видно только вблизи
+    return noise(p) * 0.64 + noise(p * 2.3) * 0.36;
+#endif
     return noise(p) * 0.5 + noise(p * 2.1) * 0.27 + noise(p * 4.3) * 0.15 + noise(p * 8.7) * 0.08;
 }
 
@@ -175,7 +179,7 @@ void main() {
     // ─── Вода: почти чёрная, цвет ей даёт небо ───────────────────────────
     vec3 sea = vec3(0.0035, 0.0115, 0.030);
     sea = mix(sea, vec3(0.010, 0.050, 0.062), smoothstep(0.98, 0.55, coast) * 0.55);
-    sea = mix(sea, vec3(0.008, 0.030, 0.026), smoothstep(0.52, 0.72, fbm(vLocal * 9.0 + 4.0)) * smoothstep(30.0, 50.0, lat) * 0.6);
+    if (lat > 30.0 && water > 0.01) sea = mix(sea, vec3(0.008, 0.030, 0.026), smoothstep(0.52, 0.72, fbm(vLocal * 9.0 + 4.0)) * smoothstep(30.0, 50.0, lat) * 0.6);
     sea = mix(sea, vec3(0.040, 0.046, 0.026), (1.0 - clamp(uOcean, 0.0, 1.0)) * (0.55 + 0.45 * n));
     sea = mix(sea, vec3(0.020, 0.060, 0.055), flood * (1.0 - raw) * 0.6);
     vec3 albedo = mix(soil, sea, water);
@@ -186,7 +190,7 @@ void main() {
     float reach = lat + (n - 0.5) * 16.0 + (fine - 0.5) * 5.0 + land * 5.0 + metres * 0.0035;
     float frost = smoothstep(line - 2.0, line + 2.5, reach);
     vec3 iceColor = mix(vec3(0.52, 0.62, 0.72), vec3(0.80, 0.83, 0.86), clamp(land * 0.7 + fine * 0.6, 0.0, 1.0));
-    float crack = smoothstep(0.035, 0.0, abs(fbm(vLocal * 17.0) - 0.5)) * water;
+    float crack = frost * water > 0.01 ? smoothstep(0.035, 0.0, abs(fbm(vLocal * 17.0) - 0.5)) * water : 0.0;
     iceColor = mix(iceColor, vec3(0.03, 0.07, 0.12), crack * 0.7);
     albedo = mix(albedo, iceColor, frost);
     float wet = water * (1.0 - frost);
@@ -212,7 +216,7 @@ void main() {
     vec3 V = normalize(cameraPosition - vPosW);
     vec3 H = normalize(uSunDir + V);
     // Ветер морщит воду пятнами, поэтому блик на снимках неровный
-    float gust = fbm(vLocal * 13.0 + vec3(uTime * 0.004, 0.0, 0.0));
+    float gust = wet > 0.01 ? fbm(vLocal * 13.0 + vec3(uTime * 0.004, 0.0, 0.0)) : 0.5;
     float rough = mix(0.10, 0.17 + gust * 0.16, uWind);
     float a2 = rough * rough * rough * rough * 6.0;
     float nh = max(dot(N, H), 0.0);
@@ -231,7 +235,7 @@ void main() {
     vec3 glow = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.83, 0.58), clamp(lamp * 1.4, 0.0, 1.0));
     lit += glow * lamp * alive * uLights * 6.5 * dark * (1.0 - water) * (1.0 - frost * 0.7) * mix(0.35, 1.0, shade);
 
-    float ember = smoothstep(0.80, 0.90, noise(vLocal * 52.0 + vec3(0.0, uTime * 0.05, 0.0)));
+    float ember = uFire > 0.0 ? smoothstep(0.80, 0.90, noise(vLocal * 52.0 + vec3(0.0, uTime * 0.05, 0.0))) : 0.0;
     lit += vec3(1.0, 0.27, 0.05) * ember * green * land * uFire * (0.3 + 0.7 * dark) * (0.7 + 0.3 * sin(uTime * 5.0 + n * 40.0));
 
     gl_FragColor = vec4(lit, 1.0);
@@ -258,6 +262,8 @@ void main() {
     vec3 N = normalize(vN);
     vec3 E = normalize(vEast);
     vec3 No = normalize(vNorth);
+    // Где облаков нет, дальше считать нечего — а это половина планеты
+    if (texture2D(uClouds, vUv + vec2(uCloudShift, 0.0)).r < 0.03) discard;
     float detail = fbm(vLocal * 42.0);
     float c = cloudAt(vUv, vLocal, detail);
     if (c < 0.004) discard;

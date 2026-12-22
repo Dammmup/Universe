@@ -18,6 +18,7 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
     const textures = useEarthTextures();
     const low = useStore((s) => s.quality === 'low');
     const dustColor = useMemo(() => new THREE.Color('#d8a064'), []);
+    const defines = useMemo(() => (low ? { LIGHT: 1 } : {}), [low]);
     const drift = useRef(0);
 
     const u = useMemo(() => {
@@ -52,7 +53,7 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
                 uFire: { value: 0 },
                 uWind: { value: 1 },
             },
-            air: { ...shared, uDustColor: { value: dustColor }, uSteps: { value: low ? 10 : 18 } },
+            air: { ...shared, uDustColor: { value: dustColor }, uSteps: { value: low ? 8 : 18 } },
         };
     }, [textures, dustColor, low]);
 
@@ -82,12 +83,12 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
         <group>
             <mesh raycast={skipRaycast}>
                 <sphereGeometry args={[radius, segments, segments / 2]} />
-                <shaderMaterial vertexShader={photoVertex} fragmentShader={photoSurface} uniforms={u.surface} />
+                <shaderMaterial vertexShader={photoVertex} defines={defines} fragmentShader={photoSurface} uniforms={u.surface} />
             </mesh>
             {/* Облака и воздух — раньше меток и линий: дымка не должна их гасить */}
             <mesh raycast={skipRaycast} renderOrder={-2}>
                 <sphereGeometry args={[radius * 1.004, segments, segments / 2]} />
-                <shaderMaterial vertexShader={photoVertex} fragmentShader={photoClouds} uniforms={u.shared} transparent depthWrite={false} />
+                <shaderMaterial vertexShader={photoVertex} defines={defines} fragmentShader={photoClouds} uniforms={u.shared} transparent depthWrite={false} />
             </mesh>
             <mesh raycast={skipRaycast} renderOrder={-1}>
                 <sphereGeometry args={[radius * AIR_TOP, 128, 64]} />
