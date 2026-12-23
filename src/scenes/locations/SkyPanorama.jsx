@@ -1,0 +1,96 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import * as THREE from 'three';
+import { quadVertex } from '../../lib/shaders/lens';
+import { panoramaSkyFragment, skyDomeVertex } from '../../lib/shaders/sky';
+
+/**
+ * Медленное небо — сияние или облака. Считать его лучом в каждой точке экрана
+ * стоило половины кадра, а в отражении моря — ещё раз. Поэтому оно рисуется в
+ * небольшую панораму, по полоске за кадр; небо и вода берут готовое и плавно
+ * переходят от прошлой панорамы к новой.
+ *
+ * pano — createPanorama(), clock — uniform со временем, uniforms — остальное,
+ * что нужно шейдеру. additive: сияние складывается с небом, облака его закрывают.
+ */
+export function SkyPanorama({ pano, fragment, uniforms, clock, power, size, strips, steps, additive = false, renderOrder = -9 }) {
+    const gl = useThree((s) => s.gl);
+    const ref = useRef();
+    const [w, h] = size;
+    const rig = useMemo(() => {
+        // Три панорамы: две показываются, третья в это время дорисовывается
+        const maps = [0, 1, 2].map(() => {
+            const map = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+            map.texture.wrapS = THREE.RepeatWrapping;
+            map.scissorTest = true;
+            return map;
+        });
+        const painter = new THREE.ShaderMaterial({
+            vertexShader: quadVertex,
+            fragmentShader: fragment,
+            defines: { STEPS: steps },
+            uniforms: { ...uniforms, uTime: { value: 0 } },
+            depthTest: false,
+            depthWrite: false,
+            blending: THREE.NoBlending,
+        });
+        const sky = new THREE.ShaderMaterial({
+            vertexShader: skyDomeVertex,
+            fragmentShader: panoramaSkyFragment,
+            uniforms: pano,
+            side: THREE.BackSide,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.CustomBlending,
+            blendSrc: THREE.OneFactor,
+            blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
+        });
+        return { maps, painter, sky, quad: new FullScreenQuad(painter), strip: 0, ready: false };
+    }, [w, h, steps, fragment, pano, uniforms, additive]);
+    useEffect(() => () => {
+        rig.maps.forEach((m) => m.dispose());
+        rig.painter.dispose();
+        rig.sky.dispose();
+        rig.quad.dispose();
+    }, [rig]);
+
+    const paint = (map, from, count) => {
+        const width = Math.ceil(w / strips);
+        map.scissor.set(from * width, 0, width * count, h);
+        const before = gl.getRenderTarget();
+        gl.setRenderTarget(map);
+        rig.quad.render(gl);
+        gl.setRenderTarget(before);
+    };
+
+    useFrame((_, delta) => {
+        const u = pano.uPower;
+        u.value = THREE.MathUtils.damp(u.value, power, 0.9, Math.min(delta, 0.1));
+        ref.current.visible = u.value > 0.004;
+        const { maps, painter } = rig;
+        // Панорама нужна и воде: первый раз рисуем её в любом случае
+        if (rig.ready && !ref.current.visible && power === 0) return;
+        if (rig.strip === 0) painter.uniforms.uTime.value = clock.value;
+        if (!rig.ready) {
+            // Сразу целиком, иначе небо собиралось бы полосами
+            maps.forEach((m) => paint(m, 0, strips));
+            rig.ready = true;
+        }
+        paint(maps[2], rig.strip, 1);
+        rig.strip += 1;
+        if (rig.strip === strips) {
+            rig.strip = 0;
+            // Новая пара начинается ровно с той картинки, что сейчас на экране
+            maps.push(maps.shift());
+        }
+        pano.uPanoMix.value = rig.strip / strips;
+        pano.uPanoA.value = maps[0].texture;
+        pano.uPanoB.value = maps[1].texture;
+    });
+    return (
+        <mesh ref={ref} material={rig.sky} frustumCulled={false} renderOrder={renderOrder} raycast={() => null}>
+            <sphereGeometry args={[510, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        </mesh>
+    );
+}

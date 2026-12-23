@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
-import { quadVertex } from '../../lib/shaders/lens';
+import { createPanorama } from '../../lib/panorama';
 import {
     BERGS,
     CHURCH,
@@ -24,14 +23,13 @@ import {
 } from '../../lib/arcticForms';
 import {
     FROST,
-    auroraSkyFragment,
     createFrostMaterial,
     curtainFragment,
     seaFragment,
     seaVertex,
-    skyDomeVertex,
 } from '../../lib/shaders/frost';
 import { Atmosphere, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { SkyPanorama } from './SkyPanorama';
 
 /**
  * АРКТИКА — фьорд в Гренландии: ледник спускается в море, на берегу рыбацкий
@@ -42,13 +40,11 @@ const damp = THREE.MathUtils.damp;
 const MELT_SEA = 0.9;
 const MELT_BACK = 11;
 
-/** Панорама сияния: её рисует Curtains, а читают небо и вода. */
-const AURORA = {
-    uAuroraA: { value: null },
-    uAuroraB: { value: null },
-    uAuroraMix: { value: 0 },
-    uPower: { value: 0 },
-};
+/** Панорама сияния: её читают небо и вода. */
+const AURORA = createPanorama();
+const AURORA_LOW = [768, 192];
+const AURORA_HIGH = [1536, 320];
+const AURORA_INPUT = { uNoise: FROST.uNoise };
 
 function Frost({ melting, thawing, polarDay }) {
     const night = useMemo(() => new THREE.Color('#2b4a63'), []);
@@ -153,94 +149,6 @@ function Sea({ mirror, sky }) {
         sea.position.y = FROST.uSea.value;
     });
     return <primitive object={sea} />;
-}
-
-/**
- * Сияние. Считать его лучом в каждой точке экрана стоило половины кадра, а
- * в зеркале моря — ещё раз. Но течёт оно медленно, поэтому рисуется в
- * небольшую панораму неба, по полоске за кадр; небо и вода берут готовое и
- * плавно переходят от прошлой панорамы к новой.
- */
-function Curtains({ power, low }) {
-    const gl = useThree((s) => s.gl);
-    const ref = useRef();
-    const rig = useMemo(() => {
-        const [w, h] = low ? [768, 192] : [1536, 320];
-        // Три панорамы: две показываются, третья в это время дорисовывается
-        const maps = [0, 1, 2].map(() => {
-            const map = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
-            map.texture.wrapS = THREE.RepeatWrapping;
-            map.scissorTest = true;
-            return map;
-        });
-        const painter = new THREE.ShaderMaterial({
-            vertexShader: quadVertex,
-            fragmentShader: curtainFragment,
-            defines: { STEPS: low ? 32 : 64 },
-            uniforms: { uNoise: { value: noiseTexture() }, uTime: { value: 0 } },
-            depthTest: false,
-            depthWrite: false,
-        });
-        const sky = new THREE.ShaderMaterial({
-            vertexShader: skyDomeVertex,
-            fragmentShader: auroraSkyFragment,
-            uniforms: AURORA,
-            side: THREE.BackSide,
-            transparent: true,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-        });
-        return { maps, painter, sky, quad: new FullScreenQuad(painter), w, h, strip: 0, ready: 0 };
-    }, [low]);
-    useEffect(() => () => {
-        rig.maps.forEach((m) => m.dispose());
-        rig.painter.dispose();
-        rig.sky.dispose();
-        rig.quad.dispose();
-    }, [rig]);
-
-    const strips = low ? 12 : 8;
-    const paint = (map, from, count) => {
-        const width = Math.ceil(rig.w / strips);
-        map.scissor.set(from * width, 0, width * count, rig.h);
-        const before = gl.getRenderTarget();
-        gl.setRenderTarget(map);
-        rig.quad.render(gl);
-        gl.setRenderTarget(before);
-    };
-
-    useFrame((_, delta) => {
-        const u = AURORA.uPower;
-        u.value = damp(u.value, power, 0.9, Math.min(delta, 0.1));
-        ref.current.visible = u.value > 0.004;
-        if (!ref.current.visible && power === 0) return;
-        const { maps, painter } = rig;
-        if (!rig.ready) {
-            // Первый кадр — сразу целиком, иначе небо собиралось бы полосами
-            painter.uniforms.uTime.value = FROST.uTime.value;
-            maps.forEach((m) => paint(m, 0, strips));
-            rig.ready = 1;
-        }
-        if (rig.strip === 0) painter.uniforms.uTime.value = FROST.uTime.value;
-        paint(maps[2], rig.strip, 1);
-        rig.strip += 1;
-        AURORA.uAuroraMix.value = rig.strip / strips;
-        AURORA.uAuroraA.value = maps[0].texture;
-        AURORA.uAuroraB.value = maps[1].texture;
-        if (rig.strip === strips) {
-            rig.strip = 0;
-            maps.push(maps.shift());
-            // Новая пара начинается ровно с той картинки, что сейчас на экране
-            AURORA.uAuroraMix.value = 0;
-            AURORA.uAuroraA.value = maps[0].texture;
-            AURORA.uAuroraB.value = maps[1].texture;
-        }
-    });
-    return (
-        <mesh ref={ref} material={rig.sky} frustumCulled={false} renderOrder={-9} raycast={() => null}>
-            <sphereGeometry args={[510, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        </mesh>
-    );
 }
 
 /** Ледник отступает: фронт уходит назад и оседает. */
@@ -550,7 +458,17 @@ export function Arctic() {
                 спиной. Без него фронт ледника, стоящий против солнца, — плоское пятно */}
             <directionalLight ref={fill} position={[-26, 34, 40]} intensity={0} />
             <Frost melting={melting} thawing={thawing} polarDay={polarDay} />
-            <Curtains power={polarDay ? 0 : (hazed ? 0.3 : 1)} low={low} />
+            <SkyPanorama
+                additive
+                pano={AURORA}
+                fragment={curtainFragment}
+                uniforms={AURORA_INPUT}
+                clock={FROST.uTime}
+                power={polarDay ? 0 : (hazed ? 0.3 : 1)}
+                size={low ? AURORA_LOW : AURORA_HIGH}
+                strips={low ? 12 : 8}
+                steps={low ? 32 : 64}
+            />
 
             <mesh geometry={land} material={materials.land} receiveShadow raycast={() => null} />
             <Glacier material={materials.glacier} low={low} />

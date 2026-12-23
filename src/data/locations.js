@@ -67,7 +67,7 @@ export const NATURE_LOCATIONS = [
         accent: '#58c8ff',
         horizon: '#8fc2dc',
         factors: ['waves', 'ocean', 'coral', 'plankton'],
-        shot: { pos: [0, 12, 32], look: [0, 0, 0], fov: 50 },
+        shot: { pos: [-6, 9, 30], look: [2, 0, -10], fov: 52, polar: 0.49, far: 70 },
     },
     {
         id: 'mountains',

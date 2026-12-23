@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { noiseTexture, SLOPE } from '../noiseTexture';
+import { PANORAMA_MAP } from './sky';
 
 /**
  * Снег, лёд и скала Арктики. Вершинный цвет давал ровные пятна размером с
@@ -254,19 +255,6 @@ export function createFrostMaterial(kind, { fine = true, bob = 0 } = {}) {
     return material;
 }
 
-/** Выборка из панорамы сияния: общий кусок для неба и для воды. */
-export const AURORA_MAP = /* glsl */ `
-uniform sampler2D uAuroraA;
-uniform sampler2D uAuroraB;
-uniform float uAuroraMix;
-uniform float uPower;
-vec3 auroraAt(vec3 d) {
-    vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853, sqrt(max(d.y, 0.0)));
-    // Шов за спиной: без явного уровня там выбирается самая грубая копия
-    return mix(textureLod(uAuroraA, uv, 0.0).rgb, textureLod(uAuroraB, uv, 0.0).rgb, uAuroraMix) * uPower;
-}
-`;
-
 // ─── Море ───────────────────────────────────────────────────────────────────
 
 export const seaVertex = /* glsl */ `
@@ -300,7 +288,7 @@ uniform vec2 uFogRange;
 varying vec4 vMirror;
 varying vec3 vW;
 #ifndef MIRROR
-${AURORA_MAP}
+${PANORAMA_MAP}
 #endif
 
 /** smoothstep на убывание: с обратными краями сам smoothstep не определён. */
@@ -347,7 +335,7 @@ void main() {
     #else
         float up = max(R.y, 0.0);
         refl = mix(uHorizon, uZenith, pow(up, 0.5));
-        refl += auroraAt(normalize(vec3(R.x, up, R.z)));
+        refl += panoramaAt(vec3(R.x, up, R.z)).rgb;
     #endif
 
     vec3 body = mix(vec3(0.004, 0.022, 0.034), vec3(0.012, 0.055, 0.066), uMelt) * (0.4 + uAmbient * 2.2);
@@ -373,14 +361,6 @@ void main() {
 `;
 
 // ─── Сияние ─────────────────────────────────────────────────────────────────
-
-export const skyDomeVertex = /* glsl */ `
-varying vec3 vDir;
-void main() {
-    vDir = position;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
 
 /**
  * Полярное сияние в объёме. Луч взгляда проходит слой атмосферы снизу вверх
@@ -433,14 +413,5 @@ void main() {
     }
     sum *= 7.0 / float(STEPS);
     gl_FragColor = vec4(sum * fade, 1.0);
-}
-`;
-
-export const auroraSkyFragment = /* glsl */ `
-${AURORA_MAP}
-varying vec3 vDir;
-void main() {
-    gl_FragColor = vec4(auroraAt(normalize(vDir)), 1.0);
-    #include <colorspace_fragment>
 }
 `;

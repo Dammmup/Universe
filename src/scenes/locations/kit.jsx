@@ -253,12 +253,14 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
                     uMoon: { value: 0 },
                 },
             });
-            envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), material));
+            const dome = new THREE.SphereGeometry(10, 32, 16);
+            envScene.add(new THREE.Mesh(dome, material));
             const pmrem = new THREE.PMREMGenerator(gl);
             target = pmrem.fromScene(envScene, 0.02);
             scene.environment = target.texture;
             scene.environmentIntensity = 0.55;
             pmrem.dispose();
+            dome.dispose();
             material.dispose();
         }, 900);
         return () => {
@@ -987,20 +989,6 @@ export function Flow({
                 blending={THREE.AdditiveBlending}
             />
         </points>
-    );
-}
-
-/** Тонкая светящаяся линия маршрута — дороги, пути, течения. */
-export function PathLine({ points, color = '#ffffff', opacity = 0.25 }) {
-    const geometry = useMemo(() => {
-        const geo = new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(...p)));
-        return geo;
-    }, [points]);
-    useEffect(() => () => geometry.dispose(), [geometry]);
-    return (
-        <line geometry={geometry} raycast={() => null}>
-            <lineBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
-        </line>
     );
 }
 

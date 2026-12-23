@@ -31,6 +31,7 @@ before(async () => {
         trials: await load('/src/data/challenges.js'),
         epoch: await load('/src/lib/epoch.js'),
         arctic: await load('/src/lib/arcticForms.js'),
+        ocean: await load('/src/lib/oceanForms.js'),
     });
 });
 
@@ -395,4 +396,32 @@ test('Арктика: формы без пустых вершин', () => {
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });
     });
+});
+
+test('Океан: рыбы над дном, яхта и дельфины на глубокой воде, пальмы на суше', () => {
+    const { DOLPHINS, YACHT, fishSchools, seabed, spreadOver } = mods.ocean;
+    fishSchools(190).forEach((f) => {
+        assert.ok(f.y < -0.4, `рыба над водой: ${f.y}`);
+        for (let a = 0; a < 6.28; a += 0.52) {
+            const x = f.x + Math.cos(a) * f.r;
+            const z = f.z + Math.sin(a) * f.r * 0.7;
+            assert.ok(seabed(x, z) < f.y, `рыба в грунте: ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        }
+    });
+    assert.ok(seabed(YACHT[0], YACHT[1]) < -1.5, 'яхта на мели');
+    const { from, to } = DOLPHINS;
+    for (let t = 0; t <= 1; t += 0.02) {
+        assert.ok(seabed(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t) < -4, 'дельфины идут по рифу');
+    }
+    assert.ok(spreadOver(1, 40, 1.25, (x, z, y) => y > 0.62).length > 25, 'островам не хватает суши');
+});
+
+test('Океан: формы без пустых вершин, волна не выше заданной', () => {
+    const { CREST, coralGeometries, dolphinGeometry, fishGeometry, palmGeometry, sailGeometry, seabedGeometry, waterGeometry, waveHeight } = mods.ocean;
+    [seabedGeometry(40), waterGeometry(30), ...coralGeometries(), palmGeometry(1), dolphinGeometry(), fishGeometry(), sailGeometry([0, 0, 0], [0, 4, 0], [-2, 0, 0])].forEach((geo) => {
+        ['position', 'normal'].forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
+    for (let i = 0; i < 200; i += 1) assert.ok(Math.abs(waveHeight(i * 1.7, i * 0.9, i, 1)) <= CREST + 1e-6);
 });

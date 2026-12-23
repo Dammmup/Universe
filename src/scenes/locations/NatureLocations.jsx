@@ -12,7 +12,6 @@ import {
     InstancedSet,
     Marker,
     Particles,
-    PathLine,
     Rain,
     Terrain,
     Water,
@@ -490,130 +489,6 @@ export function Desert() {
             <Marker id="sandstorm" position={[-18, 11, -14]} color="#bfe4ff" reverseColor="#ffb060" />
             <Marker id="oasis" position={[-8, 6, 2]} color="#6fe0ff" reverseColor="#d9b98a" />
             <Marker id="desertBloom" position={[12, 5, 4]} color="#e0d0a0" reverseColor="#ff7ac0" />
-        </group>
-    );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// ОКЕАН
-// ═══════════════════════════════════════════════════════════════════════════
-
-const ATOLL = { x: 12, z: -4, r: 9 };
-
-function oceanHeight(x, z) {
-    const n = fbm(x * 0.04, z * 0.04, 4, 61);
-    const d = Math.hypot(x - ATOLL.x, z - ATOLL.z);
-    // Кольцо атолла: риф по краю, лагуна внутри, глубина снаружи
-    const ring = Math.exp(-Math.pow((d - ATOLL.r) / 2.2, 2));
-    const shelf = smoothstep(ATOLL.r * 2.3, ATOLL.r * 1.1, d);
-    let y = -11 + n * 3 + shelf * 8.5 + ring * 3.6;
-    if (d < ATOLL.r - 2.5) y = Math.min(y, -1.6 + n);
-    // Материковый склон слева уходит в бездну
-    y -= smoothstep(-5, -45, x) * 6;
-    return y;
-}
-
-const CURRENTS = [0, 1, 2, 3].map((k) => Array.from({ length: 40 }, (_, i) => {
-    const t = i / 39;
-    const x = -60 + t * 120;
-    return [x, 0.5, -30 + k * 11 + Math.sin(t * Math.PI * 2 + k) * 5 - t * 8];
-}));
-
-export function Ocean() {
-    const calm = useReversed('waves');
-    const drained = useReversed('ocean');
-    const bleached = useReversed('coral');
-    // Мёртвая зона: светящийся планктон гаснет, вода мутнеет
-    const stagnant = useReversed('plankton');
-
-    const coralGeo = useMemo(() => mergeParts([
-        { geo: new THREE.CylinderGeometry(0.08, 0.14, 1.1, 5), color: '#ffffff', pos: [0, 0.55, 0] },
-        { geo: new THREE.CylinderGeometry(0.06, 0.1, 0.8, 5), color: '#ffffff', pos: [0.28, 0.75, 0], rot: [0, 0, -0.6] },
-        { geo: new THREE.CylinderGeometry(0.06, 0.1, 0.8, 5), color: '#ffffff', pos: [-0.25, 0.7, 0.1], rot: [0.3, 0, 0.7] },
-        { geo: new THREE.IcosahedronGeometry(0.4, 1), color: '#ffffff', pos: [0.5, 0.2, 0.4], scale: [1, 0.6, 1] },
-    ]), []);
-    const palmGeo = useMemo(() => {
-        const parts = [{ geo: new THREE.CylinderGeometry(0.1, 0.18, 4, 5), color: '#7a5a3a', pos: [0, 2, 0], rot: [0, 0, 0.2] }];
-        for (let i = 0; i < 7; i += 1) {
-            const a = (i / 7) * Math.PI * 2;
-            parts.push({ geo: new THREE.ConeGeometry(0.28, 2.4, 4), color: '#5f9a3c', scale: [1, 1, 0.25], rot: [Math.PI / 2 + 0.5, a, 0], pos: [Math.sin(a) * 0.9 - 0.8, 4, Math.cos(a) * 0.9] });
-        }
-        return mergeParts(parts);
-    }, []);
-    const mat = useVertexMaterial({ roughness: 0.7 }, { sway: 0.9 });
-
-    const { corals, palms } = useMemo(() => {
-        const rand = seededRandom(0x0cea);
-        const palette = ['#ff5f7a', '#ff9a4a', '#b46bff', '#3fe0c8', '#ffd84a', '#ff6ad5'];
-        const corals = scatter(rand, 420, [-6, 34], [-24, 16], (x, z) => {
-            const y = oceanHeight(x, z);
-            return y > -4.5 && y < -0.5;
-        }).map(([x, z]) => {
-            const k = 0.6 + rand() * 1.1;
-            return { p: [x, oceanHeight(x, z) - 0.1, z], s: [k, k, k], r: rand() * 6.28, c: palette[Math.floor(rand() * palette.length)], c2: '#e8e4dc', d: rand() };
-        });
-        const palms = scatter(rand, 18, [0, 24], [-16, 8], (x, z) => oceanHeight(x, z) > 0.4).map(([x, z]) => {
-            const k = 0.7 + rand() * 0.4;
-            return { p: [x, oceanHeight(x, z) - 0.1, z], s: [k, k, k], r: rand() * 6.28, c: new THREE.Color().setHSL(0.14, 0.2, 0.88), d: rand() };
-        });
-        return { corals, palms };
-    }, []);
-
-    const paint = (x, z, y, slope, c) => {
-        const n = fbm(x * 0.2, z * 0.2, 2, 13);
-        if (y > 0.3) c.base.setHSL(0.12, 0.45, 0.72 + n * 0.05);
-        else if (y > -4) c.base.setHSL(0.11, 0.35, 0.62 + n * 0.06);
-        else c.base.setHSL(0.55, 0.25, 0.18 + n * 0.04 + (y + 14) * 0.012);
-        c.alt.setHSL(0.09, 0.12, 0.62 + n * 0.08 + Math.max(0, y + 12) * 0.008);
-        return 0;
-    };
-
-    return (
-        <group>
-            <Atmosphere
-                sky={{
-                    top: drained ? '#8a8676' : '#2d7cc9',
-                    horizon: drained ? '#d6c4a0' : '#bfe0ef',
-                    bottom: '#1a4a66',
-                    sunColor: '#fff4d8',
-                    sunDir: [0.3, 0.55, -0.8],
-                    haze: drained ? 2 : 1,
-                }}
-                fog={{ color: drained ? '#d2c09c' : '#b8dcea', near: 50, far: 210 }}
-                sun={{ position: [20, 44, -40], color: '#fff3dc', intensity: 2.8 }}
-                hemi={{ sky: '#cfeaff', ground: '#1a4a60', intensity: 0.8 }}
-            />
-
-            <Terrain height={oceanHeight} paint={paint} blend={drained ? 1 : 0} segments={170} />
-            <Water
-                level={drained ? -9 : 0}
-                size={200}
-                segments={140}
-                color={stagnant ? '#2a5a4a' : '#1b6f9e'}
-                amp={calm ? 0.02 : 0.55}
-                choppy={calm ? 0 : 1.1}
-                opacity={drained ? 0 : 0.78}
-                roughness={calm ? 0.03 : 0.16}
-                speed={0.5}
-            />
-
-            <InstancedSet geometry={coralGeo} material={mat} items={corals} blend={bleached ? 1 : 0} castShadow={false} speed={0.5} />
-            <InstancedSet geometry={palmGeo} material={mat} items={palms} />
-
-            <Particles mode="float" count={260} area={[34, 3, 30]} center={[14, -2.2, -4]} size={0.3} speed={1.3} color="#ffcf6a" amount={bleached || drained ? 0 : 1} opacity={0.9} seed={31} />
-            <Particles mode="float" count={120} area={[40, 3, 34]} center={[12, -2.6, -2]} size={0.28} speed={1.6} color="#5fd4ff" amount={bleached || drained ? 0 : 1} opacity={0.9} seed={32} />
-
-            {CURRENTS.map((path, i) => (
-                <PathLine key={i} points={path} color={stagnant ? '#6a6a50' : '#7fe8ff'} opacity={drained ? 0 : 0.18} />
-            ))}
-            <Flow paths={CURRENTS} count={420} speed={stagnant ? 0 : 0.12} amount={drained ? 0 : (stagnant ? 0.25 : 1)} color={stagnant ? '#8a8a60' : '#9ff0ff'} size={0.42} spread={1.4} seed={33} />
-
-            <Flock count={10} formation="swarm" center={[8, 10, -6]} radius={[12, 9]} color="#f2f2f2" size={0.6} seed={9} speed={0.15} />
-
-            <Marker id="waves" position={[-15, 4, 8]} color="#8ce0ff" reverseColor="#cfd8e0" />
-            <Marker id="ocean" position={[-6, 9, -20]} color="#4ab5ff" reverseColor="#e0c080" />
-            <Marker id="coral" position={[14, 3.5, 4]} color="#ff7aa8" reverseColor="#e8e4dc" />
-            <Marker id="plankton" position={[-24, 3.5, -8]} color="#7fe8ff" reverseColor="#9a9a70" />
         </group>
     );
 }
