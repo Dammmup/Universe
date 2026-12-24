@@ -44,6 +44,8 @@ before(async () => {
         cairo: await load('/src/lib/cairoForms.js'),
         mumbai: await load('/src/lib/mumbaiForms.js'),
         shenzhen: await load('/src/lib/shenzhenForms.js'),
+        amsterdam: await load('/src/lib/amsterdamForms.js'),
+        canalSigns: await load('/src/lib/canalSigns.js'),
         signs: await load('/src/lib/portSigns.js'),
         han: await load('/src/lib/hanzi.js'),
         posters: await load('/src/lib/posters.js'),
@@ -694,6 +696,18 @@ const volume = ({ attributes: { position: { array: p } } }) => {
     return sum / 6;
 };
 
+test('Города: балка в любую сторону смотрит гранями наружу и закрыта с торцов', () => {
+    [[0, 2, 0], [0, -2, 0], [2, 0, 0], [-2, 0, 0], [0, 0, 2], [0, 0, -2], [2, 2, 2], [-2, 1, -2], [0.1, 2, 0.1]].forEach((to) => {
+        [0.05, 0.3].forEach((r) => {
+            const { beam, done } = mods.city.packer();
+            beam([0, 0, 0], to, r, '#ffffff');
+            const geo = done();
+            assert.ok(volume(geo) > 0, `вывернута: ${to}`);
+            if (r > 0.12) assert.ok(Math.abs(volume(geo) - 4 * r * r * Math.hypot(...to)) < 1e-6, `не закрыта: ${to}`);
+        });
+    });
+});
+
 test('Города: кузова, вагоны и корабли смотрят обшивкой наружу', () => {
     const { city, tokyo, nyc } = mods;
     const forms = {
@@ -1042,4 +1056,108 @@ test('Шэньчжэнь: формы целы и вывернуты наружу
     Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
     [t.landGeometry(false), t.signsGeometry(), t.noticeBoardGeometry()].forEach((geo) => Object.values(geo.attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'NaN')));
     ['город', 'станция', 'каретка', 'захват', 'контейнер', 'судно', 'буксир', 'рейд', 'робот', 'телевизор', 'платформа', 'тягач', 'тележка', 'тачка', 'дрон', 'ветряк', 'лопасти'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
+});
+
+test('Амстердам: координаты канала обратимы, вода и суша на своих местах', () => {
+    const t = mods.amsterdam;
+    for (let s = -60; s < 330; s += 7) {
+        for (let off = -140; off < 190; off += 11) {
+            const p = t.at(s, off);
+            const [a, b] = t.canalAt(p.x, p.z);
+            assert.ok(Math.abs(a - s) < 1e-6 && Math.abs(b - off) < 1e-6, `${s}, ${off} → ${a}, ${b}`);
+        }
+    }
+    // Дома стоят на суше целиком, вместе с задней стеной
+    t.planHouses().forEach((h) => [0, h.depth].forEach((d) => {
+        const [x, , z] = mods.city.toWorld(h, [0, 0, -d]);
+        const [, off] = t.canalAt(x, z);
+        assert.ok(!t.inCanal(off), `дом в канале: ${Math.round(h.s)}, ${off.toFixed(1)} (${d})`);
+    }));
+    [...t.BARGES, ...t.MOORED].forEach(({ s, off }) => assert.ok(Math.abs(off) + 2 < t.HALF, `лодка на набережной: ${s}`));
+    t.planElms().forEach(({ p }) => { const [, off] = t.canalAt(p[0], p[2]); assert.ok(!t.inCanal(off), `вяз в воде: ${off.toFixed(1)}`); });
+    t.STALLS.forEach(({ x, z }) => { const [, off] = t.canalAt(x, z); assert.ok(off > t.HALF + 1 && off < t.FRONT - 3, 'лоток в воде или в стене'); });
+});
+
+test('Амстердам: дамба выше моря, море выше улиц, паводок — до вторых этажей', () => {
+    const { DIKE, WATER, groundAt, at, SAILS, planHerd, MILLS } = mods.amsterdam;
+    assert.ok(DIKE.h > WATER.sea + 1.5, 'море переливается через дамбу');
+    assert.ok(WATER.sea > WATER.flood && WATER.flood > 3.35, 'вода не достала до второго этажа');
+    assert.ok(DIKE.low < 0, 'польдер не ниже города');
+    for (let s = -20; s < 280; s += 20) {
+        const y = (off) => { const p = at(s, off); return groundAt(p.x, p.z); };
+        assert.equal(y(40), 0);
+        assert.ok(Math.abs(y((DIKE.top[0] + DIKE.top[1]) / 2) - DIKE.h) < 1e-6, 'гребень просел');
+        assert.ok(y(150) < -1.5 && y(DIKE.sea + 5) < WATER.sea, 'за дамбой нет воды');
+    }
+    const offOf = (x, z) => mods.amsterdam.canalAt(x, z)[1];
+    SAILS.forEach(({ p }) => assert.ok(offOf(p[0], p[2]) > DIKE.sea, 'парусник на дамбе'));
+    MILLS.forEach(({ x, z }) => assert.ok(offOf(x, z) > DIKE.town && offOf(x, z) < DIKE.toe, 'мельница не в польдере'));
+    planHerd().forEach(({ p }) => assert.ok(offOf(p[0], p[2]) > DIKE.town && offOf(p[0], p[2]) < DIKE.top[0], 'корова ушла из польдера'));
+});
+
+test('Амстердам: велосипеды и машины едут по дороге, не сквозь дома, мост и воду', () => {
+    const t = mods.amsterdam;
+    t.LANES.forEach((lane, k) => {
+        let last = t.laneAt(lane, 0);
+        for (let u = 0.5; u <= lane.long; u += 0.5) {
+            const p = t.laneAt(lane, u);
+            assert.ok(p.every(Number.isFinite), `полоса ${k}: пусто на ${u}`);
+            assert.ok(Math.hypot(p[0] - last[0], p[2] - last[2]) < 0.75, `полоса ${k}: скачок на ${u}`);
+            const [, off] = t.canalAt(p[0], p[2]);
+            if (!lane.bridge) assert.ok(Math.abs(off) > t.HALF + 1 && Math.abs(off) < t.FRONT - 1.5, `полоса ${k}: сошла с набережной, ${off.toFixed(1)}`);
+            else assert.ok(Math.abs(p[2] - t.BRIDGE.z) < t.BRIDGE.half - 1 && p[1] >= t.deckAt(p[0]), 'проехали сквозь мост');
+            last = p;
+        }
+    });
+    // Под мостом проходит катер: 2,4 м над водой и ещё полметра
+    assert.ok(t.deckAt(0) - t.WATER.usual > 2.9, 'мост ниже катера');
+    [false, true].forEach((low) => {
+        const { parked, lanes } = t.planCars(low);
+        assert.ok(parked.length > 90 && lanes.every((l) => l.cars.length > 12), 'пробки не получилось');
+    });
+});
+
+test('Амстердам: вывески не налезают друг на друга, у каждой лавки своя', () => {
+    const { canalSigns, amsterdam } = mods;
+    const cells = Object.entries(canalSigns.CELLS);
+    cells.forEach(([name, [x, y, w, h]], i) => {
+        assert.ok(x >= 0 && y >= 0 && x + w <= canalSigns.SIGNS[0] && y + h <= canalSigns.SIGNS[1], `${name} за краем холста`);
+        cells.slice(i + 1).forEach(([other, [a, b, c, d]]) => assert.ok(x + w <= a || a + c <= x || y + h <= b || b + d <= y, `${name} налезает на ${other}`));
+    });
+    const shops = amsterdam.planHouses().filter((h) => h.shop);
+    assert.ok(shops.length >= 8, `лавок ${shops.length}`);
+    shops.forEach((h) => assert.ok(canalSigns.CELLS[h.shop], `нет вывески ${h.shop}`));
+    ['banner', 'quack', 'flat'].forEach((name) => assert.ok(canalSigns.CELLS[name], `нет полотнища ${name}`));
+});
+
+test('Амстердам: формы целы и вывернуты наружу', () => {
+    const t = mods.amsterdam;
+    const plan = t.planHouses();
+    const forms = {
+        дома: t.housesGeometry(plan, true), 'дома вдали': t.housesGeometry(plan, false), крыльца: t.porchGeometry(plan), дворцы: t.stoneGeometry(), глобус: t.globeGeometry(), черепаха: t.turtleGeometry(), правосудие: t.justiceGeometry(), весы: t.scalesGeometry(),
+        башня: t.towerGeometry(), стенка: t.wallsGeometry(), мост: t.bridgeGeometry(), 'мост разводной': t.drawbridgeGeometry(), вещи: t.propsGeometry(), лоток: t.stallGeometry(), мельница: t.millGeometry(), крылья: t.sailsGeometry(), корова: t.cowGeometry(), парусник: t.sailboatGeometry(), галеон: t.galleonGeometry(),
+        ...Object.fromEntries([0, 1, 2].flatMap((k) => [[`плавучий дом ${k}`, t.houseboatGeometry(k)], [`обломок ${k}`, t.flotsamGeometry(k)]])),
+        катер: t.cruiserGeometry(), шлюпка: t.sloopGeometry(), баржа: t.bargeGeometry(true), 'баржа вдали': t.bargeGeometry(false), спасатели: t.dinghyGeometry(), лебедь: t.swanGeometry(), вертолёт: t.copterGeometry(), винт: t.rotorGeometry(),
+        велосипед: t.bikeGeometry(true), велосипедист: t.cyclistGeometry(true), 'велосипед вдали': t.bikeGeometry(false, true), 'велосипедист вдали': t.farCyclistGeometry(), вяз: t.elmGeometry(1, true), 'вяз вдали': t.elmGeometry(1, false), 'вяз у горизонта': t.elmGeometry(5, false, 110), шлагбаум: t.blockGeometry(), патруль: t.patrolGeometry(), подмостки: t.quackGeometry(), костёр: t.pyreGeometry(),
+    };
+    Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
+    const faces = (geo) => geo.attributes.position.count / 3;
+    assert.ok(faces(forms['велосипедист вдали']) * 2 < faces(forms.велосипедист) && faces(forms['вяз у горизонта']) * 2 < faces(forms['вяз вдали']), 'дальние формы не облегчены');
+    [t.groundGeometry(false), t.dikeGeometry(0), t.dikeGeometry(1), t.seaGeometry(), t.breachGeometry(), t.fillGeometry(), t.signsGeometry(plan), t.bannerGeometry(), t.quackSignGeometry()].forEach((geo) => Object.values(geo.attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'NaN')));
+    ['дома', 'глобус', 'черепаха', 'правосудие', 'башня', 'мельница', 'корова', 'плавучий дом 0', 'плавучий дом 1', 'плавучий дом 2', 'обломок 0', 'обломок 2', 'катер', 'шлюпка', 'баржа', 'спасатели', 'лебедь', 'вертолёт', 'патруль'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
+});
+
+test('Панорама неба: одна погода на все полосы, пока она рисуется', async () => {
+    const { freeze, refresh } = await vite.ssrLoadModule('/src/lib/snapshot.js');
+    const { Color, Vector3, Texture } = mods.three;
+    const noise = new Texture();
+    const scene = { uSun: { value: new Color(1, 1, 1) }, uDir: { value: new Vector3(0, 1, 0) }, uCover: { value: 0.5 }, uNoise: { value: noise } };
+    const own = freeze(scene);
+    scene.uSun.value.setRGB(0.1, 0.1, 0.1);
+    scene.uCover.value = 0.9;
+    assert.equal(own.uSun.value.r, 1, 'цвет поменялся посреди панорамы');
+    assert.equal(own.uCover.value, 0.5);
+    assert.equal(own.uNoise.value, noise, 'текстуру копировать нельзя');
+    refresh(own, scene);
+    assert.ok(Math.abs(own.uSun.value.r - 0.1) < 1e-6 && own.uCover.value === 0.9 && own.uSun.value !== scene.uSun.value);
 });

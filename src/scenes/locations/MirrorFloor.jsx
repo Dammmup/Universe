@@ -9,6 +9,9 @@ import { lakeVertex } from '../../lib/shaders/lake';
  * (define MIRROR, tDiffuse с уменьшенными копиями для размытия), в лёгком
  * режиме — просто плоскость: отражение шейдер собирает сам. level() — высота
  * сейчас, если вода уходит; null — воды нет, и отражение не считается.
+ *
+ * Группа с userData={DRY} (lib/optics) в зеркало не попадает: так обходят всё, что из воды
+ * не видно, — его не приходится рисовать второй раз.
  */
 export function MirrorFloor({ low, fragment, uniforms, size, position, level }) {
     const view = useThree((s) => s.size);
@@ -30,6 +33,17 @@ export function MirrorFloor({ low, fragment, uniforms, size, position, level }) 
             const { texture } = out.getRenderTarget();
             texture.generateMipmaps = true;
             texture.minFilter = THREE.LinearMipmapLinearFilter;
+            const paint = out.onBeforeRender;
+            out.onBeforeRender = (gl, scene, camera) => {
+                const hidden = [];
+                scene.traverseVisible((o) => { if (o.userData.dry) hidden.push(o); });
+                hidden.forEach((o) => { o.visible = false; });
+                try {
+                    paint.call(out, gl, scene, camera);
+                } finally {
+                    hidden.forEach((o) => { o.visible = true; });
+                }
+            };
         }
         Object.assign(out.material.uniforms, uniforms, { uFog: { value: new THREE.Color() }, uFogRange: { value: new THREE.Vector2(60, 400) } });
         out.rotation.x = -Math.PI / 2;

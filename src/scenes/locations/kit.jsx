@@ -2,7 +2,7 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useStore } from '../../store';
 import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
@@ -340,195 +340,6 @@ export function useLightTween(ref, { color, intensity }, speed = 1.2) {
     });
 }
 
-// ─── Рельеф ─────────────────────────────────────────────────────────────────
-
-/**
- * Патч стандартного материала: вершинный цвет перетекает между тремя
- * раскрасками. color2 — полная альтернативная палитра (засуха, снег),
- * color3 с маской в альфе — локальная (гарь, вырубка, лава).
- */
-function patchTerrainMaterial(material, uniforms) {
-    material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = shader.vertexShader
-            .replace(
-                '#include <common>',
-                '#include <common>\nattribute vec3 color2;\nattribute vec4 color3;\nuniform float uBlend;\nuniform float uBlend2;',
-            )
-            .replace(
-                '#include <color_vertex>',
-                '#include <color_vertex>\n\tvColor.rgb = mix(mix(color.rgb, color2, uBlend), color3.rgb, uBlend2 * color3.a);',
-            );
-    };
-    material.customProgramCacheKey = () => 'terrain-blend';
-}
-
-/**
- * Рельеф диорамы.
- * height(x, z) — высота, paint(x, z, y, slope, c) — раскраска: c.base, c.alt
- * и c.region (THREE.Color). Возвращаемое число — маска региона 0..1.
- */
-export function Terrain({
-    size = 140,
-    segments = 150,
-    height,
-    paint,
-    blend = 0,
-    blend2 = 0,
-    speed = 0.9,
-    roughness = 0.95,
-    flatShading = false,
-}) {
-    const geometry = useMemo(() => {
-        const geo = new THREE.PlaneGeometry(size, size, segments, segments);
-        geo.rotateX(-Math.PI / 2);
-        const pos = geo.attributes.position;
-        const n = pos.count;
-        const base = new Float32Array(n * 3);
-        const alt = new Float32Array(n * 3);
-        const region = new Float32Array(n * 4);
-        const c = { base: new THREE.Color(), alt: new THREE.Color(), region: new THREE.Color() };
-        const e = 0.6;
-
-        for (let i = 0; i < n; i += 1) {
-            const x = pos.getX(i);
-            const z = pos.getZ(i);
-            const y = height(x, z);
-            pos.setY(i, y);
-            const slope = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e);
-
-            c.alt.r = -1;
-            c.region.r = -1;
-            const mask = paint(x, z, y, slope, c) ?? 0;
-            if (c.alt.r < 0) c.alt.copy(c.base);
-            if (c.region.r < 0) c.region.copy(c.base);
-
-            base[i * 3] = c.base.r; base[i * 3 + 1] = c.base.g; base[i * 3 + 2] = c.base.b;
-            alt[i * 3] = c.alt.r; alt[i * 3 + 1] = c.alt.g; alt[i * 3 + 2] = c.alt.b;
-            region[i * 4] = c.region.r; region[i * 4 + 1] = c.region.g; region[i * 4 + 2] = c.region.b;
-            region[i * 4 + 3] = mask;
-        }
-        geo.setAttribute('color', new THREE.BufferAttribute(base, 3));
-        geo.setAttribute('color2', new THREE.BufferAttribute(alt, 3));
-        geo.setAttribute('color3', new THREE.BufferAttribute(region, 4));
-        geo.computeVertexNormals();
-        return geo;
-        // Рельеф строится один раз: функции высоты и раскраски статичны
-    }, [size, segments]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useEffect(() => () => geometry.dispose(), [geometry]);
-
-    const uniforms = useMemo(() => ({ uBlend: { value: blend }, uBlend2: { value: blend2 } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-    const material = useMemo(() => {
-        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0, flatShading });
-        patchTerrainMaterial(mat, uniforms);
-        return mat;
-    }, [uniforms, roughness, flatShading]);
-
-    useFrame((_, delta) => {
-        const dt = Math.min(delta, 0.1);
-        uniforms.uBlend.value = damp(uniforms.uBlend.value, blend, speed, dt);
-        uniforms.uBlend2.value = damp(uniforms.uBlend2.value, blend2, speed, dt);
-    });
-
-    return <mesh geometry={geometry} material={material} receiveShadow raycast={() => null} />;
-}
-
-// ─── Вода ───────────────────────────────────────────────────────────────────
-
-/**
- * Водная гладь с волнами в вершинном шейдере. Нормаль считается из той же
- * функции волны — иначе блики стоят на месте, пока поверхность колышется.
- */
-export function Water({
-    size = 160,
-    segments = 120,
-    level = 0,
-    color = '#1f6f9a',
-    opacity = 0.86,
-    amp = 0.25,
-    choppy = 1,
-    roughness = 0.18,
-    speed = 0.8,
-    position = [0, 0, 0],
-    shape = null,
-}) {
-    const meshRef = useRef();
-    const uniforms = useMemo(() => ({ uTime: { value: 0 }, uAmp: { value: amp }, uChop: { value: choppy } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const material = useMemo(() => {
-        const mat = new THREE.MeshStandardMaterial({
-            color,
-            roughness,
-            metalness: 0.15,
-            transparent: true,
-            opacity,
-        });
-        mat.onBeforeCompile = (shader) => {
-            Object.assign(shader.uniforms, uniforms);
-            const wave = /* glsl */ `
-                uniform float uTime;
-                uniform float uAmp;
-                uniform float uChop;
-                float waveH(vec2 p) {
-                    return sin(p.x * 0.32 + uTime * 1.1) * 0.5
-                        + sin(p.y * 0.41 - uTime * 0.85) * 0.35
-                        + sin((p.x + p.y) * 0.9 + uTime * 2.0) * 0.18 * uChop
-                        + sin((p.x - p.y * 1.3) * 1.7 + uTime * 2.7) * 0.08 * uChop;
-                }
-            `;
-            shader.vertexShader = shader.vertexShader
-                .replace('#include <common>', `#include <common>\n${wave}`)
-                .replace(
-                    '#include <beginnormal_vertex>',
-                    `vec2 wp = position.xy;
-                     float e = 0.35;
-                     float dx = (waveH(wp + vec2(e, 0.0)) - waveH(wp - vec2(e, 0.0))) / (2.0 * e);
-                     float dy = (waveH(wp + vec2(0.0, e)) - waveH(wp - vec2(0.0, e))) / (2.0 * e);
-                     vec3 objectNormal = normalize(vec3(-dx * uAmp, -dy * uAmp, 1.0));
-                     #ifdef USE_TANGENT
-                     vec3 objectTangent = vec3(1.0, 0.0, 0.0);
-                     #endif`,
-                )
-                .replace(
-                    '#include <begin_vertex>',
-                    'vec3 transformed = vec3(position.xy, position.z + waveH(position.xy) * uAmp);',
-                );
-        };
-        mat.customProgramCacheKey = () => 'water-waves';
-        return mat;
-    }, [uniforms]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const target = useMemo(() => new THREE.Color(), []);
-    useFrame((state, delta) => {
-        const dt = Math.min(delta, 0.1);
-        uniforms.uTime.value = state.clock.elapsedTime;
-        uniforms.uAmp.value = damp(uniforms.uAmp.value, amp, speed, dt);
-        uniforms.uChop.value = damp(uniforms.uChop.value, choppy, speed, dt);
-        target.set(color);
-        material.color.lerp(target, 1 - Math.exp(-speed * dt));
-        material.opacity = damp(material.opacity, opacity, speed, dt);
-        const mesh = meshRef.current;
-        if (mesh) {
-            mesh.position.y = damp(mesh.position.y, position[1] + level, speed * 0.6, dt);
-            mesh.visible = material.opacity > 0.01;
-        }
-    });
-
-    return (
-        <mesh
-            ref={meshRef}
-            position={[position[0], position[1] + level, position[2]]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            material={material}
-            receiveShadow
-            raycast={() => null}
-        >
-            {shape ?? <planeGeometry args={[size, size, segments, segments]} />}
-        </mesh>
-    );
-}
-
 // ─── Инстансы ───────────────────────────────────────────────────────────────
 
 const M4 = new THREE.Matrix4();
@@ -649,120 +460,6 @@ export function InstancedSet({
             frustumCulled={false}
         />
     );
-}
-
-// ─── Окна зданий ────────────────────────────────────────────────────────────
-
-/**
- * Материал фасада: сетка окон считается в шейдере по мировым координатам, так
- * что одна коробка даёт небоскрёб с тысячей окон без единой лишней вершины.
- * uLights гасит весь город (энергия), uLit — долю горящих окон (население).
- */
-export function useWindowMaterial({
-    windowColor = '#ffd9a0',
-    lights = 1,
-    lit = 0.55,
-    cell = [0.24, 0.34],
-    roughness = 0.62,
-    metalness = 0.1,
-    speed = 0.8,
-    altColor = '#ff3b3b',
-    alt = 0,
-    flicker = 0,
-}) {
-    const uniforms = useMemo(() => ({
-        uLights: { value: lights },
-        uLit: { value: lit },
-        uWinColor: { value: new THREE.Color(windowColor) },
-        uAltColor: { value: new THREE.Color(altColor) },
-        uAlt: { value: alt },
-        uFlicker: { value: flicker },
-        uCell: { value: new THREE.Vector2(...cell) },
-        uTime: { value: 0 },
-    }), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const material = useMemo(() => {
-        const mat = new THREE.MeshStandardMaterial({ roughness, metalness });
-        mat.onBeforeCompile = (shader) => {
-            Object.assign(shader.uniforms, uniforms);
-            shader.vertexShader = shader.vertexShader
-                .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
-                .replace(
-                    '#include <project_vertex>',
-                    `#include <project_vertex>
-                     #ifdef USE_INSTANCING
-                        mat4 wm = modelMatrix * instanceMatrix;
-                     #else
-                        mat4 wm = modelMatrix;
-                     #endif
-                     vWPos = (wm * vec4(transformed, 1.0)).xyz;
-                     vWNorm = normalize(mat3(wm) * objectNormal);`,
-                );
-            shader.fragmentShader = shader.fragmentShader
-                .replace(
-                    '#include <common>',
-                    `#include <common>
-                     varying vec3 vWPos;
-                     varying vec3 vWNorm;
-                     uniform float uLights;
-                     uniform float uLit;
-                     uniform vec3 uWinColor;
-                     uniform vec3 uAltColor;
-                     uniform float uAlt;
-                     uniform float uFlicker;
-                     uniform vec2 uCell;
-                     uniform float uTime;
-                     float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
-                )
-                .replace(
-                    '#include <emissivemap_fragment>',
-                    `#include <emissivemap_fragment>
-                     {
-                        float wall = 1.0 - step(0.6, abs(vWNorm.y));
-                        vec2 facet = abs(vWNorm.x) > abs(vWNorm.z) ? vWPos.zy : vWPos.xy;
-                        vec2 uvc = facet / uCell;
-                        vec2 cellId = floor(uvc);
-                        vec2 f = fract(uvc);
-                        // Сколько окон приходится на пиксель. Когда окно меньше
-                        // пикселя, узор превращался в рябь и мерцал при облёте:
-                        // вдали сетка плавно заменяется её средней яркостью.
-                        vec2 fw = fwidth(uvc);
-                        float aa = smoothstep(0.14, 0.6, max(fw.x, fw.y));
-                        vec2 e = max(fw, vec2(0.02));
-                        float frame = smoothstep(0.2 - e.x, 0.2 + e.x, f.x) * smoothstep(0.8 + e.x, 0.8 - e.x, f.x)
-                            * smoothstep(0.24 - e.y, 0.24 + e.y, f.y) * smoothstep(0.76 + e.y, 0.76 - e.y, f.y);
-                        float h = winHash(cellId + floor(vWPos.xz * 0.37));
-                        float on = step(1.0 - uLit, h);
-                        float flick = 1.0 - uFlicker * step(0.6, fract(sin(uTime * 7.0 + h * 40.0) * 13.0));
-                        float glass = mix(frame, 0.31, aa) * wall;
-                        // Стекло холоднее и темнее стены, но не дыра: днём оно
-                        // отражает небо, а не чернеет коричневым
-                        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5 + vec3(0.04, 0.06, 0.09), glass);
-                        vec3 tone = mix(uWinColor, uAltColor, uAlt);
-                        float glow = mix(on * (0.3 + 0.5 * winHash(cellId * 1.7)), uLit * 0.55, aa);
-                        totalEmissiveRadiance += tone * glass * glow * uLights * mix(flick, 1.0, aa);
-                     }`,
-                );
-        };
-        mat.customProgramCacheKey = () => 'facade-windows';
-        return mat;
-    }, [uniforms, roughness, metalness]);
-
-    useEffect(() => () => material.dispose(), [material]);
-
-    const tmp = useMemo(() => new THREE.Color(), []);
-    useFrame((state, delta) => {
-        const dt = Math.min(delta, 0.1);
-        uniforms.uLights.value = damp(uniforms.uLights.value, lights, speed, dt);
-        uniforms.uLit.value = damp(uniforms.uLit.value, lit, speed, dt);
-        uniforms.uAlt.value = damp(uniforms.uAlt.value, alt, speed, dt);
-        uniforms.uFlicker.value = damp(uniforms.uFlicker.value, flicker, speed, dt);
-        uniforms.uTime.value = state.clock.elapsedTime;
-        tmp.set(windowColor);
-        uniforms.uWinColor.value.lerp(tmp, 1 - Math.exp(-speed * dt));
-    });
-
-    return material;
 }
 
 // ─── Частицы ────────────────────────────────────────────────────────────────
@@ -1034,35 +731,6 @@ export function GlowLight({ position, color = '#ff7a2a', intensity = 30, on = tr
     return <pointLight ref={ref} position={position} color={color} intensity={0} distance={distance} decay={1.6} />;
 }
 
-/**
- * Плоскость, плавно проявляющаяся и исчезающая: пятна гари, трещины, дымка.
- * Базовый материал — без освещения, чтобы свечение читалось само по себе.
- */
-export function FadeMesh({ on, opacity = 1, speed = 1, children, additive = false, color = '#ffffff', toneMapped = true, ...props }) {
-    const ref = useRef();
-    const level = useRef(on ? 1 : 0);
-    useFrame((_, delta) => {
-        const mesh = ref.current;
-        if (!mesh) return;
-        level.current = damp(level.current, on ? 1 : 0, speed, Math.min(delta, 0.1));
-        mesh.material.opacity = level.current * opacity;
-        mesh.visible = level.current > 0.01;
-    });
-    return (
-        <mesh ref={ref} raycast={() => null} {...props}>
-            {children}
-            <meshBasicMaterial
-                color={color}
-                transparent
-                opacity={0}
-                depthWrite={false}
-                toneMapped={toneMapped}
-                blending={additive ? THREE.AdditiveBlending : THREE.NormalBlending}
-            />
-        </mesh>
-    );
-}
-
 // ─── Метки факторов ─────────────────────────────────────────────────────────
 
 /**
@@ -1148,30 +816,6 @@ export function mergeParts(parts) {
     geos.forEach((g) => g.dispose());
     merged.computeBoundingSphere();
     return merged;
-}
-
-/**
- * Бугристый шар для крон, кустов и кораллов. Икосаэдр с гранями читался
- * как «лоу-поли»; здесь вершины сдвинуты шумом вдоль нормали, а нормали
- * пересчитаны гладкими — получается рыхлая масса листвы.
- */
-export function lumpyBlob(radius = 1, detail = 2, amount = 0.22, seed = 1) {
-    let g = new THREE.IcosahedronGeometry(radius, detail);
-    g.deleteAttribute('normal');
-    g.deleteAttribute('uv');
-    g = mergeVertices(g);
-    const pos = g.attributes.position;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i += 1) {
-        v.fromBufferAttribute(pos, i);
-        const d = v.clone().normalize();
-        const n = Math.sin(d.x * 4.1 + seed) * Math.sin(d.y * 3.7 + seed * 1.7) * Math.sin(d.z * 4.4 + seed * 0.6)
-            + 0.5 * Math.sin(d.x * 9.3 + seed * 2.1) * Math.sin(d.z * 8.7 - seed);
-        v.addScaledVector(d, n * amount * radius);
-        pos.setXYZ(i, v.x, v.y, v.z);
-    }
-    g.computeVertexNormals();
-    return g;
 }
 
 // ─── Стаи ───────────────────────────────────────────────────────────────────
@@ -1413,33 +1057,15 @@ export function Atmosphere({ sky, fog, sun, hemi }) {
     );
 }
 
-/**
- * Группа, плавно перетекающая к целевой позиции и масштабу. Нужна там, где
- * фактор двигает целый объект: толпа расходится по гетто, пирамиды уходят в песок.
- */
-export function Tweened({ position = [0, 0, 0], scale = [1, 1, 1], speed = 0.8, children, ...props }) {
+/** Группа, которая приходит и уходит с фактором; drop — на сколько метров она уходит вниз, без него — сжимается к земле. */
+export function Comes({ on, drop = 0, speed = 1.1, children }) {
     const ref = useRef();
-    const first = useRef(true);
+    const k = useRef(on ? 1 : 0);
     useFrame((_, delta) => {
-        const g = ref.current;
-        if (!g) return;
-        if (first.current) {
-            first.current = false;
-            g.position.set(...position);
-            g.scale.set(...scale);
-            return;
-        }
-        const dt = Math.min(delta, 0.1);
-        g.position.set(
-            damp(g.position.x, position[0], speed, dt),
-            damp(g.position.y, position[1], speed, dt),
-            damp(g.position.z, position[2], speed, dt),
-        );
-        g.scale.set(
-            Math.max(1e-4, damp(g.scale.x, scale[0], speed, dt)),
-            Math.max(1e-4, damp(g.scale.y, scale[1], speed, dt)),
-            Math.max(1e-4, damp(g.scale.z, scale[2], speed, dt)),
-        );
+        k.current = damp(k.current, on ? 1 : 0, speed, Math.min(delta, 0.1));
+        ref.current.visible = k.current > 0.015;
+        if (drop) ref.current.position.y = -drop * (1 - k.current);
+        else ref.current.scale.set(1, Math.max(0.001, k.current), 1);
     });
-    return <group ref={ref} {...props}>{children}</group>;
+    return <group ref={ref}>{children}</group>;
 }

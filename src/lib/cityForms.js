@@ -51,8 +51,10 @@ export function packer() {
         ring.forEach(([s, t], i) => {
             const [s2, t2] = ring[(i + 1) % 4];
             const P = (p, u, v) => [0, 1, 2].map((q) => at(p, q, u, v));
-            quad(P(a, s, t), P(a, s2, t2), P(b, s2, t2), P(b, s, t), col, g);
+            quad(P(a, s2, t2), P(a, s, t), P(b, s, t), P(b, s2, t2), col, g);
         });
+        // У толстой балки виден торец
+        if (r > 0.12) [[a, [0, 1, 2, 3]], [b, [3, 2, 1, 0]]].forEach(([p, order]) => quad(...order.map((i) => [0, 1, 2].map((q) => at(p, q, ...ring[i]))), col, g));
     };
     /**
      * Обшивка по кольцам: rings[j] — точки сечения. Нормали гладкие.
