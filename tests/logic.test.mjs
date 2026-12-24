@@ -36,6 +36,8 @@ before(async () => {
         boreal: await load('/src/lib/borealForms.js'),
         jungle: await load('/src/lib/jungleForms.js'),
         dunes: await load('/src/lib/duneForms.js'),
+        tokyo: await load('/src/lib/tokyoForms.js'),
+        kana: await load('/src/lib/kana.js'),
         shadows: await load('/src/lib/softShadows.js'),
         three: await load('three'),
     });
@@ -593,4 +595,69 @@ test('Пустыня: осыпь круче подъёма, формы без п
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });
     });
+});
+
+test('Токио: улицы свободны от домов, храм на своём месте, вывески над головами', () => {
+    const t = mods.tokyo;
+    const plan = t.planCity();
+    const free = (x, z, what) => assert.ok(!t.insideHouse(plan, x, z), `${what}: дом стоит на ${Math.round(x)}, ${Math.round(z)}`);
+    for (let z = -160; z < 60; z += 2) [-8, 0, 8].forEach((x) => free(x, z, 'проспект'));
+    for (let x = -110; x < 110; x += 2) free(x, t.CROSS.mid, 'поперечная улица');
+    for (let x = -100; x < 100; x += 2) t.RAIL.tracks.forEach((z) => free(x, z, 'пути'));
+    free(...t.TEMPLE.pagoda, 'пагода');
+    t.SAKURA.forEach(([x, z]) => free(x, z, 'сакура'));
+    const signs = t.planSigns(plan);
+    assert.ok(signs.length > 90, `вывесок ${signs.length}`);
+    signs.forEach((s) => assert.ok(s.y > 3 && Math.abs(s.x) > 9, 'вывеска над проезжей частью или на уровне лиц'));
+});
+
+test('Токио: светофор, пешеходы и поток машин', () => {
+    const t = mods.tokyo;
+    const seen = new Set();
+    for (let s = 0; s < t.CYCLE_LONG * 2; s += 0.5) {
+        const { who, t: since } = t.signalAt(s);
+        seen.add(who);
+        assert.ok(since >= 0 && since <= t.CYCLE.walk);
+    }
+    assert.deepEqual([...seen].sort(), [-1, 0, 1, 2]);
+    for (let k = 0; k < 4; k += 1) [0, 0.5, 1].forEach((u) => {
+        const [x, z] = t.waitAt(k, u, u);
+        assert.ok(Math.abs(x) > t.ROAD && (z < t.CROSS.z0 || z > t.CROSS.z1), 'пешеход ждёт на проезжей части');
+    });
+    [false, true].forEach((jam) => {
+        const lanes = t.makeLanes(1, jam);
+        lanes.forEach((lane) => {
+            const total = lane.cars.length + lane.idle.length;
+            let passed = false;
+            for (let time = 0; time < 160; time += 0.1) {
+                t.driveLane(lane, 0.1, t.signalAt(time).who === lane.phase, jam);
+                const order = [...lane.cars].sort((a, b) => b.s - a.s);
+                order.slice(1).forEach((car, i) => assert.ok(order[i].s - car.s > (order[i].long + car.long) / 2 + 0.2, 'машины столкнулись'));
+                assert.equal(lane.cars.length + lane.idle.length, total);
+                passed ||= order.some((car) => car.s > lane.stop + 20);
+            }
+            if (jam) assert.ok(lane.cars.every((car) => car.v < 0.2), 'в коллапсе кто-то едет');
+            else assert.ok(passed, 'никто не проехал перекрёсток');
+        });
+    });
+});
+
+test('Токио: знаки вывесок в своих клетках, формы без пустых вершин', () => {
+    const { ATLAS, TALL_WORDS, WIDE_WORDS, wordCell, wordStrokes } = mods.kana;
+    [[TALL_WORDS, true, 128, 512], [WIDE_WORDS, false, 512, 128]].forEach(([words, tall, w, h]) => words.forEach((word, i) => {
+        wordStrokes(word, 0, 0, w, h, tall).flat().forEach(([x, y]) => assert.ok(x > 0 && x < w && y > 0 && y < h, `«${word}» вылез за край`));
+        const [u0, v0, u1, v1] = wordCell(i, tall);
+        assert.ok(u0 >= 0 && v0 >= 0 && u1 <= 1 && v1 <= 1);
+        assert.ok(Math.abs((u1 - u0) * ATLAS[0] - w) < 1e-6 && Math.abs((v1 - v0) * ATLAS[1] - h) < 1e-6);
+    }));
+    const t = mods.tokyo;
+    const plan = t.planCity();
+    const signs = t.planSigns(plan);
+    const forms = [
+        t.cityGeometry(plan), t.signsGeometry(signs), t.roofLightsGeometry(plan), t.streetGeometry(), t.beaconGeometry(), t.templeGeometry(true), t.templeGeometry(false),
+        t.parkingGeometry(), t.sakuraGeometry(1, false), t.carpGeometry(), t.walkerGeometry(true, true), t.walkerGeometry(false, false),
+        ...[0, 1, 2, 3].map(t.carGeometry), ...[0, 1].flatMap((k) => [t.trainGeometry(k, false), t.trainGeometry(k, true)]),
+    ];
+    forms.forEach((geo, i) => Object.entries(geo.attributes).forEach(([name, a]) => assert.ok(a.count > 0 && a.array.every(Number.isFinite), `форма ${i}: NaN в ${name}`)));
+    assert.equal(t.glowTexture(t.lightSources(signs), 32, 40).image.data.length, 32 * 40 * 4);
 });

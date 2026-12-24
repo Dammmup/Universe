@@ -90,7 +90,7 @@ export const CITY_LOCATIONS = [
         accent: '#ff5fb4',
         horizon: '#1a1330',
         factors: ['progress', 'transit', 'aging', 'tradition'],
-        shot: { pos: [12, 30, 54], look: [-4, 4, -16], fov: 48 },
+        shot: { pos: [0.5, 8.6, 46], look: [0, 8.4, -4], fov: 54, polar: 0.52, near: 38, far: 54, around: [-0.2, 0.2], aperture: 0.0005 },
     },
     {
         id: 'newyork',
