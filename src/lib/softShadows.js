@@ -45,20 +45,35 @@ const PCSS = /* glsl */ `
 			}
 			if ( hits < 0.5 ) return 1.0;
 
+			// К краю карты тень сходит на нет, а не обрывается прямой линией
+			vec2 edge = 1.0 - smoothstep( vec2( 0.44 ), vec2( 0.5 ), abs( at.xy - 0.5 ) );
+			float weight = shadowIntensity * edge.x * edge.y;
+			// Заслонено всё вокруг — это середина тени, края искать незачем
+			if ( hits > 9.5 ) return 1.0 - weight;
+
 			float width = clamp( ( z - sum / hits ) * shadowRadius, texel * 1.3, reach );
 			float lit = 0.0;
-			for ( int i = 0; i < 20; i ++ ) {
-				vec2 o = pcssDisk( i, 20, phi ) * width;
+			for ( int i = 0; i < 16; i ++ ) {
+				vec2 o = pcssDisk( i, 16, phi ) * width;
 				lit += step( z + dot( o, slope ) - width * 0.25, texture2D( shadowMap, at.xy + o ).r );
 			}
-			float shadow = lit / 20.0;
-
-			// К краю карты тень сходит на нет, а не обрывается прямой линией
-			vec2 edge = smoothstep( vec2( 0.5 ), vec2( 0.44 ), abs( at.xy - 0.5 ) );
-			return mix( 1.0, shadow, shadowIntensity * edge.x * edge.y );
+			return mix( 1.0, lit / 16.0, weight );
 
 		}
 `;
+
+/**
+ * Меняет в куске three расчёт тени для BasicShadowMap. Ищем по коду, а не по
+ * комментариям: в собранном three.module.js их нет. Обычных getShadow с
+ * sampler2D две — VSM и Basic; Basic последняя. Другой кусок — вернём null.
+ */
+export function softenShadows(chunk) {
+    const from = chunk.lastIndexOf('float getShadow( sampler2D shadowMap');
+    const next = chunk.indexOf('#if NUM_POINT_LIGHT_SHADOWS > 0', from);
+    const to = chunk.lastIndexOf('#endif', next);
+    if (from < 0 || next < 0 || to < from || !/#else[^#]*$/.test(chunk.slice(0, from))) return null;
+    return `${chunk.slice(0, from).trimEnd()}\n${PCSS}\n\t${chunk.slice(to)}`;
+}
 
 let installed = false;
 
@@ -66,15 +81,10 @@ let installed = false;
 export function installSoftShadows() {
     if (installed) return;
     installed = true;
-    const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
-    const from = chunk.indexOf('#else // SHADOWMAP_TYPE_BASIC');
-    const to = chunk.indexOf('#endif\n\n\t#if NUM_POINT_LIGHT_SHADOWS', from);
+    const soft = softenShadows(THREE.ShaderChunk.shadowmap_pars_fragment);
     // Другая версия three — другой кусок: тогда остаются её обычные тени
-    if (from < 0 || to < 0) {
-        console.warn('[тени] шейдер three изменился, мягкие тени не подключены');
-        return;
-    }
-    THREE.ShaderChunk.shadowmap_pars_fragment = `${chunk.slice(0, from)}#else // SHADOWMAP_TYPE_BASIC\n${PCSS}\n\t${chunk.slice(to)}`;
+    if (soft) THREE.ShaderChunk.shadowmap_pars_fragment = soft;
+    else console.warn('[тени] шейдер three изменился, мягкие тени не подключены');
 }
 
 /**

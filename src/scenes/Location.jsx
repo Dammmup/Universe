@@ -5,7 +5,7 @@ import { Ocean } from './locations/Ocean';
 import { Mountains } from './locations/Mountains';
 import { Taiga } from './locations/Taiga';
 import { Jungle } from './locations/Jungle';
-import { Desert } from './locations/NatureLocations';
+import { Desert } from './locations/Desert';
 import { Amsterdam, Cairo, Dubai, Mumbai, NewYork, Shenzhen, Tokyo } from './locations/CityLocations';
 
 const SCENES = {

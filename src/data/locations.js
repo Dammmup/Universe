@@ -47,7 +47,7 @@ export const NATURE_LOCATIONS = [
         accent: '#ffc46b',
         horizon: '#e9c79a',
         factors: ['dayNight', 'sandstorm', 'oasis', 'desertBloom'],
-        shot: { pos: [0, 11, 34], look: [0, 2.5, 0], fov: 48 },
+        shot: { pos: [0.5, 5.4, 36], look: [0.2, 4.6, -6], fov: 50, polar: 0.505, near: 25, far: 46, around: [-0.32, 0.28], aperture: 0.0004 },
     },
     {
         id: 'arctic',
