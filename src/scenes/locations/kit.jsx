@@ -72,6 +72,7 @@ uniform float uStars;
 uniform float uHaze;
 uniform float uTime;
 uniform float uMoon;
+uniform float uClouds;
 varying vec3 vDir;
 
 float hash(vec3 p) {
@@ -121,6 +122,21 @@ void main() {
     float s = max(dot(d, normalize(uSunDir)), 0.0);
     col += uSunColor * (pow(s, 1400.0 / uSunSize) * 5.0 * (1.0 - uMoon) + pow(s, 24.0) * 0.4 + pow(s, 3.0) * 0.18 * uHaze);
 
+    // Перистые гряды: лежат на плоской высоте, поэтому к горизонту сжимаются.
+    // Низкое солнце подсвечивает их снизу, тень уходит в цвет зенита
+    if (uClouds > 0.01 && h > 0.015) {
+        vec2 q = d.xz / (h + 0.10) + vec2(uTime * 0.004, 0.0);
+        q = vec2(q.x * 0.86 - q.y * 0.5, q.x * 0.5 + q.y * 0.86);
+        float bend = vnoise(vec3(q * 0.6, 3.0));
+        vec2 w = q * vec2(0.55, 2.1) + bend * 1.6;
+        float veil = vnoise(vec3(w, 0.0)) * 0.50 + vnoise(vec3(w * 2.3, 5.0)) * 0.27 + vnoise(vec3(w * vec2(4.6, 6.0), 9.0)) * 0.15 + vnoise(vec3(w * vec2(9.0, 15.0), 2.0)) * 0.08;
+        float body = smoothstep(0.47, 0.78, veil) * smoothstep(0.015, 0.09, h) * uClouds;
+        float thick = smoothstep(0.55, 0.85, veil);
+        vec3 lit = mix(uHorizon, uSunColor, 0.45 + 0.4 * s) * (0.92 + 0.35 * pow(s, 3.0));
+        vec3 dim = mix(uTop, uHorizon, 0.50) * 0.86;
+        col = mix(col, mix(lit, dim, thick * 0.75), body * 0.85);
+    }
+
     // Звёзды гаснут к горизонту, где их съедает дымка
     if (uStars > 0.01 && h > 0.0) {
         vec3 sky = starLayer(d, 80.0, 0.975) + starLayer(d, 190.0, 0.975) * 0.4;
@@ -165,6 +181,7 @@ export function SkyDome({
     stars = 0,
     haze = 1,
     moon = 0,
+    clouds = 0,
     speed = 1.1,
 }) {
     const matRef = useRef();
@@ -179,6 +196,7 @@ export function SkyDome({
         uHaze: { value: haze },
         uTime: { value: 0 },
         uMoon: { value: moon },
+        uClouds: { value: clouds },
     }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const targets = useMemo(() => ({
@@ -203,6 +221,7 @@ export function SkyDome({
         uniforms.uStars.value = damp(uniforms.uStars.value, stars, speed, dt);
         uniforms.uHaze.value = damp(uniforms.uHaze.value, haze, speed, dt);
         uniforms.uMoon.value = damp(uniforms.uMoon.value, moon, speed, dt);
+        uniforms.uClouds.value = damp(uniforms.uClouds.value, clouds, speed, dt);
         uniforms.uTime.value = state.clock.elapsedTime;
     });
 
@@ -278,7 +297,7 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
 
 /** Солнечный свет с мягкими тенями на всю диораму. */
 export const SunLight = forwardRef(function SunLight(
-    { position = [30, 40, 20], color = '#fff1dc', intensity = 2.4, size = 44 },
+    { position = [30, 40, 20], color = '#fff1dc', intensity = 2.4, size = 44, disk },
     ref,
 ) {
     return (
@@ -297,7 +316,7 @@ export const SunLight = forwardRef(function SunLight(
             shadow-camera-far={160}
             shadow-bias={-0.0004}
             shadow-normalBias={0.05}
-            shadow-radius={sunRadius(size, 1, 160)}
+            shadow-radius={sunRadius(size, 1, 160, disk)}
         />
     );
 });
@@ -1357,7 +1376,8 @@ export function Hemisphere({ sky, ground, intensity }) {
 
 /**
  * Общая рамка диорамы: небо, туман, солнце и заполняющий свет. Сцена
- * описывает только цели — перетекание делают хуки.
+ * описывает только цели — перетекание делают хуки. sun.disk — ширина солнца в
+ * радианах: у горизонта полутень растянута, и широкий диск растворяет тени.
  */
 export function Atmosphere({ sky, fog, sun, hemi }) {
     const fogObj = useSceneFog(fog.color, fog.near, fog.far);
@@ -1386,7 +1406,7 @@ export function Atmosphere({ sky, fog, sun, hemi }) {
         <>
             <SkyEnvironment top={sky.top} horizon={sky.horizon} bottom={sky.bottom} sunColor={sky.sunColor} sunDir={sky.sunDir} />
             <SkyDome {...sky} />
-            <SunLight ref={sunRef} position={lightAt} color={sun.color} intensity={sun.intensity} />
+            <SunLight ref={sunRef} position={lightAt} color={sun.color} intensity={sun.intensity} disk={sun.disk} />
             <Hemisphere {...hemi} />
         </>
     );

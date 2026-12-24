@@ -1,6 +1,5 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { fbm } from '../../lib/noise';
 import {
@@ -16,7 +15,6 @@ import {
     Water,
     lerp,
     mergeParts,
-    scatter,
     seededRandom,
     smoothstep,
     useBaseBox,
@@ -27,9 +25,8 @@ import {
 
 /**
  * Города мезо-уровня 2. Каждый отличается не цветом, а устройством:
- * Токио, Нью-Йорк и Дубай живут отдельно, в своих файлах. Мумбаи — башни над
- * трущобами, Амстердам — кольца каналов и узкие дома, Шэньчжэнь — порт и цеха,
- * Каир — плоские крыши вдоль Нила и пирамиды на горизонте.
+ * Токио, Нью-Йорк, Дубай и Каир живут отдельно, в своих файлах. Мумбаи — башни над
+ * трущобами, Амстердам — кольца каналов и узкие дома, Шэньчжэнь — порт и цеха.
  */
 
 const LAND_Y = 0.3;
@@ -95,33 +92,6 @@ function fillBlocks(blocks, rand, { lots = [1, 3], gap = 0.5, height, color, ext
         }
     });
     return out;
-}
-
-/** Предметы, едущие по замкнутой кривой друг за другом: поезд, корабли, фелуки. */
-function Movers({ points, closed = true, count = 6, spacing = 1.6, geometry, material, speed = 3, offset = 0, castShadow = true }) {
-    const ref = useRef();
-    const curve = useMemo(() => new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), closed), [points, closed]);
-    const length = useMemo(() => curve.getLength(), [curve]);
-    const st = useRef({ t: offset, v: speed });
-    const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), tan: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1) }), []);
-    useFrame((_, delta) => {
-        const mesh = ref.current;
-        if (!mesh) return;
-        const dt = Math.min(delta, 0.1);
-        st.current.v = damp(st.current.v, speed, 0.8, dt);
-        st.current.t += (st.current.v * dt) / length;
-        for (let i = 0; i < count; i += 1) {
-            const u = (((st.current.t - (i * spacing) / length) % 1) + 1) % 1;
-            curve.getPointAt(u, tmp.p);
-            curve.getTangentAt(u, tmp.tan);
-            tmp.e.set(0, Math.atan2(-tmp.tan.z, tmp.tan.x), 0);
-            tmp.q.setFromEuler(tmp.e);
-            tmp.m.compose(tmp.p, tmp.q, tmp.s);
-            mesh.setMatrixAt(i, tmp.m);
-        }
-        mesh.instanceMatrix.needsUpdate = true;
-    });
-    return <instancedMesh ref={ref} args={[geometry, material, count]} castShadow={castShadow} frustumCulled={false} raycast={() => null} />;
 }
 
 /** Расходящиеся кольца сигнала — вышки связи и сирены. */
@@ -638,180 +608,6 @@ export function Shenzhen() {
             <Marker id="manufacturing" position={[-14, 7, 14]} color="#ffcf8a" reverseColor="#b06a4a" />
             <Marker id="automation" position={[28, 13, 14]} color="#ff8a5a" reverseColor="#ffe0b0" />
             <Marker id="connectivity" position={[4, 40, -38]} color="#7fe0ff" reverseColor="#6a6a7a" />
-        </group>
-    );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// КАИР — Нил, плоские крыши, минареты, пирамиды на горизонте
-// ═══════════════════════════════════════════════════════════════════════════
-
-const nileX = (z) => 6 + Math.sin(z * 0.05) * 6 - z * 0.12;
-const cairoSdf = (x, z) => Math.abs(x - nileX(z)) - 3.2;
-const PYRAMIDS = [[-40, -52, 14], [-30, -60, 12], [-24, -48, 7]];
-const WORDS = ['слово', 'λόγος', 'word', 'verbum', 'palabra', 'Wort', 'mot', 'parola', 'слава', 'logos', 'kalima', 'смысл'];
-
-function FloatingWords({ scrambled }) {
-    const refs = useRef([]);
-    const [items] = React.useState(() => WORDS.map((w, i) => ({
-        text: w,
-        pos: [-22 + (i % 6) * 9, 12 + Math.floor(i / 6) * 4 + (i % 2), -10 - Math.floor(i / 6) * 10],
-        phase: i * 1.3,
-    })));
-    const tick = useRef(0);
-    useFrame((state, delta) => {
-        tick.current += delta;
-        const t = state.clock.elapsedTime;
-        refs.current.forEach((txt, i) => {
-            if (!txt) return;
-            txt.position.y = Math.sin(t * 0.6 + items[i].phase) * 0.6;
-            if (scrambled && tick.current > 0.12) {
-                txt.text = Array.from(items[i].text, () => String.fromCharCode(0x0410 + Math.floor(Math.random() * 60))).join('');
-                txt.sync();
-            }
-            txt.fillOpacity = scrambled ? 0.35 + Math.random() * 0.2 : 0.85;
-            txt.color = scrambled ? '#ff6a5a' : '#ffe6b0';
-        });
-        if (tick.current > 0.12) tick.current = 0;
-        if (!scrambled) {
-            refs.current.forEach((txt, i) => {
-                if (txt && txt.text !== items[i].text) {
-                    txt.text = items[i].text;
-                    txt.sync();
-                }
-            });
-        }
-    });
-    return (
-        <group>
-            {items.map((it, i) => (
-                <Billboard key={it.text} position={it.pos}>
-                    <Text
-                        ref={(el) => { refs.current[i] = el; }}
-                        font="/Roboto-Regular.ttf"
-                        fontSize={0.9}
-                        color="#ffe6b0"
-                        anchorX="center"
-                        anchorY="middle"
-                        outlineColor="#3a1a0a"
-                        outlineWidth={0.02}
-                        raycast={() => null}
-                    >
-                        {it.text}
-                    </Text>
-                </Billboard>
-            ))}
-        </group>
-    );
-}
-
-export function Cairo() {
-    const barbarism = useReversed('culture');
-    const noise = useReversed('language');
-    const dried = useReversed('nile');
-    const buried = useReversed('heritage');
-
-    const box = useBaseBox();
-    const facade = useWindowMaterial({ windowColor: '#ffcf8a', lights: barbarism ? 0.2 : 1, lit: 0.45, cell: [0.4, 0.5] });
-    const vmat = useVertexMaterial({ roughness: 0.85 });
-    const stone = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d8b07a', roughness: 0.95, flatShading: true }), []);
-
-    const height = (x, z) => {
-        const bank = lerp(-1.6, LAND_Y, smoothstep(-0.5, 0.6, cairoSdf(x, z)));
-        const plateau = smoothstep(-26, -36, x) * smoothstep(-30, -44, z) * 3.5;
-        return bank + plateau;
-    };
-
-    const minaretGeo = useMemo(() => mergeParts([
-        { geo: new THREE.CylinderGeometry(0.22, 0.3, 7, 8), color: '#e8dcc4', pos: [0, 3.5, 0] },
-        { geo: new THREE.CylinderGeometry(0.45, 0.45, 0.2, 10), color: '#d8c8a8', pos: [0, 5.6, 0] },
-        { geo: new THREE.ConeGeometry(0.25, 1.1, 8), color: '#6a8a6a', pos: [0, 7.5, 0] },
-    ]), []);
-    const mosqueGeo = useMemo(() => mergeParts([
-        { geo: new THREE.BoxGeometry(8, 3, 8), color: '#e8dcc4', pos: [0, 1.5, 0] },
-        { geo: new THREE.SphereGeometry(2.6, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), color: '#8a9aa0', pos: [0, 3.6, 0] },
-        { geo: new THREE.CylinderGeometry(2.6, 2.6, 0.6, 20), color: '#e8dcc4', pos: [0, 3.3, 0] },
-        { geo: new THREE.SphereGeometry(1.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#8a9aa0', pos: [2.8, 3, 2.8] },
-        { geo: new THREE.SphereGeometry(1.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#8a9aa0', pos: [-2.8, 3, 2.8] },
-        { geo: new THREE.CylinderGeometry(0.25, 0.3, 11, 8), color: '#e8dcc4', pos: [3.8, 5.5, -3.8] },
-        { geo: new THREE.CylinderGeometry(0.25, 0.3, 11, 8), color: '#e8dcc4', pos: [-3.8, 5.5, -3.8] },
-    ]), []);
-    const pyramidGeo = useMemo(() => new THREE.ConeGeometry(0.7071, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), []);
-    const sailGeo = useMemo(() => mergeParts([
-        { geo: new THREE.BoxGeometry(1.8, 0.3, 0.6), color: '#6a4a2a', pos: [0, 0.15, 0] },
-        { geo: new THREE.ConeGeometry(0.9, 2.6, 3), color: '#f4ece0', pos: [0, 1.6, 0], scale: [1, 1, 0.15] },
-    ]), []);
-
-    const { houses, minarets } = useMemo(() => {
-        const rand = seededRandom(0xca1);
-        const houses = scatter(rand, 1500, [-24, 46], [-60, 22], (x, z) => cairoSdf(x, z) > 2.2 && Math.hypot(x + 18, z + 10) > 6 && !(x < -22 && z < -30))
-            .map(([x, z]) => {
-                const w = 1.2 + rand() * 1.4;
-                return {
-                    p: [x, LAND_Y, z], s: [w, 1.2 + rand() * 3.2 + Math.max(0, 8 - Math.abs(x - nileX(z))) * 0.35 * rand(), w * (0.8 + rand() * 0.5)],
-                    r: Math.floor(rand() * 4) * 0.12, c: new THREE.Color().setHSL(0.08 + rand() * 0.03, 0.3, 0.55 + rand() * 0.15), d: rand(),
-                };
-            });
-        const minarets = scatter(rand, 26, [-20, 44], [-56, 20], (x, z) => cairoSdf(x, z) > 3)
-            .map(([x, z]) => ({ p: [x, LAND_Y, z], s: [1, 0.8 + rand() * 0.5, 1], c: '#ffffff', d: rand() }));
-        return { houses, minarets };
-    }, []);
-
-    const nilePath = useMemo(() => Array.from({ length: 12 }, (_, i) => {
-        const z = 22 - i * 7;
-        return [nileX(z) + 1, 0.1, z];
-    }).concat(Array.from({ length: 12 }, (_, i) => {
-        const z = -55 + i * 7;
-        return [nileX(z) - 1, 0.1, z];
-    })), []);
-
-    const paint = (x, z, y, slope, c) => {
-        const n = fbm(x * 0.2, z * 0.2, 2, 19);
-        const bankD = Math.abs(x - nileX(z));
-        c.base.setHSL(0.09, 0.4, 0.55 + n * 0.05);
-        const green = smoothstep(9, 4, bankD);
-        c.region.setHSL(0.11, 0.45, 0.6);
-        if (green > 0) c.base.lerp(new THREE.Color().setHSL(0.26, 0.45, 0.28), green);
-        if (y < 0) c.base.setHSL(0.12, 0.3, 0.3);
-        return green;
-    };
-
-    return (
-        <group>
-            <Atmosphere
-                sky={{ top: '#3a4a7a', horizon: barbarism ? '#a0705a' : '#f0a868', bottom: '#4a3a30', sunColor: '#ffb070', sunDir: [-0.8, 0.12, -0.6], sunSize: 2.4, haze: 1.8, stars: 0.1 }}
-                fog={{ color: barbarism ? '#8a6a5a' : '#e0a878', near: 45, far: 190 }}
-                sun={{ position: [-44, 14, -34], color: '#ffb880', intensity: 2.3 }}
-                hemi={{ sky: '#9aa8d0', ground: '#6a4a2a', intensity: 0.7 }}
-            />
-            <Terrain height={height} paint={paint} blend2={dried ? 1 : 0} segments={170} />
-            <Water level={dried ? -1.3 : 0} color={dried ? '#6a5a3a' : '#2a5a6a'} amp={0.05} choppy={0.3} opacity={0.93} roughness={0.08} />
-
-            <InstancedSet geometry={box} material={facade} items={houses} />
-            <InstancedSet geometry={minaretGeo} material={vmat} items={minarets} />
-            <mesh geometry={mosqueGeo} material={vmat} position={[-18, LAND_Y, -10]} castShadow receiveShadow raycast={() => null} />
-            <GlowLight position={[-18, 8, -10]} color="#ffcf7a" intensity={60} distance={30} on={!barbarism} />
-            <Particles mode="float" count={120} area={[16, 2, 10]} center={[4, 2.4, -2]} size={0.35} speed={0.4} color="#ffc060" opacity={1} amount={barbarism ? 0 : 1} seed={141} />
-            {[[-8, 2], [18, -20], [2, -34]].map(([x, z], i) => (
-                <Particles key={i} mode="rise" count={60} area={[2, 12, 2]} center={[x, 7, z]} size={3} speed={2} wind={2} color="#3a2a22" additive={false} opacity={0.3} amount={barbarism ? 1 : 0} seed={150 + i} />
-            ))}
-
-            <Movers points={nilePath} count={5} spacing={16} geometry={sailGeo} material={vmat} speed={dried ? 0 : 1.6} />
-
-            {/* Пирамиды: при забвении песок заносит их по самую вершину */}
-            {PYRAMIDS.map(([x, z, s], i) => (
-                <Tweened key={i} position={[x, buried ? height(x, z) - s * 0.72 : height(x, z) - 0.2, z]} speed={0.25}>
-                    <mesh geometry={pyramidGeo} material={stone} scale={[s * 1.55, s, s * 1.55]} castShadow receiveShadow raycast={() => null} />
-                </Tweened>
-            ))}
-            <Particles mode="drift" count={600} area={[40, 8, 30]} center={[-32, 6, -52]} size={0.4} speed={10} color="#d8a870" additive={false} opacity={0.6} amount={buried ? 1 : 0} seed={160} />
-
-            <FloatingWords scrambled={noise} />
-
-            <Marker id="culture" position={[-18, 12, -10]} color="#ffaaff" reverseColor="#a0705a" />
-            <Marker id="language" position={[4, 20, -4]} color="#ffe6b0" reverseColor="#ff5a4a" />
-            <Marker id="nile" position={[8, 4, 8]} color="#6fd0ff" reverseColor="#c8a060" />
-            <Marker id="heritage" position={[-30, 20, -52]} color="#ffd08a" reverseColor="#b08050" />
         </group>
     );
 }

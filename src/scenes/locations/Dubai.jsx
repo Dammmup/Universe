@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { dressed, walkerGeometry } from '../../lib/cityForms';
+import { dressed, farCarGeometry, farPalmGeometry, robeGeometry, walkerGeometry } from '../../lib/cityForms';
 import { datePalmGeometry } from '../../lib/duneForms';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
@@ -26,8 +26,6 @@ import {
     cranesOf,
     deckGeometry,
     drawLand,
-    farCarGeometry,
-    farPalmGeometry,
     jibGeometry,
     lakeGeometry,
     landGeometry,
@@ -40,7 +38,6 @@ import {
     planPalms,
     planStrollers,
     railGlassGeometry,
-    robeGeometry,
     sailGeometry,
     terraceGeometry,
     worksGeometry,
