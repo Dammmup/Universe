@@ -8,7 +8,7 @@
  * У каждого подуровня свои факторы и своя аномалия. Факторы не повторяются
  * ни между подуровнями, ни с «Разумом».
  *
- * Координаты — пространство фигуры из `lib/anatomy.js`: подошвы y ≈ -3.72,
+ * Координаты — пространство фигуры (scripts/build-human.mjs): подошвы y ≈ -3.72,
  * макушка y ≈ 3.84, фигура смотрит на зрителя (+Z), правая сторона тела — −X.
  */
 
@@ -20,14 +20,14 @@
 export const ANOMALY_MARK = '•';
 
 /** Общий план: фигура целиком в кадре. */
-// Кадр опущен: постамент статуи должен выглядывать над нижней панелью
+// Кадр опущен: стопы и тень на полу должны стоять над нижней панелью
 export const BODY_OVERVIEW = { pos: [0, -1.2, 14.6], look: [0, -1.3, 0], fov: 45 };
 
 export const BODY_LAYERS = [
     {
         id: 'skin',
         title: 'Кожа',
-        hint: 'Тело-скульптура. Кожа — граница: тепло, свет, касание, заживление.',
+        hint: 'Два квадратных метра границы с миром: тепло, свет, касание, заживление.',
         accent: '#e2a488',
         factors: [
             { id: 'touch', label: 'ОСЯЗАНИЕ', reverse: 'ОНЕМЕНИЕ', color: '#b0567a', pos: [-1.65, -0.3, 0.4] },
@@ -47,7 +47,7 @@ export const BODY_LAYERS = [
             { id: 'hypertrophy', label: 'РОСТ МЫШЦ', reverse: 'АТРОФИЯ', color: '#d61330', pos: [1.65, 1.75, 0.4] },
             { id: 'stretch', label: 'РАСТЯЖЕНИЕ', reverse: 'КОНТРАКТУРА', color: '#c26a1e', pos: [-1.3, -0.7, 0.45] },
             { id: 'cramp', label: 'РАССЛАБЛЕНИЕ', reverse: 'СУДОРОГА', color: '#6a4bc4', pos: [1.2, -2.2, 0.3] },
-            { id: 'endurance', label: 'ВЫНОСЛИВОСТЬ', reverse: 'ИСТОЩЕНИЕ', color: '#a0491e', pos: [1.0, 1.1, 0.6] },
+            { id: 'endurance', label: 'ВЫНОСЛИВОСТЬ', reverse: 'ИСТОЩЕНИЕ', color: '#a0491e', pos: [1.7, 0.75, 0.4] },
             { id: 'movement', label: 'ДВИЖЕНИЕ', reverse: 'ПАРАЛИЧ', color: '#3a4a63', pos: [-1.65, 0.45, 0.4] },
             { id: 'ossification', label: 'МЫШЕЧНАЯ ТКАНЬ', reverse: 'ОКОСТЕНЕНИЕ', color: '#8a7a5a', pos: [-1.55, 2.3, 0.3], anomaly: true },
         ],
@@ -96,7 +96,7 @@ export const BODY_LAYERS = [
             { id: 'vision', label: 'ЗРЕНИЕ', reverse: 'СЛЕПОТА', color: '#1f7fc9', pos: [-0.95, 3.45, 0.5] },
             { id: 'hearing', label: 'СЛУХ', reverse: 'ТИШИНА', color: '#6a4bc4', pos: [1.0, 3.2, 0.3] },
             { id: 'balance', label: 'РАВНОВЕСИЕ', reverse: 'ПАДЕНИЕ', color: '#2a8a8a', pos: [-1.15, -2.9, 0.4] },
-            { id: 'synesthesia', label: 'РАЗДЕЛЬНЫЕ ЧУВСТВА', reverse: 'СИНЕСТЕЗИЯ', color: '#c2379b', pos: [0, 4.4, 0.4], anomaly: true },
+            { id: 'synesthesia', label: 'РАЗДЕЛЬНЫЕ ЧУВСТВА', reverse: 'СИНЕСТЕЗИЯ', color: '#c2379b', pos: [1.5, 2.35, 0.4], anomaly: true },
         ],
     },
 ];

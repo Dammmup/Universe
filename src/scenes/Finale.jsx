@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../store';
 import { seededRandom } from '../lib/geo';
+import { toHud } from '../lib/optics';
 import { circleSprite } from '../lib/sprites';
 import StarField from './effects/StarField';
 import { SCALES, reversedInScale } from '../data/scales';
@@ -46,6 +47,9 @@ const TALL_ASPECT = 0.9;
 /** Узел масштаба: ядро, гало и подпись. */
 function ScaleNode({ node, index }) {
     const haloRef = useRef();
+    const labelRef = useRef();
+    // Подписи рисуются после «объектива»: иначе у букв цветная кайма
+    useLayoutEffect(() => toHud(labelRef.current), []);
     const tex = useMemo(() => circleSprite(), []);
 
     useFrame((state) => {
@@ -76,7 +80,7 @@ function ScaleNode({ node, index }) {
             </sprite>
             {/* Подписи через одну сверху и снизу: у соседних узлов они иначе
                 сталкивались. На вертикальном экране — сбоку, к середине кадра */}
-            <Billboard position={node.side ? [node.side * 0.5, 0, 0] : [0, index % 2 ? 0.5 : -0.62, 0]}>
+            <Billboard ref={labelRef} position={node.side ? [node.side * 0.5, 0, 0] : [0, index % 2 ? 0.5 : -0.62, 0]}>
                 <Text
                     font="/Roboto-Regular.ttf"
                     fontSize={node.side ? 0.3 : 0.23}

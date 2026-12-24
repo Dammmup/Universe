@@ -6,6 +6,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'vite';
 
 let vite;
@@ -1160,4 +1161,115 @@ test('Панорама неба: одна погода на все полосы,
     assert.equal(own.uNoise.value, noise, 'текстуру копировать нельзя');
     refresh(own, scene);
     assert.ok(Math.abs(own.uSun.value.r - 0.1) < 1e-6 && own.uCover.value === 0.9 && own.uSun.value !== scene.uSun.value);
+});
+
+// ─── Тело ───────────────────────────────────────────────────────────────────
+
+const lib = (name) => vite.ssrLoadModule(`/src/${name}.js`);
+const model = (name) => { const b = readFileSync(new URL(`../public/models/${name}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+/** Рамка вокруг вершин: [от, до] по трём осям. */
+const boundsOf = (p) => [0, 1, 2].map((c) => { let lo = Infinity; let hi = -Infinity; for (let i = c; i < p.length; i += 3) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return [lo, hi]; });
+const near = (value, goal, gap, name) => assert.ok(Math.abs(value - goal) < gap, `${name}: ${value.toFixed(2)} вместо ${goal}`);
+/** Объём сетки с индексами: положительный, когда грани смотрят наружу. */
+const bulk = ({ position: p, index }) => {
+    let sum = 0;
+    for (let i = 0; i < index.length; i += 3) {
+        const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+        sum += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+    }
+    return sum / 6;
+};
+const intact = (mesh, name) => {
+    const n = mesh.position.length / 3;
+    assert.ok(n > 0 && mesh.index.length > 0, `${name}: пусто`);
+    Object.entries(mesh).forEach(([key, a]) => assert.ok(a.every(Number.isFinite), `${name}: NaN в ${key}`));
+    assert.ok(mesh.index.every((i) => i < n), `${name}: индекс за концом`);
+};
+
+test('Тело: фигура стоит на полу, смотрит на зрителя, мышцы не вылезают из кожи', async () => {
+    const { buildHuman, buildMuscles } = await lib('lib/humanMesh');
+    const { body, shorts, lashes, eye } = buildHuman(model('human.bin'), 0);
+    [['кожа', body], ['шорты', shorts], ['ресницы', lashes]].forEach(([name, mesh]) => intact(mesh, name));
+    const [x, y, z] = boundsOf(body.position);
+    near(y[0], -3.72, 0.03, 'подошвы'); near(y[1], 3.84, 0.03, 'макушка');
+    near(x[0] + x[1], 0, 0.05, 'симметрия');
+    // Нос и носки ног — впереди: спереди фигура дальше от оси, чем сзади
+    assert.ok(z[1] > 0.4 && eye.at[2] > 0.2 && eye.at[0] > 0, 'фигура стоит спиной');
+    assert.ok(bulk(body) > 1, 'кожа вывернута');
+
+    const heights = new Uint8Array(model('muscles.bin'));
+    const muscle = buildMuscles(model('human.bin'), heights, 0);
+    intact(muscle, 'мышцы');
+    assert.equal(muscle.position.length, body.position.length, 'мышцы и кожа из разных сеток');
+    let out = 0;
+    for (let i = 0; i < body.position.length; i += 3) {
+        let d = 0;
+        for (let c = 0; c < 3; c += 1) d += (muscle.position[i + c] - body.position[i + c]) * body.normal[i + c];
+        out = Math.max(out, d);
+    }
+    assert.ok(out < 1e-6, `мышца торчит из кожи на ${out.toFixed(3)}`);
+    assert.ok(bulk(muscle) < bulk(body), 'без кожи фигура стала толще');
+});
+
+test('Тело: в скелете все кости, парные отражены гранями наружу', async () => {
+    const { readSolids } = await lib('lib/solids');
+    const { mergeParts } = await lib('lib/mergeParts');
+    const { MARKS } = await lib('data/skeletonMarks');
+    const parts = readSolids(model('skeleton.bin'));
+    const count = (test) => parts.filter(test).reduce((s, p) => s + (p.mirror ? 2 : 1), 0);
+    const bones = count((p) => p.kind === 'bone');
+    // Кости голени распилены по линии перелома: четыре лишних куска
+    assert.equal(bones - 4, 178, 'отдельных костей');
+    assert.equal(count((p) => p.name.startsWith('vertebra')), 24, 'позвонков');
+    assert.equal(count((p) => p.name.startsWith('rib')), 24, 'рёбер');
+    assert.equal(count((p) => p.kind === 'tooth'), 28, 'зубов');
+    parts.forEach((p) => {
+        const right = mergeParts([p], { skip: (_, side) => side < 0 });
+        intact(right, p.name);
+        assert.ok(bulk(right) > 0, `${p.name}: вывернута`);
+        if (p.mirror) assert.ok(bulk(mergeParts([p], { skip: (_, side) => side > 0 })) > 0, `${p.name}: отражение вывернуто`);
+    });
+    // Отломок голени начинается у линии перелома
+    const shin = mergeParts(parts.filter((p) => p.shin), { skip: (_, side) => side < 0 });
+    near(boundsOf(shin.position)[1][1], MARKS.cutY, 0.12, 'линия перелома');
+    assert.ok(boundsOf(shin.position)[0][0] > 0, 'отломок — часть левой ноги');
+});
+
+test('Тело: органы лежат на своих сторонах и из известных тканей', async () => {
+    const { readSolids } = await lib('lib/solids');
+    const { PARTS, TISSUES } = await lib('data/tissues');
+    const parts = readSolids(model('organs.bin'));
+    const middle = (name) => { const [x] = boundsOf(parts.find((p) => p.name === name).position); return (x[0] + x[1]) / 2; };
+    parts.forEach((p) => {
+        assert.ok(TISSUES[p.tissue], `${p.name}: ткани ${p.tissue} нет в таблице`);
+        assert.ok(PARTS.includes(p.part), `${p.name}: части ${p.part} нет`);
+        intact({ position: p.position, normal: p.normal, sky: p.sky, index: p.index }, p.name);
+    });
+    // Левая сторона тела — +X
+    assert.ok(middle('liver') < -0.1 && middle('spleen') > 0.2 && middle('stomach') > 0.05, 'печень справа, селезёнка и желудок слева');
+});
+
+test('Тело: нервы и сосуды непрерывны, импульс не прыгает назад', async () => {
+    const { readThreads, tubes } = await lib('lib/threads');
+    const file = JSON.parse(readFileSync(new URL('../public/models/threads.json', import.meta.url), 'utf8'));
+    ['nerve', 'artery', 'vein'].forEach((kind) => {
+        const paths = readThreads(file[kind]);
+        assert.ok(paths.length > 100, `${kind}: ветвей мало`);
+        paths.forEach((p) => { for (let i = 3; i < p.points.length; i += 3) assert.ok(Math.hypot(p.points[i] - p.points[i - 3], p.points[i + 1] - p.points[i - 2], p.points[i + 2] - p.points[i - 1]) < 0.4, `${kind}: разрыв`); });
+        const mesh = tubes(paths);
+        intact(mesh, kind);
+        assert.ok(mesh.tag.some((t) => t > 0) && mesh.tag.some((t) => t < 0), `${kind}: одна сторона тела`);
+        const [, y] = boundsOf(mesh.position);
+        assert.ok(y[0] > -3.75 && y[1] < 3.9, `${kind}: вышли за фигуру`);
+    });
+});
+
+test('Тело: подписи меток стоят вне фигуры', () => {
+    mods.body.BODY_LAYERS.forEach((layer) => layer.factors.forEach(({ id, pos: [x, y] }) => {
+        if (x === 0) return;
+        // Руки доходят до 1.25 на высоте кистей и плеч, ноги — до 0.75, голова — до 0.35
+        const edge = y > 2.75 ? 0.45 : (y > -0.6 ? 1.3 : 0.8);
+        assert.ok(Math.abs(x) >= edge, `${id}: метка на теле`);
+        assert.ok(y < 3.9 && y > -3.7, `${id}: метка за кадром`);
+    }));
 });
