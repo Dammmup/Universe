@@ -120,7 +120,7 @@ export const CITY_LOCATIONS = [
         accent: '#ff9d4a',
         horizon: '#c88a6a',
         factors: ['urbanization', 'medicine', 'cinema', 'inequality'],
-        shot: { pos: [36, 34, 54], look: [6, 4, -14], fov: 48 },
+        shot: { pos: [0, 19, 42], look: [2, 8, -20], fov: 50, polar: 0.49, near: 54, far: 68, around: [-0.3, 0.3], aperture: 0.0003 },
     },
     {
         id: 'amsterdam',

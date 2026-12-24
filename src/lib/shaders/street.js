@@ -21,9 +21,10 @@ export const WORLD = `#include <project_vertex>
  *
  * env и common — величины и функции города (нужны skyAt, uSunDir, uSunCol,
  * uTime, uNoise), dark — имя uniform-а, который гасит свет, paint — что ещё
- * сделать с цветом, key — имя города для кеша программ.
+ * сделать с цветом, light — что добавить к свечению, когда цвет уже известен,
+ * key — имя города для кеша программ.
  */
-export function thingMaterial({ key, env, common, dark, paint = '', form = '', rough = 0.75, metal = 0, side = THREE.FrontSide }) {
+export function thingMaterial({ key, env, common, dark, paint = '', light = '', form = '', rough = 0.75, metal = 0, side = THREE.FrontSide }) {
     env.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal, vertexColors: true, side });
     const people = form === 'people';
@@ -97,10 +98,11 @@ export function thingMaterial({ key, env, common, dark, paint = '', form = '', r
                     vec3 R = reflect(look, facet);
                     float F = 0.03 + 0.55 * pow(1.0 - abs(dot(look, facet)), 5.0);
                     if (vGlow < 0.01) thingGlow += min(skyAt(R, 0.05), vec3(1.5)) * F * (R.y > -0.02 ? 1.0 : 0.12);
-                }` : ''}`)
+                }` : ''}
+                ${light}`)
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += thingGlow;');
     };
-    material.customProgramCacheKey = () => `${key}-thing-${form}`;
+    material.customProgramCacheKey = () => [key, 'thing', form, dark, paint, light].join('-');
     return material;
 }
 
