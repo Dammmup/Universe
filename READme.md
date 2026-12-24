@@ -75,7 +75,7 @@ Universe/
 │       ├── Cosmos.jsx              # Солнечная система
 │       ├── Planet.jsx              # Три слоя одной планеты: процессы и карты
 │       ├── Location.jsx            # Диорама выбранной локации
-│       ├── locations/              # kit.jsx, Arctic.jsx, Ocean.jsx, Mountains.jsx, Taiga.jsx, Jungle.jsx, Desert.jsx, Lake.jsx, Puffs.jsx, CityLocations.jsx, SkyPanorama.jsx, Tokyo.jsx
+│       ├── locations/              # kit.jsx, Arctic.jsx, Ocean.jsx, Mountains.jsx, Taiga.jsx, Jungle.jsx, Desert.jsx, Lake.jsx, Puffs.jsx, CityLocations.jsx, SkyPanorama.jsx, Tokyo.jsx, NewYork.jsx, StreetLife.jsx, MirrorFloor.jsx
 │       ├── HumanBody.jsx           # Тело: подуровни и органы
 │       ├── body/BodyLayers.jsx     # Кожа, мышцы, кости, нервы, снятие слоя
 │       ├── Mind.jsx                # Разум: сеть нейронов
@@ -274,6 +274,27 @@ Universe/
 * **Движение**: `signalAt(время)` — чей зелёный. Пешеходы выводятся из времени, машины
   (`driveLane`) держат дистанцию; в коллапсе полосы забиваются сами.
 * **Забвение**: храм растворяется (`uGone`), на его месте парковка.
+
+### Нью-Йорк
+
+Набережная Бруклина на закате (`locations/NewYork.jsx`): слева река и Манхэттен,
+над водой мост, справа кирпичная улица. Даль сжата, иначе город был бы полоской.
+
+* **Город** (`lib/newyorkForms.js`) — `planTown` ставит дома и оставляет просвет для
+  солнца (`SUN`, `EYE`); тест следит, чтобы его не застроили. У каждого дома есть `cut` —
+  высота, на которой он обломится в «Руинах».
+* **Даль в стёклах и воде**: `skylineTexture` хранит контур города по азимуту, `skyAt` в
+  шейдере рисует по нему небо и силуэты. Поэтому окна отражают закат и без зеркала.
+* **Мост** (`bridgeGeometry`) строится вдоль своей оси: `onBridge(a, b)` переводит в мир.
+* **Экраны**: пока пресса свободна, у каждого свой сюжет; `uTruth` заменяет все одним.
+* **Слова** (`lib/latin.js`) — латиница ломаными: лавки, афиши, бегущая строка.
+* **Сегрегация**: `BARRIERS` — стены, `YARDS` — дворы, куда расходится толпа.
+
+### Общее для городов
+
+`lib/cityForms.js` — сборщик форм `packer()`, машины, пешеходы и `driveLane`;
+`locations/StreetLife.jsx` — поток машин, `locations/MirrorFloor.jsx` — мокрая мостовая
+или река. Новый город берёт их и описывает только своё.
 
 ## Миры-комбинации
 

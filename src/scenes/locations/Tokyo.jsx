@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { ATLAS, drawSigns } from '../../lib/kana';
+import { carGeometry, dressed, walkerGeometry } from '../../lib/cityForms';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
-import { lakeVertex } from '../../lib/shaders/lake';
 import { TOKYO, createBeamMaterial, createFacadeMaterial, createGlowMaterial, createScreenMaterial, createSignMaterial, streetFragment } from '../../lib/shaders/tokyo';
 import {
     BEACON,
@@ -24,10 +23,8 @@ import {
     SIGNALS,
     TEMPLE,
     beaconGeometry,
-    carGeometry,
     carpGeometry,
     cityGeometry,
-    driveLane,
     glowTexture,
     lightSources,
     makeLanes,
@@ -42,10 +39,11 @@ import {
     templeGeometry,
     trainGeometry,
     waitAt,
-    walkerGeometry,
 } from '../../lib/tokyoForms';
 import { Atmosphere, GlowLight, InstancedSet, Marker, Particles, Rain, seededRandom, useReversed } from './kit';
+import { MirrorFloor } from './MirrorFloor';
 import { SkyPanorama } from './SkyPanorama';
+import { Traffic } from './StreetLife';
 
 /**
  * ТОКИО — перекрёсток под вечерним дождём. Дома, храм, машины и люди собраны
@@ -104,56 +102,10 @@ function Climate({ stagnant, boom, forgotten }) {
 
 /** Мостовая: в HD — зеркало всей сцены с размытием, в лёгком — по карте света. */
 function Street({ low, horizon }) {
-    const view = useThree((s) => s.size);
-    const dpr = useThree((s) => s.viewport.dpr);
-    const mesh = useMemo(() => {
-        const geometry = new THREE.PlaneGeometry(320, 300);
-        const shader = {
-            name: 'TokyoStreet',
-            uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() } },
-            vertexShader: lakeVertex,
-            fragmentShader: streetFragment,
-        };
-        let out;
-        if (low) out = new THREE.Mesh(geometry, new THREE.ShaderMaterial(shader));
-        else {
-            out = new Reflector(geometry, { shader, textureWidth: 512, textureHeight: 512, multisample: 0, clipBias: 0.002 });
-            out.material.defines = { MIRROR: '' };
-            // Размытие берём из уменьшенных копий отражения
-            const { texture } = out.getRenderTarget();
-            texture.generateMipmaps = true;
-            texture.minFilter = THREE.LinearMipmapLinearFilter;
-        }
-        Object.assign(out.material.uniforms, TOKYO, {
-            uHorizon: { value: new THREE.Color(horizon) },
-            uFog: { value: new THREE.Color() },
-            uFogRange: { value: new THREE.Vector2(60, 400) },
-        });
-        out.rotation.x = -Math.PI / 2;
-        out.position.set(0, 0, -90);
-        out.raycast = () => null;
-        return out;
-    }, [low]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => () => {
-        mesh.geometry.dispose();
-        if (mesh.dispose) mesh.dispose();
-        else mesh.material.dispose();
-    }, [mesh]);
-    useEffect(() => {
-        if (low) return;
-        const k = Math.min(dpr, 2) * 0.6;
-        mesh.getRenderTarget().setSize(Math.max(64, Math.round(view.width * k)), Math.max(64, Math.round(view.height * k)));
-    }, [mesh, low, view, dpr]);
+    const uniforms = useMemo(() => ({ ...TOKYO, uHorizon: { value: new THREE.Color(horizon) } }), []); // eslint-disable-line react-hooks/exhaustive-deps
     const tint = useMemo(() => new THREE.Color(), []);
-    useFrame(({ scene }, delta) => {
-        const u = mesh.material.uniforms;
-        u.uHorizon.value.lerp(tint.set(horizon), 1 - Math.exp(-Math.min(delta, 0.1)));
-        if (scene.fog) {
-            u.uFog.value.copy(scene.fog.color);
-            u.uFogRange.value.set(scene.fog.near, scene.fog.far);
-        }
-    });
-    return <primitive object={mesh} />;
+    useFrame((_, delta) => { uniforms.uHorizon.value.lerp(tint.set(horizon), 1 - Math.exp(-Math.min(delta, 0.1))); });
+    return <MirrorFloor low={low} fragment={streetFragment} uniforms={uniforms} size={[320, 300]} position={[0, 0, -90]} />;
 }
 
 /** Вывески: туман им нужен свой, материал не стандартный. */
@@ -219,65 +171,8 @@ const PAINTS = ['#dfe3e6', '#101214', '#8f969c', '#e8e6df', '#26303c', '#5b0f14'
 const TAXI = ['#0d1a2b', '#0f3a2a', '#d9a21a', '#101214'];
 const paintOf = (kind, u) => new THREE.Color(kind === 1 ? TAXI[Math.floor(u * TAXI.length)] : kind === 3 ? '#c9d6d2' : PAINTS[Math.floor(u * PAINTS.length)]);
 
-/** Форма с красками инстансов: своя копия атрибутов, вершины общие. */
-function dressed(geometry, count, names) {
-    const geo = new THREE.InstancedBufferGeometry();
-    Object.entries(geometry.attributes).forEach(([name, a]) => geo.setAttribute(name, a));
-    names.forEach((name) => geo.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)));
-    return geo;
-}
-
-function Traffic({ shapes, material, jam }) {
-    const refs = useRef([]);
-    const beams = useRef();
-    const beam = useMemo(() => ({ geometry: new THREE.PlaneGeometry(10, 5).rotateX(-Math.PI / 2).translate(5, 0.03, 0), material: createBeamMaterial() }), []);
-    useEffect(() => () => { beam.geometry.dispose(); beam.material.dispose(); }, [beam]);
-    const rig = useMemo(() => {
-        const lanes = makeLanes(0xca5, jam);
-        const count = [0, 0, 0, 0];
-        let all = 0;
-        lanes.forEach((lane) => [...lane.cars, ...lane.idle].forEach((car) => {
-            car.beam = all;
-            all += 1;
-            car.slot = count[car.kind];
-            count[car.kind] += 1;
-            car.paint = paintOf(car.kind, car.tint);
-        }));
-        const geos = shapes.map((g, k) => dressed(g, Math.max(1, count[k]), ['aPaint']));
-        return { lanes, count, geos, all };
-    }, [shapes]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => () => rig.geos.forEach((g) => g.dispose()), [rig]);
-    useFrame(({ clock }, delta) => {
-        const { who } = signalAt(clock.elapsedTime);
-        // Долгий кадр делим, иначе машины проскакивают друг в друга
-        // и не отстаём от светофора на слабой машине
-        const span = Math.min(delta, 1);
-        const steps = Math.ceil(span / 0.06);
-        rig.lanes.forEach((lane) => {
-            for (let i = 0; i < steps; i += 1) driveLane(lane, span / steps, who === lane.phase, jam);
-            Q.setFromAxisAngle(UP, lane.turn);
-            const put = (car, k) => {
-                const mesh = refs.current[car.kind];
-                const [x, z] = lane.at(car.s);
-                P.set(x, 0, z);
-                mesh.setMatrixAt(car.slot, M.compose(P, Q, V1.setScalar(k)));
-                mesh.geometry.attributes.aPaint.setXYZW(car.slot, car.paint.r, car.paint.g, car.paint.b, car.brake ? 1 : 0);
-                P.addScaledVector(V1.set(Math.cos(lane.turn), 0, -Math.sin(lane.turn)), car.long / 2);
-                beams.current.setMatrixAt(car.beam, M.compose(P, Q, V1.setScalar(k)));
-            };
-            lane.cars.forEach((car) => put(car, 1));
-            lane.idle.forEach((car) => put(car, 0.0001));
-        });
-        beams.current.instanceMatrix.needsUpdate = true;
-        refs.current.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; mesh.geometry.attributes.aPaint.needsUpdate = true; });
-    });
-    return (
-        <>
-            {rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, material, Math.max(1, rig.count[k])]} frustumCulled={false} raycast={() => null} />)}
-            <instancedMesh ref={beams} args={[beam.geometry, beam.material, rig.all]} frustumCulled={false} raycast={() => null} />
-        </>
-    );
-}
+const lanesFor = (jam) => makeLanes(0xca5, jam);
+const greenFor = (lane, time) => signalAt(time).who === lane.phase;
 
 /** Машины на парковке, что встала на месте храма. */
 function ParkedCars({ shapes, material }) {
@@ -525,7 +420,7 @@ export function Tokyo() {
 
             <Train kind={0} track={RAIL.tracks[0]} dir={1} speed={16} every={620} shift={90} shapes={shapes.trains} material={materials.train} stopped={collapsed} />
             <Train kind={1} track={RAIL.tracks[1]} dir={-1} speed={34} every={1500} shift={1300} shapes={shapes.trains} material={materials.train} stopped={collapsed} />
-            <Traffic shapes={shapes.cars} material={materials.car} jam={collapsed} />
+            <Traffic shapes={shapes.cars} material={materials.car} jam={collapsed} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={createBeamMaterial} />
             <SignalLights off={stagnant} />
             <Crowd low={low} boom={boom} aged={boom ? 1.15 : 1} />
             <InstancedSet geometry={shapes.carp} material={materials.carp} items={CARPS} hidden={!boom} castShadow={false} receiveShadow={false} />

@@ -100,7 +100,7 @@ export const CITY_LOCATIONS = [
         accent: '#ffbf5a',
         horizon: '#d98a5c',
         factors: ['skyline', 'trade', 'diversity', 'media'],
-        shot: { pos: [38, 40, 76], look: [0, 8, -24], fov: 46 },
+        shot: { pos: [5, 8.4, 36], look: [-9.5, 9.6, -6], fov: 50, polar: 0.515, near: 38, far: 52, around: [0.12, 0.5], aperture: 0.0005 },
     },
     {
         id: 'dubai',
