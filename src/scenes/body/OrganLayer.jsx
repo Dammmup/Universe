@@ -102,7 +102,7 @@ export function OrganLayer({ deep, rev, clip, cover, present }) {
         const sick = uniforms.uSick.value;
         const ill = { heart: rev.circulation ? 1 : 0, lungs: rev.breathing ? 1 : 0, gut: rev.digestion ? 1 : 0, kidneys: rev.filtration ? 1 : 0, glands: rev.hormones ? 1 : 0, vessels: rev.circulation ? 1 : 0, brain: 0 };
         PARTS.forEach((name, i) => { sick[i] = damp(sick[i], ill[name], 1.2, dt); });
-        dampAll(uniforms, { uChurn: rev.digestion ? 0.25 : 1, uPressure: rev.bloodPressure ? 1 : 0, uGoiter: rev.hormones ? 1 : 0, uInflame: rev.immunity ? 1 : 0 }, 1.2, dt);
+        dampAll(uniforms, { uChurn: rev.digestion ? 0.25 : 1, uPressure: rev.bloodPressure ? 1 : 0, uGoiter: rev.hormones ? 1 : 0, uInflame: rev.immunity ? 1 : 0, uFlutter: rev.heartRhythm ? 1 : 0 }, 1.2, dt);
         dampAll(flow, { uPale: rev.circulation ? 1 : 0, uPressure: rev.bloodPressure ? 1 : 0 }, 1.2, dt);
 
         // Зеркальные органы: карта тела переворачивается по X, как в situs

@@ -329,7 +329,8 @@ export function createSkinMaterial(uniforms, { clippingPlanes = null } = {}) {
 }
 
 /** Глаз: белок с сосудами, радужка с волокнами, зрачок, влажный блик роговицы. */
-export function createEyeMaterial(uniforms = {}, { clippingPlanes = null } = {}) {
+/** uCloud — помутнение: слепой глаз белёсый, без зрачка и живого блика. */
+export function createEyeMaterial(uniforms = { uCloud: { value: 0 } }, { clippingPlanes = null } = {}) {
     const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, clippingPlanes });
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
@@ -337,7 +338,7 @@ export function createEyeMaterial(uniforms = {}, { clippingPlanes = null } = {})
             .replace('#include <common>', '#include <common>\nvarying vec3 vE;')
             .replace('#include <begin_vertex>', '#include <begin_vertex>\nvE = normalize(position);');
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nvarying vec3 vE;\n${NOISE}`)
+            .replace('#include <common>', `#include <common>\nvarying vec3 vE; uniform float uCloud;\n${NOISE}`)
             .replace('#include <color_fragment>', `
                 float r = length(vE.xy) / 0.47;
                 if (vE.z < 0.0) r = 9.0;
@@ -349,6 +350,8 @@ export function createEyeMaterial(uniforms = {}, { clippingPlanes = null } = {})
                 iris = mix(iris, vec3(0.28, 0.16, 0.06), smoothstep(0.62, 0.42, r) * 0.55);
                 iris *= 1.0 - 0.8 * smoothstep(0.78, 1.0, r);
                 iris = mix(iris, vec3(0.004), smoothstep(0.42, 0.37, r));
+                // Мутнеет середина, ободок радужки остаётся тёмным
+                iris = mix(iris, vec3(0.42, 0.50, 0.58) * (0.8 + 0.4 * fibre), uCloud * mix(0.9, 0.25, smoothstep(0.6, 0.95, r)));
                 diffuseColor.rgb = mix(iris, white, smoothstep(0.95, 1.05, r));
                 // Тень верхнего века и ресниц
                 diffuseColor.rgb *= mix(0.32, 1.0, smoothstep(0.42, -0.1, vE.y)) * mix(0.55, 1.0, smoothstep(0.95, 0.6, abs(vE.x)));`)

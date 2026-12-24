@@ -54,12 +54,15 @@ export function createMuscleMaterial(uniforms, { map, normalMap, clippingPlanes 
             .replace('#include <common>', `#include <common>
                 ${FLEX_VERTEX}
                 attribute float aSky;
-                varying vec3 vP; varying float vSky; varying vec4 vFlex;`)
-            .replace('#include <begin_vertex>', 'vec3 transformed = flexed(position, normal); vP = position; vSky = aSky; vFlex = aFlex;');
+                varying vec3 vP; varying float vSky; varying vec4 vFlex;
+                uniform float uWaste;`)
+            // Атрофия: мышцы опадают, фасция между ними остаётся на месте
+            .replace('#include <begin_vertex>', 'vec3 transformed = flexed(position, normal) - normal * uWaste * 0.03 * aSky; vP = position; vSky = aSky; vFlex = aFlex;');
         shader.fragmentShader = withScatter(shader.fragmentShader, 'vec3(0.3, 0.1, 0.08)')
             .replace('#include <common>', `#include <common>
                 varying vec3 vP; varying float vSky; varying vec4 vFlex;
                 uniform float uOssify; uniform float uCramp; uniform float uFatigue; uniform float uPower; uniform float uTime;
+                uniform float uWaste; uniform float uTight; uniform float uLimp;
                 ${NOISE}
                 float bone = 0.0;`)
             .replace('#include <map_fragment>', `#include <map_fragment>
@@ -73,7 +76,16 @@ export function createMuscleMaterial(uniforms, { map, normalMap, clippingPlanes 
                     c = mix(c, vec3(dot(c, vec3(0.45, 0.4, 0.15))) * vec3(1.18, 0.92, 0.88), uFatigue * 0.72);
                     // Судорога: икра белеет от натуги и наливается по краям
                     float knot = uCramp * vFlex.z;
-                    c = mix(c, c * vec3(1.35, 0.55, 0.5) + vec3(0.06, 0.0, 0.0), knot * (0.55 + 0.35 * sin(uTime * 9.0)));
+                    float strain = noise3(vec3(vP.x * 60.0, vP.y * 9.0, vP.z * 60.0));
+                    c = mix(c, mix(vec3(0.62, 0.10, 0.16), vec3(0.90, 0.62, 0.52), strain), clamp(knot * 2.4, 0.0, 1.0) * (0.72 + 0.2 * sin(uTime * 9.0)));
+                    // Атрофия: мяса мало, просвечивают фасция и жир
+                    c = mix(c, vec3(0.60, 0.40, 0.29) * (0.7 + 0.5 * strain), uWaste * meat * (0.42 + 0.3 * smoothstep(0.4, 0.7, wide)));
+                    // Контрактура: бедро прорастает жёсткими белыми тяжами
+                    float cord = smoothstep(0.42, 0.62, noise3(vec3(vP.x * 26.0, vP.y * 2.4, vP.z * 26.0)));
+                    c = mix(c, vec3(0.74, 0.63, 0.50) * (0.8 + 0.3 * strain), uTight * clamp(vFlex.y * 1.6, 0.0, 1.0) * cord * 0.92);
+                    // Паралич: без нервного тонуса руки и ноги синеют и гаснут
+                    float limbs = max(smoothstep(0.62, 0.8, abs(vP.x)), smoothstep(0.35, -0.1, vP.y));
+                    c = mix(c, vec3(dot(c, vec3(0.5, 0.35, 0.15))) * vec3(0.72, 0.70, 0.98), uLimp * limbs * 0.85);
                     // Окостенение ползёт пятнами: где порог пройден — кость
                     float front = fbm3(vP * 3.1 + 7.0) + 0.12 * (noise3(vP * 24.0) - 0.5);
                     bone = smoothstep(front - 0.03, front + 0.05, uOssify * 0.78);
@@ -213,7 +225,7 @@ export function makeOrganUniforms() {
     return {
         uTime: { value: 0 },
         uSick: { value: new Float32Array(PARTS.length) },
-        uBeat: { value: 0 }, uBreath: { value: 0 }, uChurn: { value: 1 }, uPressure: { value: 0 }, uGoiter: { value: 0 }, uInflame: { value: 0 }, uGlow: { value: 0 },
+        uBeat: { value: 0 }, uBreath: { value: 0 }, uChurn: { value: 1 }, uPressure: { value: 0 }, uGoiter: { value: 0 }, uInflame: { value: 0 }, uGlow: { value: 0 }, uFlutter: { value: 0 },
     };
 }
 
@@ -254,7 +266,7 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
                     } else if (part == 4) {
                         p += n * uGoiter * 0.05 * smoothstep(2.45, 2.6, p.y);
                     } else if (part == 5) {
-                        p += n * (uBeat * 0.0035 + uPressure * (0.009 + uBeat * 0.008)) * step(abs(aTissue - ${TISSUE_NAMES.indexOf('artery')}.0), 0.5);
+                        p += n * (uBeat * 0.0035 + uPressure * (0.013 + uBeat * 0.014)) * step(abs(aTissue - ${TISSUE_NAMES.indexOf('artery')}.0), 0.5);
                     }
                     return p;
                 }`)
@@ -264,7 +276,7 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
             .replace('#include <common>', `#include <common>
                 varying vec3 vP; varying vec3 vPn; varying float vSky; flat varying int vTissue; varying float vSick; varying float vOwn;
                 uniform vec3 uColors[${n}]; uniform vec3 uDeeps[${n}]; uniform vec3 uSicks[${n}]; uniform vec3 uFeel[${n}];
-                uniform float uTime; uniform float uInflame; uniform float uBeat; uniform float uPressure; uniform float uGlow; uniform mat4 uTurn;
+                uniform float uTime; uniform float uInflame; uniform float uBeat; uniform float uPressure; uniform float uGlow; uniform float uFlutter; uniform mat4 uTurn;
                 ${NOISE}
                 int kind = 0; float sore = 0.0;
                 /** Границы долек: расстояние до ближайшей грани ячеек. */
@@ -329,7 +341,7 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
                 c = mix(c, uSicks[vTissue] * (0.72 + 0.5 * big), patchy * 0.88);
                 sore = uInflame * smoothstep(0.5, 0.68, fbm3(P * 6.5 + 13.0 + vOwn)) * step(vOwn, 5.5);
                 c = mix(c, vec3(0.62, 0.09, 0.05), sore * 0.8);
-                if (vTissue == ${TISSUE_NAMES.indexOf('artery')}) c = mix(c, vec3(0.72, 0.05, 0.04), uPressure * (0.35 + 0.4 * uBeat));
+                if (vTissue == ${TISSUE_NAMES.indexOf('artery')}) c = mix(c, vec3(0.86, 0.04, 0.02), uPressure * (0.6 + 0.4 * uBeat));
                 diffuseColor.rgb = c;`)
             .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(uFeel[vTissue].y + (noise3(vP * 30.0) - 0.5) * 0.2, 0.15, 0.9);')
             .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat = uFeel[vTissue].z * (1.0 - 0.45 * vSick);')
@@ -337,6 +349,12 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
             .replace('#include <clearcoat_normal_fragment_maps>', 'clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));')
             .replace('#include <emissivemap_fragment>', `
                 totalEmissiveRadiance += vec3(0.8, 0.1, 0.04) * sore * (0.12 + 0.1 * sin(uTime * 3.0 + vP.y * 6.0));
+                if (vTissue == ${TISSUE_NAMES.indexOf('artery')}) totalEmissiveRadiance += vec3(0.75, 0.04, 0.01) * uPressure * (0.12 + 0.5 * uBeat);
+                // Аритмия: вместо одной волны по сердцу бродят островки возбуждения
+                if (vOwn < 0.5) {
+                    float front = abs(noise3(vP * 9.0 + vec3(0.0, uTime * 1.7, uTime * 0.9)) - 0.5);
+                    totalEmissiveRadiance += vec3(0.25, 0.35, 1.5) * uFlutter * smoothstep(0.07, 0.0, front);
+                }
                 // Мозг под курсором: свет зовёт внутрь
                 if (vOwn > 5.5) totalEmissiveRadiance += vec3(0.34, 0.2, 0.75) * uGlow * (0.35 + 0.65 * pow(1.0 - abs(dot(normalize(vPn), vec3(0.0, 0.0, 1.0))), 2.0));`)
             .replace('#include <aomap_fragment>', SKY_AO('vec3(0.8, 1.35, 1.4)'));
@@ -392,7 +410,7 @@ export function createThreadMaterial(kind, uniforms, { clippingPlanes = null } =
             .replace('#include <begin_vertex>', `#include <begin_vertex>
                 vRun = aRun; vTag = aTag; vP = position;
                 ${nerve ? 'transformed += normal * 0.007 * impulse(aRun, aTag);' : ''}
-                ${kind === 'artery' ? 'transformed += normal * (0.0022 + 0.005 * uPressure) * pow(0.5 + 0.5 * cos((uBeatTime - aRun * 0.12) * 6.2831853), 6.0);' : ''}`);
+                ${kind === 'artery' ? 'transformed += normal * 0.003 * uPressure + normal * (0.0022 + 0.008 * uPressure) * pow(0.5 + 0.5 * cos((uBeatTime - aRun * 0.12) * 6.2831853), 6.0);' : ''}`);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
                 varying float vRun; varying float vTag; varying vec3 vP;
@@ -421,7 +439,7 @@ export function createThreadMaterial(kind, uniforms, { clippingPlanes = null } =
                 }` : (kind === 'artery' ? `
                 {
                     float wave = pow(0.5 + 0.5 * cos((uBeatTime - vRun * 0.12) * 6.2831853), 6.0);
-                    totalEmissiveRadiance += vec3(0.42, 0.02, 0.015) * wave * (0.5 + uPressure) * (1.0 - uPale * 0.85);
+                    totalEmissiveRadiance += vec3(0.42, 0.02, 0.015) * (wave * (0.5 + 1.6 * uPressure) + 0.35 * uPressure) * (1.0 - uPale * 0.85);
                 }` : ''));
     };
     material.customProgramCacheKey = () => `anatomy-thread-${kind}`;

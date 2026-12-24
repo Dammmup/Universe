@@ -8,19 +8,22 @@ import { damp, dampAll, tick, useOwned, useShown } from './peel';
 const still = () => null;
 
 /** Глаза стоят в глазницах и под кожей, и под снятой кожей — у мышечного слоя свои. */
-export function Eyes({ eye, clip, cover }) {
-    const material = useOwned(useMemo(() => createEyeMaterial({}, { clippingPlanes: [clip.plane] }), [clip.plane]));
+export function Eyes({ eye, clip, cover, blind = false }) {
+    const uniforms = useMemo(() => ({ uCloud: { value: 0 } }), []);
+    const material = useOwned(useMemo(() => createEyeMaterial(uniforms, { clippingPlanes: [clip.plane] }), [uniforms, clip.plane]));
     const geometry = useMemo(() => new THREE.SphereGeometry(eye.r * 0.985, 40, 28), [eye.r]);
     useEffect(() => () => geometry.dispose(), [geometry]);
     const ref = useRef();
     useShown(ref, clip, cover);
-    useFrame((state) => {
+    useFrame((state, delta) => {
         if (!ref.current?.visible) return;
+        dampAll(uniforms, { uCloud: blind ? 1 : 0 }, 1.6, tick(delta));
         // Взгляд не застывает: мелкие скачки раз в секунду-две, как у живого
         const t = state.clock.elapsedTime;
         const step = Math.floor(t * 0.7);
         const at = (k) => (((Math.sin((step + k) * 127.1) * 43758.5) % 1) + 1) % 1;
-        const x = (at(1) - 0.5) * 0.1; const y = (at(7) - 0.5) * 0.05;
+        // Слепой взгляд ни на чём не останавливается — глаза стоят
+        const x = blind ? 0 : (at(1) - 0.5) * 0.1; const y = (at(7) - 0.5) * 0.05;
         ref.current.children.forEach((e) => {
             e.rotation.y = damp(e.rotation.y, x, 18, 0.016);
             e.rotation.x = damp(e.rotation.x, y, 18, 0.016);
