@@ -1102,11 +1102,6 @@ export function Marker({ id, position, color = '#cfe6ff', reverseColor = '#7fd4f
 
 // ─── Геометрии ──────────────────────────────────────────────────────────────
 
-/** Коробка с основанием в нуле: масштаб по Y растит здание вверх, а не в обе стороны. */
-export function useBaseBox() {
-    return useMemo(() => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), []);
-}
-
 /**
  * Склеивает части в одну геометрию с вершинным цветом: ствол и крона, башня
  * и шпиль. Цвет инстанса потом умножается на цвет части — крона перекрашивается
@@ -1410,7 +1405,8 @@ export function Atmosphere({ sky, fog, sun, hemi }) {
     return (
         <>
             <SkyEnvironment top={sky.top} horizon={sky.horizon} bottom={sky.bottom} sunColor={sky.sunColor} sunDir={sky.sunDir} />
-            <SkyDome {...sky} />
+            {/* У сцены может быть свой купол: два неба друг под другом — лишний полный экран */}
+            {sky.dome !== false && <SkyDome {...sky} />}
             <SunLight ref={sunRef} position={lightAt} color={sun.color} intensity={sun.intensity} disk={sun.disk} />
             <Hemisphere {...hemi} />
         </>

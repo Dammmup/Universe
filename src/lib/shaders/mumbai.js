@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { CLOUD, LIT, RAIL, ROADS, SEA, SUN } from '../mumbaiForms';
-import { noiseTexture } from '../noiseTexture';
 import { createPanorama } from '../panorama';
 import { PANORAMA_MAP } from './sky';
-import { WORLD, thingMaterial } from './street';
+import { surfaceMaterial, thingMaterial } from './street';
 
 /**
  * Мумбаи в муссон. Общие величины — в MUMBAI, у каждого фактора своя:
@@ -90,41 +89,25 @@ vec3 mossTone(vec3 p) {
 }
 `;
 
-const uniformsOf = () => ({ ...MUMBAI, ...CLOUDS });
-
-/** MeshStandard с нашим цветом, нормалью, шероховатостью и свечением; veil — вершины тонут в туче. */
-function surface(options, { key, attributes = '', varyings = '', begin = '', pass = '', extra = '', uniforms = '', body, veil = false }) {
-    MUMBAI.uNoise.value = noiseTexture();
-    const material = new THREE.MeshStandardMaterial(options);
-    material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, uniformsOf());
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uEqual;\nuniform float uLost;\nvarying vec3 vW;\nvarying vec3 vWN;\n${attributes}\n${varyings}`)
-            .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWN = normal;\n${begin}`)
-            .replace('#include <project_vertex>', `${WORLD}\n${pass}`);
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\n${MUMBAI_COMMON}\n${veil ? PANORAMA_MAP : ''}\n${uniforms}\n${extra}\nvarying vec3 vW;\nvarying vec3 vWN;\n${varyings}\nvec3 mGlow;\nvec3 mN;\nfloat mRough;`)
-            .replace('#include <color_fragment>', `#include <color_fragment>\nmGlow = vec3(0.0);\nmN = normalize(vWN);\nmRough = 0.8;\n${body}`)
-            .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mRough;')
-            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(mN, 0.0)).xyz);')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += mGlow;');
-        if (veil) {
-            // Башня растворяется ровно в той туче, что нарисована за ней
-            shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
-                {
-                    vec3 d = normalize(vW - cameraPosition);
-                    float torn = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 1.6) * 0.006 + uTime * vec2(0.0011, 0.0)).r;
-                    float in_ = smoothstep(${f2(CLOUD - 30)}, ${f2(CLOUD + 34)}, vW.y + (torn - 0.5) * 64.0);
-                    if (in_ > 0.004) {
-                        vec4 c = panoramaAt(d);
-                        gl_FragColor.rgb = mix(gl_FragColor.rgb, c.rgb + airAt(d) * (1.0 - c.a), in_);
-                    }
-                }`);
-        }
-    };
-    material.customProgramCacheKey = () => `mumbai-${key}`;
-    return material;
-}
+/** Вершины башен растворяются ровно в той туче, что нарисована за ними. */
+const VEIL = `#include <fog_fragment>
+{
+    vec3 d = normalize(vW - cameraPosition);
+    float torn = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 1.6) * 0.006 + uTime * vec2(0.0011, 0.0)).r;
+    float in_ = smoothstep(${f2(CLOUD - 30)}, ${f2(CLOUD + 34)}, vW.y + (torn - 0.5) * 64.0);
+    if (in_ > 0.004) {
+        vec4 c = panoramaAt(d);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, c.rgb + airAt(d) * (1.0 - c.a), in_);
+    }
+}`;
+const surface = (options, { key, veil = false, ...rest }) => surfaceMaterial(options, {
+    key: `mumbai-${key}`,
+    env: { ...MUMBAI, ...CLOUDS },
+    common: `${MUMBAI_COMMON}${veil ? PANORAMA_MAP : ''}`,
+    vertex: 'uniform float uEqual;\nuniform float uLost;',
+    air: veil ? VEIL : '',
+    ...rest,
+});
 
 /** Предметы: ловят свет площади, а в брошенном городе зарастают; moss — насколько. */
 export const createThingMaterial = ({ form = '', dark = 'uLost', moss = 1, ...rest } = {}) => thingMaterial({
