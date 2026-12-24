@@ -32,6 +32,7 @@ before(async () => {
         epoch: await load('/src/lib/epoch.js'),
         arctic: await load('/src/lib/arcticForms.js'),
         ocean: await load('/src/lib/oceanForms.js'),
+        alpine: await load('/src/lib/alpineForms.js'),
     });
 });
 
@@ -424,4 +425,34 @@ test('Океан: формы без пустых вершин, волна не �
         });
     });
     for (let i = 0; i < 200; i += 1) assert.ok(Math.abs(waveHeight(i * 1.7, i * 0.9, i, 1)) <= CREST + 1e-6);
+});
+
+test('Горы: вода стекает к озеру, вулкан выше хребта, хижины на берегу', () => {
+    const { CORRAL, HUTS, PLOT, VOLCANO, buildRange, descend, heightOf, lake } = mods.alpine;
+    // Обе сетки: лёгкий режим и полный строят рельеф по-разному
+    [240, 320].forEach((n) => {
+        const range = buildRange(n);
+        assert.ok(range.h.every(Number.isFinite), 'дыра в рельефе');
+        const height = heightOf(range);
+        HUTS.forEach(([x, z]) => assert.ok(lake(x, z) < -0.05 && height(x, z) > 0.3, `хижина в воде: ${x}, ${z}`));
+        assert.ok(lake(CORRAL.x, CORRAL.z) < -0.05, 'загон в воде');
+        assert.ok(height(-3, 10) < -2, 'озеро пересохло');
+        const peak = height(VOLCANO.x + 6, VOLCANO.z);
+        let ridge = 0;
+        for (let x = -60; x <= 60; x += 4) for (let z = -60; z <= -20; z += 4) if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) > 40) ridge = Math.max(ridge, height(x, z));
+        assert.ok(ridge > 14 && peak > ridge + 8, `хребет ${ridge.toFixed(0)}, вулкан ${peak.toFixed(0)}`);
+        // Крупнейшие реки несут воду с большой площади — значит, долины связаны
+        assert.ok(Math.max(...range.area.filter((_, i) => range.h[i] > 0.1)) > (PLOT.size ** 2) / 200, 'долины не соединились');
+        const lava = descend(height, VOLCANO.x, VOLCANO.z + 5, { limit: 58 });
+        assert.ok(lava[lava.length - 1][1] < lava[0][1] - 15, 'лава застряла у кратера');
+    });
+});
+
+test('Горы: формы без пустых вершин', () => {
+    const { boulderGeometry, buildRange, flowerGeometry, llamaGeometry, rangeGeometry, tuftGeometry } = mods.alpine;
+    [rangeGeometry(buildRange(80), 40), boulderGeometry(1), flowerGeometry(), llamaGeometry(false), llamaGeometry(true), tuftGeometry(1)].forEach((geo) => {
+        ['position', 'normal'].forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
 });
