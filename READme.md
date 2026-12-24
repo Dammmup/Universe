@@ -75,7 +75,7 @@ Universe/
 │       ├── Cosmos.jsx              # Солнечная система
 │       ├── Planet.jsx              # Три слоя одной планеты: процессы и карты
 │       ├── Location.jsx            # Диорама выбранной локации
-│       ├── locations/              # kit.jsx, Arctic.jsx, Ocean.jsx, Mountains.jsx, Taiga.jsx, Lake.jsx, Puffs.jsx, NatureLocations.jsx, CityLocations.jsx, SkyPanorama.jsx
+│       ├── locations/              # kit.jsx, Arctic.jsx, Ocean.jsx, Mountains.jsx, Taiga.jsx, Jungle.jsx, Lake.jsx, Puffs.jsx, NatureLocations.jsx, CityLocations.jsx, SkyPanorama.jsx
 │       ├── HumanBody.jsx           # Тело: подуровни и органы
 │       ├── body/BodyLayers.jsx     # Кожа, мышцы, кости, нервы, снятие слоя
 │       ├── Mind.jsx                # Разум: сеть нейронов
@@ -228,6 +228,21 @@ Universe/
   путь вдоль нити, по нему бежит сигнал.
 * **Общее с горами**: озеро (`Lake`, `lib/shaders/lake.js`), клубы (`Puffs`), лепка
   животных (`lib/sculpt.js`).
+
+### Джунгли
+
+Пятая диорама (`locations/Jungle.jsx`): излучина мутной реки в Амазонии под дождём.
+
+* **Лес** (`lib/jungleForms.js`) — ярусы: сейба с корнями-досками, полог, пальмы, подрост,
+  опушка с лианами. Крона — тёмная сердцевина и ветки, лежащие по её поверхности, как
+  черепица; листья вырезает шейдер (`lib/shaders/jungle.js`), вдали они сливаются в клочья.
+* **Вырубка**: `cutAt` — очередь дерева, `uFell` — где сейчас пила. Дерево кренится и
+  падает в вершинном шейдере. Дальше `CUT_EDGE` пила не идёт, поэтому никто не застывает
+  в полупадении.
+* **Засуха**: река (`uSea`) опускается на `DROUGHT`, дно обсыхает и трескается. Всё
+  плавающее лежит в `Afloat` и движется вместе с водой.
+* **Кольца дождя** — параметр `stir` у общего `lakeFragment`.
+* **Общее с тайгой** — выращивание деревьев и сетка земли в `lib/foliage.js`.
 
 ## Миры-комбинации
 

@@ -22,9 +22,10 @@ void main() {
  * top     — что поднимается над водой в точке карты (для отражения без зеркала);
  * hill    — vec3 hill(p, n): цвет берега в отражении;
  * body    — выражение: собственный цвет воды;
+ * stir    — что ещё морщит воду: добавляет к наклону g (кольца дождя);
  * surface — чем вода покрыта: лёд, листья. Меняет col и pass.
  */
-export const lakeFragment = ({ common, uniforms = '', top, hill, body, surface = '' }) => /* glsl */ `
+export const lakeFragment = ({ common, uniforms = '', top, hill, body, stir = '', surface = '' }) => /* glsl */ `
 ${common}
 ${uniforms}
 ${PANORAMA_MAP}
@@ -89,6 +90,7 @@ void main() {
     // Ветер ходит по озеру пятнами: где-то рябь, где-то зеркало
     float gust = smoothstep(0.42, 0.66, texture2D(uNoise, p * 0.013 + uTime * vec2(0.003, 0.001)).r);
     vec2 g = (ripple(p, 0.21, vec2(0.012, 0.007)) * 0.05 + ripple(p.yx, 0.83, vec2(-0.03, 0.021)) * 0.017) * mix(0.16, 1.0, gust);
+    ${stir}
     vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
     float NV = max(dot(N, V), 0.02);
     float F = 0.02 + 0.98 * pow(1.0 - NV, 5.0) / (1.0 + gust * 0.5);
