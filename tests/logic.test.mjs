@@ -35,6 +35,9 @@ before(async () => {
         alpine: await load('/src/lib/alpineForms.js'),
         boreal: await load('/src/lib/borealForms.js'),
         jungle: await load('/src/lib/jungleForms.js'),
+        dunes: await load('/src/lib/duneForms.js'),
+        shadows: await load('/src/lib/softShadows.js'),
+        three: await load('three'),
     });
 });
 
@@ -534,6 +537,59 @@ test('Джунгли: формы без пустых вершин', () => {
     ];
     forms.forEach((geo) => {
         ['position', 'normal', 'color'].filter((name) => geo.attributes[name]).forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
+});
+
+test('Мягкие тени подходят к установленной three', () => {
+    // Приложение берёт собранный файл three: в нём нет комментариев исходников
+    const chunk = mods.three.ShaderChunk.shadowmap_pars_fragment;
+    const soft = mods.shadows.softenShadows(chunk);
+    assert.ok(soft, 'кусок шейдера не найден: в сценах будут резкие тени');
+    const count = (text, what) => text.split(what).length - 1;
+    assert.equal(count(soft, '#if'), count(soft, '#endif'));
+    assert.equal(count(soft, 'float getShadow('), count(chunk, 'float getShadow('));
+    assert.ok(soft.indexOf('pcssDisk') > soft.indexOf('SHADOWMAP_TYPE_VSM'));
+    assert.equal(mods.shadows.softenShadows('void main() {}'), null);
+});
+
+test('Пустыня: оазис в низине, лагерь на суше, караван идёт по гребню', () => {
+    const { ARCH, FENNEC, FIRE, SNAG, TENT, TOWERS, caravanTrail, duneHeight, duneTexture, pool } = mods.dunes;
+    assert.ok(duneHeight(-8, 7) < -0.4, 'на месте оазиса нет воды');
+    [TENT, FIRE, FENNEC, SNAG].forEach((p) => {
+        assert.ok(pool(p.x, p.z) < -0.2, 'лагерь в воде');
+        assert.ok(duneHeight(p.x, p.z) > 0.3);
+    });
+    // Камера стоит над песком, и дюна не закрывает ей оазис
+    const [cx, cy, cz] = mods.locations.locationById('desert').shot.pos;
+    for (let i = 0; i < 20; i += 1) {
+        const t = i / 20;
+        assert.ok(cy * (1 - t) + 0.3 * t > duneHeight(cx * (1 - t) - 8 * t, cz * (1 - t) + 7 * t), 'песок закрыл воду');
+    }
+    const trail = caravanTrail();
+    trail.forEach(([x, y, z]) => assert.ok(y > 3 && y === duneHeight(x, z), `караван сошёл с гребня у ${Math.round(x)}, ${Math.round(z)}`));
+    [...TOWERS.map(([x, z]) => [x, z]), [ARCH.x, ARCH.z]].forEach(([x, z]) => assert.ok(z < -60 && Number.isFinite(duneHeight(x, z))));
+    const map = duneTexture(48);
+    assert.equal(map.image.data.length, 48 * 48 * 4);
+});
+
+test('Пустыня: осыпь круче подъёма, формы без пустых вершин', () => {
+    const d = mods.dunes;
+    // У настоящей дюны осыпь лежит под 30–34°, наветренный склон вдвое положе
+    let [lee, wind] = [0, 0];
+    for (let x = -60; x < 60; x += 0.5) {
+        const s = (d.duneHeight(x + 0.5, -50) - d.duneHeight(x, -50)) / 0.5;
+        lee = Math.max(lee, s);
+        wind = Math.min(wind, s);
+    }
+    assert.ok(lee > -wind, `осыпь ${lee.toFixed(2)}, подъём ${(-wind).toFixed(2)}`);
+    const forms = [
+        d.duneGeometry(40), d.towerGeometry(1), d.archGeometry(), d.datePalmGeometry(1, 0), d.datePalmGeometry(2, 1), d.snagGeometry(), d.desertFlowerGeometry(1),
+        ...['pack', 'drink', 'rest'].map(d.camelGeometry), d.nomadGeometry(true), d.nomadGeometry(false), d.fennecGeometry(), d.tentGeometry(), d.hearthGeometry(),
+    ];
+    forms.forEach((geo) => {
+        ['position', 'normal', 'color', 'aFrond'].filter((name) => geo.attributes[name]).forEach((name) => {
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });
     });
