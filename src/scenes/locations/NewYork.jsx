@@ -6,7 +6,8 @@ import { carGeometry, dressed, walkerGeometry } from '../../lib/cityForms';
 import { PRESS, drawPress } from '../../lib/latin';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { createPanorama } from '../../lib/panorama';
-import { NYC, createGroundMaterial, createScreenMaterial, createShadeMaterial, createSignMaterial, createThingMaterial, createTickerMaterial, createTownMaterial, riverFragment } from '../../lib/shaders/newyork';
+import { NYC, createGroundMaterial, createScreenMaterial, createSignMaterial, createThingMaterial, createTickerMaterial, createTownMaterial, riverFragment } from '../../lib/shaders/newyork';
+import { createShadeMaterial } from '../../lib/shaders/street';
 import { cloudFragment } from '../../lib/shaders/sky';
 import {
     BARRIERS,

@@ -6,9 +6,10 @@ import { Mountains } from './locations/Mountains';
 import { Taiga } from './locations/Taiga';
 import { Jungle } from './locations/Jungle';
 import { Desert } from './locations/Desert';
+import { Dubai } from './locations/Dubai';
 import { NewYork } from './locations/NewYork';
 import { Tokyo } from './locations/Tokyo';
-import { Amsterdam, Cairo, Dubai, Mumbai, Shenzhen } from './locations/CityLocations';
+import { Amsterdam, Cairo, Mumbai, Shenzhen } from './locations/CityLocations';
 
 const SCENES = {
     jungle: Jungle,

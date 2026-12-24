@@ -220,6 +220,9 @@ uniform float uAberration;
 uniform float uGrain;
 uniform float uTime;
 uniform vec2 uSize;
+uniform float uHeat;
+uniform float uHorizonAt; // где в кадре горизонт
+${DEPTH}
 #include <tonemapping_pars_fragment>
 
 float hash(vec2 p) {
@@ -232,10 +235,21 @@ void main() {
     vec2 centered = vUv - 0.5;
     float r2 = dot(centered, centered);
     vec2 shift = centered * r2 * uAberration * 4.0;
+    vec2 at = vUv;
+    if (uHeat > 0.002) {
+        // Горячий воздух у земли преломляет свет: даль течёт снизу вверх
+        float low = exp(-pow((vUv.y - uHorizonAt + 0.03) / 0.085, 2.0));
+        float far = smoothstep(45.0, 320.0, viewDepth(vUv));
+        vec2 q = vUv * vec2(uSize.x / uSize.y, 1.0);
+        float up = uTime * 0.16;
+        float a = sin(q.y * 190.0 - up * 40.0 + sin(q.x * 31.0 + up * 9.0) * 2.2);
+        float b = sin(q.y * 83.0 - up * 23.0 + sin(q.x * 57.0 - up * 13.0) * 1.7);
+        at += vec2(a * 0.0009 + b * 0.0012, b * 0.0011) * low * far * uHeat;
+    }
     vec3 c = vec3(
-        texture2D(tMap, vUv + shift).r,
-        texture2D(tMap, vUv).g,
-        texture2D(tMap, vUv - shift).b
+        texture2D(tMap, at + shift).r,
+        texture2D(tMap, at).g,
+        texture2D(tMap, at - shift).b
     );
     c *= texture2D(tExposure, vec2(0.5)).r;
     c *= 1.0 - uVignette * smoothstep(0.18, 0.75, r2);

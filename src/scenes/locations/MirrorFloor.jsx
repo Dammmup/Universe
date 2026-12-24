@@ -7,9 +7,10 @@ import { lakeVertex } from '../../lib/shaders/lake';
 /**
  * Горизонтальная гладь — мостовая или река. В HD это зеркало всей сцены
  * (define MIRROR, tDiffuse с уменьшенными копиями для размытия), в лёгком
- * режиме — просто плоскость: отражение шейдер собирает сам.
+ * режиме — просто плоскость: отражение шейдер собирает сам. level() — высота
+ * сейчас, если вода уходит; null — воды нет, и отражение не считается.
  */
-export function MirrorFloor({ low, fragment, uniforms, size, position }) {
+export function MirrorFloor({ low, fragment, uniforms, size, position, level }) {
     const view = useThree((s) => s.size);
     const dpr = useThree((s) => s.viewport.dpr);
     const mesh = useMemo(() => {
@@ -47,6 +48,11 @@ export function MirrorFloor({ low, fragment, uniforms, size, position }) {
         mesh.getRenderTarget().setSize(Math.max(64, Math.round(view.width * k)), Math.max(64, Math.round(view.height * k)));
     }, [mesh, low, view, dpr]);
     useFrame(({ scene }) => {
+        if (level) {
+            const y = level();
+            mesh.visible = y !== null;
+            if (y !== null) mesh.position.y = y;
+        }
         if (!scene.fog) return;
         mesh.material.uniforms.uFog.value.copy(scene.fog.color);
         mesh.material.uniforms.uFogRange.value.set(scene.fog.near, scene.fog.far);

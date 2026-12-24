@@ -110,7 +110,7 @@ export const CITY_LOCATIONS = [
         accent: '#ffd98a',
         horizon: '#e6c9a0',
         factors: ['energy', 'desalination', 'luxury', 'aircon'],
-        shot: { pos: [26, 30, 68], look: [4, 10, -10], fov: 48 },
+        shot: { pos: [2, 7.5, 27], look: [0.4, 9, -13], fov: 52, polar: 0.53, near: 37, far: 47, around: [-0.3, 0.3], aperture: 0.0004 },
     },
     {
         id: 'mumbai',
