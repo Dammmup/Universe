@@ -542,6 +542,8 @@ export function InstancedSet({
     speed = 0.9,
     castShadow = true,
     receiveShadow = true,
+    /** Чем рисовать тень, если у формы вырезные края. */
+    depthMaterial,
     onClick,
 }) {
     const ref = useRef();
@@ -617,6 +619,7 @@ export function InstancedSet({
             args={[geometry, material, prepared.length]}
             castShadow={castShadow}
             receiveShadow={receiveShadow}
+            customDepthMaterial={depthMaterial}
             raycast={onClick ? undefined : () => null}
             onClick={onClick}
             frustumCulled={false}

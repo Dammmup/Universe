@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { noiseTexture, SLOPE } from '../noiseTexture';
 import { PLOT } from '../alpineForms';
-import { PANORAMA_MAP } from './sky';
+import { lakeFragment } from './lake';
 
 /**
- * Склоны, озеро и клубы (пепел, снежная пыль). Свет Солнца с тенями от
+ * Склоны и вода Анд. Свет Солнца с тенями от
  * дальних гребней лежит готовым в карте рельефа — alpineForms.rangeTexture.
  */
 export const ALPINE = {
@@ -32,7 +32,7 @@ uniform float uTime;
 float falloff(float from, float to, float x) {
     return 1.0 - smoothstep(to, from, x);
 }
-vec4 rangeAt(vec2 p) {
+vec4 mapAt(vec2 p) {
     return textureLod(uRange, (p - vec2(${PLOT.x.toFixed(1)}, ${PLOT.z.toFixed(1)})) / ${PLOT.size.toFixed(1)} + 0.5, 0.0);
 }
 /** Тени облаков плывут по склонам. */
@@ -63,11 +63,11 @@ float alpSky;
 const SURFACE = /* glsl */ `
 {
     vec3 n = normalize(vWN);
-    vec4 range = rangeAt(vW.xz);
+    vec4 range = mapAt(vW.xz);
     float dist = length(cameraPosition - vW);
     // Сетка сглаживает гребни, карта высот их помнит: наклон берём и оттуда
     vec2 e = vec2(1.15, 0.0);
-    vec3 crisp = vec3(rangeAt(vW.xz - e.xy).r - rangeAt(vW.xz + e.xy).r, 2.3, rangeAt(vW.xz - e.yx).r - rangeAt(vW.xz + e.yx).r);
+    vec3 crisp = vec3(mapAt(vW.xz - e.xy).r - mapAt(vW.xz + e.xy).r, 2.3, mapAt(vW.xz - e.yx).r - mapAt(vW.xz + e.yx).r);
     n = normalize(mix(n, normalize(crisp), 0.75 * smoothstep(1.0, 4.0, vW.y)));
     // Склон снимаем сбоку, полку — сверху: рисунок не тянется
     vec2 side = abs(n.x) > abs(n.z) ? vW.zy : vW.xy;
@@ -200,186 +200,17 @@ export function createRangeMaterial() {
     return material;
 }
 
-// ─── Озеро ──────────────────────────────────────────────────────────────────
-
-export const lakeVertex = /* glsl */ `
-varying vec3 vW;
-void main() {
-    vec4 w = modelMatrix * vec4(position, 1.0);
-    vW = w.xyz;
-    gl_Position = projectionMatrix * viewMatrix * w;
-}
-`;
-
-export const lakeFragment = /* glsl */ `
-${COMMON}
-${PANORAMA_MAP}
-uniform float uSea;
-uniform float uFire;
-uniform float uBare;
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform vec3 uAmbient;
-uniform vec3 uHorizon;
-uniform vec3 uZenith;
-uniform vec3 uFog;
-uniform vec2 uFogRange;
-varying vec3 vW;
-#ifdef MIRROR
-uniform sampler2D tDiffuse;
-uniform mat4 textureMatrix;
-#endif
-
-vec2 ripple(vec2 p, float s, vec2 v) {
-    return (texture2D(uNoise, p * s + v * uTime).yz - 0.5) * GRAIN * s;
-}
-
-/** Горы в воде без второго прохода: луч идёт по карте высот. */
-vec4 rangeInWater(vec3 from, vec3 dir) {
-    float t = 1.5;
-    float last = 0.0;
-    for (int i = 0; i < 26; i++) {
-        vec3 p = from + dir * t;
-        float gap = p.y - rangeAt(p.xz).r;
-        if (gap < 0.0) {
-            // Уточняем место попадания
-            float lo = last;
-            float hi = t;
-            for (int j = 0; j < 4; j++) {
-                float m = (lo + hi) * 0.5;
-                vec3 q = from + dir * m;
-                if (q.y < rangeAt(q.xz).r) hi = m; else lo = m;
-            }
-            p = from + dir * hi;
-            vec4 range = rangeAt(p.xz);
-            vec2 e = vec2(1.0, 0.0);
-            vec3 n = normalize(vec3(rangeAt(p.xz - e.xy).r - rangeAt(p.xz + e.xy).r, 2.0, rangeAt(p.xz - e.yx).r - rangeAt(p.xz + e.yx).r));
-            float line = mix(17.0, 47.0, uBare);
-            float snow = smoothstep(line - 3.0, line + 5.0, range.r) * smoothstep(0.45, 0.7, n.y);
-            vec3 c = mix(vec3(0.19, 0.155, 0.12), vec3(0.15, 0.145, 0.05), falloff(13.0, 4.0, range.r) * smoothstep(0.6, 0.85, n.y));
-            c = mix(c, mix(vec3(0.88), vec3(0.2), uFire), snow);
-            c *= uAmbient * 0.55 * range.b + uSunCol * max(dot(n, uSunDir), 0.0) * range.g * 0.9;
-            float fog = smoothstep(uFogRange.x, uFogRange.y, hi + length(cameraPosition - from));
-            return vec4(mix(c, uFog, fog), 1.0);
-        }
-        last = t;
-        t += max(0.9, gap * 0.62);
-        if (t > 190.0) break;
-    }
-    return vec4(0.0);
-}
-
-void main() {
-    vec3 toCam = cameraPosition - vW;
-    float dist = length(toCam);
-    vec3 V = toCam / dist;
-    vec2 p = vW.xz;
-    float depth = max(uSea - rangeAt(p).r, 0.0);
-
-    // Ветер ходит по озеру пятнами: где-то рябь, где-то зеркало
-    float gust = smoothstep(0.42, 0.66, texture2D(uNoise, p * 0.013 + uTime * vec2(0.003, 0.001)).r);
-    vec2 g = (ripple(p, 0.21, vec2(0.012, 0.007)) * 0.05 + ripple(p.yx, 0.83, vec2(-0.03, 0.021)) * 0.017) * mix(0.16, 1.0, gust);
-    vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
-    float NV = max(dot(N, V), 0.02);
-    float F = 0.02 + 0.98 * pow(1.0 - NV, 5.0) / (1.0 + gust * 0.5);
-
-    vec3 R = reflect(-V, N);
-    R.y = abs(R.y) + 0.002;
-    vec3 refl = mix(uHorizon, uZenith, pow(R.y, 0.5));
-    vec4 cloud = panoramaAt(R);
-    refl = refl * (1.0 - cloud.a) + cloud.rgb;
-    #ifdef MIRROR
-        vec4 m = textureMatrix * vec4(vW.x, -vW.z, 0.0, 1.0);
-        vec2 uv = m.xy / m.w + vec2(N.x * 0.5, -N.z * 0.8);
-        refl = min(texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb, vec3(4.0));
-    #else
-        vec4 hill = rangeInWater(vW, normalize(R));
-        refl = mix(refl, hill.rgb, hill.a);
-    #endif
-
+export const alpineLake = lakeFragment({
+    common: COMMON,
+    uniforms: 'uniform float uFire;\nuniform float uBare;',
+    top: 'mapAt(p).r',
+    hill: /* glsl */ `
+vec3 hill(vec3 p, vec3 n) {
+    float line = mix(17.0, 47.0, uBare);
+    float snow = smoothstep(line - 3.0, line + 5.0, p.y) * smoothstep(0.45, 0.7, n.y);
+    vec3 c = mix(vec3(0.19, 0.155, 0.12), vec3(0.15, 0.145, 0.05), falloff(13.0, 4.0, p.y) * smoothstep(0.6, 0.85, n.y));
+    return mix(c, mix(vec3(0.88), vec3(0.2), uFire), snow);
+}`,
     // Ледниковая вода: каменная мука делает её молочно-бирюзовой
-    vec3 light = (uAmbient * 0.6 + uSunCol * 0.45 * rangeAt(p).g) * cloudShade(p);
-    vec3 body = mix(vec3(0.020, 0.105, 0.115), vec3(0.045, 0.060, 0.042), max(uBare * 0.8, uFire * 0.6)) * light;
-    float thick = 1.0 - exp(-depth * 0.75);
-
-    vec3 H = normalize(V + uSunDir);
-    float a2 = mix(0.0009, 0.006, gust);
-    float nh = max(dot(N, H), 0.0);
-    float k = nh * nh * (a2 - 1.0) + 1.0;
-    float spec = a2 / (3.1416 * k * k);
-    vec3 sun = uSunCol * min(spec * 0.02 / max(NV, 0.2), 4.0) * rangeAt(p).g;
-
-    float pass = (1.0 - F) * (1.0 - thick);
-    vec3 col = refl * F + body * (1.0 - F) * thick + sun;
-    float rim = smoothstep(0.0, 0.06, depth);
-    col *= rim;
-    pass = mix(1.0, pass, rim);
-    float fog = smoothstep(uFogRange.x, uFogRange.y, dist);
-    col = mix(col, uFog, fog * rim);
-    pass *= 1.0 - fog * rim;
-    gl_FragColor = vec4(col, 1.0 - pass);
-    #include <colorspace_fragment>
-}
-`;
-
-// ─── Клубы: пепел и снежная пыль ────────────────────────────────────────────
-
-export const puffVertex = /* glsl */ `
-attribute vec4 aPuff;
-attribute vec4 aLook;
-varying vec2 vUv;
-varying vec4 vLook;
-varying vec3 vW;
-varying vec3 vRight;
-varying vec3 vUp;
-void main() {
-    vUv = position.xy * 2.0;
-    vLook = aLook;
-    vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    vUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-    vW = aPuff.xyz + (vRight * position.x + vUp * position.y) * aPuff.w * 2.0;
-    gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
-}
-`;
-
-/** aLook: зерно, плотность, жар снизу, возраст. */
-export const puffFragment = /* glsl */ `
-${COMMON}
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform vec3 uAmbient;
-uniform vec3 uTint;
-uniform vec3 uFog;
-uniform vec2 uFogRange;
-varying vec2 vUv;
-varying vec4 vLook;
-varying vec3 vW;
-varying vec3 vRight;
-varying vec3 vUp;
-void main() {
-    float r = length(vUv);
-    if (r > 1.0) discard;
-    float turn = vLook.x * 6.283 + vLook.w * 0.5;
-    mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
-    vec2 q = spin * vUv * 0.2 + vLook.x * 7.3;
-    vec4 big = texture2D(uNoise, q);
-    vec4 small = texture2D(uNoise, q * 3.1 - uTime * 0.004);
-    float lump = big.r * 0.62 + small.r * 0.38;
-    float body = falloff(1.0, 0.25, r + (0.5 - lump) * 1.15);
-    float alpha = body * vLook.y * falloff(1.0, 0.8, r);
-    if (alpha < 0.004) discard;
-
-    // Клуб освещён как шар с буграми
-    vec2 tilt = -(((big.yz - 0.5) * 0.9 + (small.yz - 0.5) * 0.8) * spin) * 2.2;
-    vec2 face = vUv * 0.75 + tilt;
-    vec3 n = normalize(vRight * face.x + vUp * face.y + cross(vRight, vUp) * 0.75);
-    float sun = max(dot(n, uSunDir) * 0.6 + 0.4, 0.0);
-    vec3 col = uTint * (uAmbient * (0.45 + 0.35 * n.y) + uSunCol * sun * sun * 0.85);
-    col *= 0.62 + 0.6 * lump;
-    float under = max(-n.y * 0.7 + 0.45, 0.0);
-    col += vec3(1.0, 0.24, 0.035) * vLook.z * (under + (1.0 - lump) * 0.6) * 1.6;
-    float fog = smoothstep(uFogRange.x, uFogRange.y, length(cameraPosition - vW));
-    gl_FragColor = vec4(mix(col, uFog, fog * 0.4), alpha);
-    #include <colorspace_fragment>
-}
-`;
+    body: 'mix(vec3(0.020, 0.105, 0.115), vec3(0.045, 0.060, 0.042), max(uBare * 0.8, uFire * 0.6))',
+});

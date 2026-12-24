@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
-import { ALPINE, createRangeMaterial, lakeFragment, lakeVertex, puffFragment, puffVertex } from '../../lib/shaders/alpine';
+import { ALPINE, alpineLake, createRangeMaterial } from '../../lib/shaders/alpine';
 import {
     CORRAL,
     HUTS,
@@ -28,6 +27,8 @@ import {
 } from '../../lib/alpineForms';
 import { gableGeometry } from '../../lib/arcticForms';
 import { Atmosphere, Flock, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Lake } from './Lake';
+import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -38,6 +39,8 @@ import { SkyPanorama } from './SkyPanorama';
 
 const damp = THREE.MathUtils.damp;
 const LOW_WATER = -1.05;
+const LAKE_SIZE = [300, 60];
+const LAKE_CENTER = [0, 10];
 
 const CLOUDS = createPanorama();
 const CLOUD_LOW = [768, 192];
@@ -89,125 +92,6 @@ function Epoch({ bare, scree, erupting }) {
         }
     });
     return null;
-}
-
-/** Озеро: в HD — зеркало всей сцены, в лёгком — горы по карте высот. */
-function Lake({ low, sky }) {
-    const size = useThree((s) => s.size);
-    const dpr = useThree((s) => s.viewport.dpr);
-    const { mesh, uniforms } = useMemo(() => {
-        const geometry = new THREE.PlaneGeometry(300, 60);
-        const shader = {
-            name: 'AlpineLake',
-            uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() } },
-            vertexShader: lakeVertex,
-            fragmentShader: lakeFragment,
-        };
-        let water;
-        if (low) {
-            water = new THREE.Mesh(geometry, new THREE.ShaderMaterial(shader));
-        } else {
-            water = new Reflector(geometry, { shader, textureWidth: 512, textureHeight: 512, multisample: 0, clipBias: 0.002 });
-            water.material.defines = { MIRROR: '' };
-        }
-        Object.assign(water.material.uniforms, ALPINE, CLOUDS, {
-            uHorizon: { value: new THREE.Color(sky.horizon) },
-            uZenith: { value: new THREE.Color(sky.top) },
-            uFog: { value: new THREE.Color() },
-            uFogRange: { value: new THREE.Vector2(60, 460) },
-        });
-        Object.assign(water.material, {
-            transparent: true,
-            blending: THREE.CustomBlending,
-            blendSrc: THREE.OneFactor,
-            blendDst: THREE.OneMinusSrcAlphaFactor,
-        });
-        water.rotation.x = -Math.PI / 2;
-        water.position.z = 10;
-        water.raycast = () => null;
-        water.renderOrder = -1;
-        return { mesh: water, uniforms: water.material.uniforms };
-    }, [low]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => () => {
-        mesh.geometry.dispose();
-        if (mesh.dispose) mesh.dispose();
-        else mesh.material.dispose();
-    }, [mesh]);
-    useEffect(() => {
-        if (low) return;
-        const k = Math.min(dpr, 2) * 0.6;
-        mesh.getRenderTarget().setSize(Math.max(64, Math.round(size.width * k)), Math.max(64, Math.round(size.height * k)));
-    }, [mesh, low, size, dpr]);
-    const tint = useMemo(() => new THREE.Color(), []);
-    useFrame((state, delta) => {
-        const k = 1 - Math.exp(-Math.min(delta, 0.1) * 1.1);
-        uniforms.uHorizon.value.lerp(tint.set(sky.horizon), k);
-        uniforms.uZenith.value.lerp(tint.set(sky.top), k);
-        const { fog } = state.scene;
-        if (fog) {
-            uniforms.uFog.value.copy(fog.color);
-            uniforms.uFogRange.value.set(fog.near, fog.far);
-        }
-        mesh.position.y = ALPINE.uSea.value;
-    });
-    return <primitive object={mesh} />;
-}
-
-/**
- * Клубы пепла или снежной пыли. place(i, t, out) кладёт в out положение,
- * размер, плотность, жар и возраст клуба; плотность 0 — клуба сейчас нет.
- */
-function Puffs({ count, tint, place, on }) {
-    const ref = useRef();
-    const power = useRef(on ? 1 : 0);
-    const { geometry, material, list } = useMemo(() => {
-        const quad = new THREE.PlaneGeometry(1, 1);
-        const geo = new THREE.InstancedBufferGeometry();
-        geo.index = quad.index;
-        geo.setAttribute('position', quad.attributes.position);
-        geo.setAttribute('aPuff', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
-        geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
-        geo.instanceCount = 0;
-        const mat = new THREE.ShaderMaterial({
-            vertexShader: puffVertex,
-            fragmentShader: puffFragment,
-            uniforms: { ...ALPINE, uTint: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uFogRange: { value: new THREE.Vector2() } },
-            transparent: true,
-            depthWrite: false,
-        });
-        const rand = seededRandom(0x9ff + count);
-        return { geometry: geo, material: mat, list: Array.from({ length: count }, () => ({ seed: rand(), x: 0, y: 0, z: 0, size: 1, density: 0, heat: 0, age: 0, far: 0 })) };
-    }, [count]);
-    useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
-    useFrame((state, delta) => {
-        const dt = Math.min(delta, 0.1);
-        power.current = damp(power.current, on ? 1 : 0, 1, dt);
-        const mesh = ref.current;
-        mesh.visible = power.current > 0.01;
-        if (!mesh.visible) return;
-        const { uTint, uFog, uFogRange } = material.uniforms;
-        uTint.value.set(tint);
-        if (state.scene.fog) {
-            uFog.value.copy(state.scene.fog.color);
-            uFogRange.value.set(state.scene.fog.near, state.scene.fog.far);
-        }
-        const eye = state.camera.position;
-        list.forEach((p, i) => {
-            place(p, i, state.clock.elapsedTime);
-            p.far = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2;
-        });
-        // Дальние рисуются первыми
-        const seen = list.filter((p) => p.density > 0.004).sort((a, b) => b.far - a.far);
-        const { aPuff, aLook } = geometry.attributes;
-        seen.forEach((p, i) => {
-            aPuff.setXYZW(i, p.x, p.y, p.z, p.size);
-            aLook.setXYZW(i, p.seed, p.density * power.current, p.heat, p.age);
-        });
-        aPuff.needsUpdate = true;
-        aLook.needsUpdate = true;
-        geometry.instanceCount = seen.length;
-    });
-    return <mesh ref={ref} geometry={geometry} material={material} frustumCulled={false} renderOrder={3} raycast={() => null} />;
 }
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -472,11 +356,11 @@ export function Mountains() {
                 {llamas.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={wool} items={life.herd[i]} hidden={scree || erupting} />)}
                 <Settlement height={height} stone={colouredStone} />
             </group>
-            <Lake low={low} sky={sky} />
+            <Lake low={low} sky={sky} env={ALPINE} clouds={CLOUDS} fragment={alpineLake} size={LAKE_SIZE} center={LAKE_CENTER} />
 
-            <Puffs count={low ? 90 : 130} tint="#5a504b" place={ashAt} on={erupting} />
-            <Puffs count={9} tint="#f2f5fa" place={steamAt} on={!erupting} />
-            <Puffs count={90} tint="#eef3fa" place={slideAt} on={sliding} />
+            <Puffs env={ALPINE} count={low ? 90 : 130} tint="#5a504b" place={ashAt} on={erupting} />
+            <Puffs env={ALPINE} count={9} tint="#f2f5fa" place={steamAt} on={!erupting} />
+            <Puffs env={ALPINE} count={90} tint="#eef3fa" place={slideAt} on={sliding} />
             <Fountain on={erupting} />
             {/* Пепел сыплется хлопьями вокруг зрителя */}
             <Particles mode="fall" count={low ? 160 : 320} area={[40, 18, 26]} center={[-2, 9, 28]} size={0.09} speed={1.1} wind={0.8} color="#3a3230" amount={erupting ? 1 : 0} opacity={0.8} additive={false} seed={44} />
