@@ -10,7 +10,7 @@ import { Cairo } from './locations/Cairo';
 import { Dubai } from './locations/Dubai';
 import { NewYork } from './locations/NewYork';
 import { Tokyo } from './locations/Tokyo';
-import { Amsterdam } from './locations/CityLocations';
+import { Amsterdam } from './locations/Amsterdam';
 import { Mumbai } from './locations/Mumbai';
 import { Shenzhen } from './locations/Shenzhen';
 

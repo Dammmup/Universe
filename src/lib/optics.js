@@ -6,6 +6,9 @@
 /** Слой подписей и вуали: рисуется поверх кадра и никогда не размывается. */
 export const HUD_LAYER = 1;
 
+/** Метка группы (userData), которую не видно в отражении: зеркало её пропускает. */
+export const DRY = { dry: true };
+
 const DEFAULT_SUN = { dir: null, color: null, haze: 0 };
 
 export const optics = {

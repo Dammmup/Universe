@@ -63,7 +63,7 @@ import {
     trainGeometry,
     wardGeometry,
 } from '../../lib/mumbaiForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, Rain, seededRandom, useReversed } from './kit';
+import { Atmosphere, Comes, Flock, GlowLight, InstancedSet, Marker, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -312,18 +312,6 @@ function Dancers({ low, off }) {
         });
     });
     return rig.sets.map(({ list, geo }, n) => <instancedMesh key={geo.uuid} ref={(m) => { if (m) refs.current[n] = m; }} args={[geo, rig.material, list.length]} frustumCulled={false} raycast={() => null} />);
-}
-
-/** Группа, которая приходит и уходит с фактором: вырастает из земли. */
-function Comes({ on, children }) {
-    const ref = useRef();
-    const k = useRef(on ? 1 : 0);
-    useFrame((_, delta) => {
-        k.current = damp(k.current, on ? 1 : 0, 1.1, Math.min(delta, 0.1));
-        ref.current.visible = k.current > 0.02;
-        ref.current.scale.set(1, Math.max(0.001, k.current), 1);
-    });
-    return <group ref={ref}>{children}</group>;
 }
 
 /** Мелочь на жести уходит вместе с лачугами. */

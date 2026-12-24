@@ -90,7 +90,7 @@ import {
     turbineGeometry,
     tvGeometry,
 } from '../../lib/shenzhenForms';
-import { Atmosphere, Flock, Flow, GlowLight, InstancedSet, Marker, seededRandom, useReversed } from './kit';
+import { Atmosphere, Comes, Flock, Flow, GlowLight, InstancedSet, Marker, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Puffs } from './Puffs';
 
@@ -440,19 +440,6 @@ function Ship({ gone, children }) {
         ref.current.position.set(out * 90, Math.sin(clock.elapsedTime * 0.5) * 0.08, -out * 260);
     });
     return <group ref={ref} renderOrder={1}>{children}</group>;
-}
-
-/** Группа, которая приходит и уходит с фактором; drop — на сколько метров она уходит вниз. */
-function Comes({ on, drop = 0, speed = 1.1, children }) {
-    const ref = useRef();
-    const k = useRef(on ? 1 : 0);
-    useFrame((_, delta) => {
-        k.current = damp(k.current, on ? 1 : 0, speed, Math.min(delta, 0.1));
-        ref.current.visible = k.current > 0.015;
-        if (drop) ref.current.position.y = -drop * (1 - k.current);
-        else ref.current.scale.set(1, Math.max(0.001, k.current), 1);
-    });
-    return <group ref={ref}>{children}</group>;
 }
 
 /** Сампаны: один рыбак здесь всегда, остальные возвращаются, когда порт уходит. */

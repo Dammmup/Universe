@@ -130,7 +130,7 @@ export const CITY_LOCATIONS = [
         accent: '#7fd8ff',
         horizon: '#b7c3cc',
         factors: ['cycling', 'dikes', 'education', 'law'],
-        shot: { pos: [0, 30, 48], look: [0, 0, -4], fov: 48 },
+        shot: { pos: [-8, 24, 44], look: [-4, 4, -30], fov: 50, polar: 0.48, near: 60, far: 86, around: [-0.3, 0.3], aperture: 0.0003 },
     },
     {
         id: 'shenzhen',

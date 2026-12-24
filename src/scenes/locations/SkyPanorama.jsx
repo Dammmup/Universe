@@ -4,6 +4,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import * as THREE from 'three';
 import { quadVertex } from '../../lib/shaders/lens';
 import { panoramaSkyFragment, skyDomeVertex } from '../../lib/shaders/sky';
+import { freeze, refresh } from '../../lib/snapshot';
 
 /**
  * Медленное небо — сияние или облака. Считать его лучом в каждой точке экрана
@@ -30,7 +31,7 @@ export function SkyPanorama({ pano, fragment, uniforms, clock, power, size, stri
             vertexShader: quadVertex,
             fragmentShader: fragment,
             defines: { STEPS: steps },
-            uniforms: { ...uniforms, uTime: { value: 0 } },
+            uniforms: { ...freeze(uniforms), uTime: { value: 0 } },
             depthTest: false,
             depthWrite: false,
             blending: THREE.NoBlending,
@@ -71,7 +72,12 @@ export function SkyPanorama({ pano, fragment, uniforms, clock, power, size, stri
         const { maps, painter } = rig;
         // Панорама нужна и воде: первый раз рисуем её в любом случае
         if (rig.ready && !ref.current.visible && power === 0) return;
-        if (rig.strip === 0) painter.uniforms.uTime.value = clock.value;
+        if (rig.strip === 0) {
+            // Погода меняется, пока панорама рисуется: все полосы берут одни
+            // и те же значения, иначе между ними виден шов
+            refresh(painter.uniforms, uniforms);
+            painter.uniforms.uTime.value = clock.value;
+        }
         if (!rig.ready) {
             // Сразу целиком, иначе небо собиралось бы полосами
             maps.forEach((m) => paint(m, 0, strips));
