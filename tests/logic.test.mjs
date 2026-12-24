@@ -38,6 +38,9 @@ before(async () => {
         dunes: await load('/src/lib/duneForms.js'),
         tokyo: await load('/src/lib/tokyoForms.js'),
         kana: await load('/src/lib/kana.js'),
+        city: await load('/src/lib/cityForms.js'),
+        nyc: await load('/src/lib/newyorkForms.js'),
+        latin: await load('/src/lib/latin.js'),
         shadows: await load('/src/lib/softShadows.js'),
         three: await load('three'),
     });
@@ -597,6 +600,19 @@ test('Пустыня: осыпь круче подъёма, формы без п
     });
 });
 
+/** Форма без пустых чисел и нулевых нормалей: одна такая гасит весь кадр. */
+const sound = (geo, name) => {
+    Object.entries(geo.attributes).forEach(([key, a]) => assert.ok(a.count > 0 && a.array.every(Number.isFinite), `${name}: NaN в ${key}`));
+    const { array: n } = geo.attributes.normal ?? { array: [] };
+    const { array: p } = geo.attributes.position;
+    for (let i = 0; i < n.length; i += 9) {
+        const [u, v] = [[0, 1, 2].map((k) => p[i + 3 + k] - p[i + k]), [0, 1, 2].map((k) => p[i + 6 + k] - p[i + k])];
+        const area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+        // Сложенный в линию треугольник не рисуется, его нормаль неважна
+        if (area > 1e-7) for (let k = 0; k < 9; k += 3) assert.ok(Math.hypot(n[i + k], n[i + k + 1], n[i + k + 2]) > 0.05, `${name}: нулевая нормаль у ${p[i + k].toFixed(1)}, ${p[i + k + 1].toFixed(1)}, ${p[i + k + 2].toFixed(1)}`);
+    }
+};
+
 test('Токио: улицы свободны от домов, храм на своём месте, вывески над головами', () => {
     const t = mods.tokyo;
     const plan = t.planCity();
@@ -630,7 +646,7 @@ test('Токио: светофор, пешеходы и поток машин', 
             const total = lane.cars.length + lane.idle.length;
             let passed = false;
             for (let time = 0; time < 160; time += 0.1) {
-                t.driveLane(lane, 0.1, t.signalAt(time).who === lane.phase, jam);
+                mods.city.driveLane(lane, 0.1, t.signalAt(time).who === lane.phase, jam);
                 const order = [...lane.cars].sort((a, b) => b.s - a.s);
                 order.slice(1).forEach((car, i) => assert.ok(order[i].s - car.s > (order[i].long + car.long) / 2 + 0.2, 'машины столкнулись'));
                 assert.equal(lane.cars.length + lane.idle.length, total);
@@ -655,9 +671,89 @@ test('Токио: знаки вывесок в своих клетках, фор
     const signs = t.planSigns(plan);
     const forms = [
         t.cityGeometry(plan), t.signsGeometry(signs), t.roofLightsGeometry(plan), t.streetGeometry(), t.beaconGeometry(), t.templeGeometry(true), t.templeGeometry(false),
-        t.parkingGeometry(), t.sakuraGeometry(1, false), t.carpGeometry(), t.walkerGeometry(true, true), t.walkerGeometry(false, false),
-        ...[0, 1, 2, 3].map(t.carGeometry), ...[0, 1].flatMap((k) => [t.trainGeometry(k, false), t.trainGeometry(k, true)]),
+        t.parkingGeometry(), t.sakuraGeometry(1, false), t.carpGeometry(), mods.city.walkerGeometry(true, true), mods.city.walkerGeometry(false, false),
+        ...[0, 1, 2, 3].map(mods.city.carGeometry), ...[0, 1].flatMap((k) => [t.trainGeometry(k, false), t.trainGeometry(k, true)]),
     ];
-    forms.forEach((geo, i) => Object.entries(geo.attributes).forEach(([name, a]) => assert.ok(a.count > 0 && a.array.every(Number.isFinite), `форма ${i}: NaN в ${name}`)));
+    forms.forEach((geo, i) => sound(geo, `форма ${i}`));
     assert.equal(t.glowTexture(t.lightSources(signs), 32, 40).image.data.length, 32 * 40 * 4);
+});
+
+/** Объём со знаком: у формы, вывернутой наизнанку, он отрицательный. */
+const volume = ({ attributes: { position: { array: p } } }) => {
+    let sum = 0;
+    for (let i = 0; i < p.length; i += 9) sum += p[i] * (p[i + 4] * p[i + 8] - p[i + 5] * p[i + 7]) - p[i + 1] * (p[i + 3] * p[i + 8] - p[i + 5] * p[i + 6]) + p[i + 2] * (p[i + 3] * p[i + 7] - p[i + 4] * p[i + 6]);
+    return sum / 6;
+};
+
+test('Города: кузова, вагоны и корабли смотрят обшивкой наружу', () => {
+    const { city, tokyo, nyc } = mods;
+    const forms = {
+        ...Object.fromEntries([0, 1, 2, 3].map((k) => [`машина ${k}`, city.carGeometry(k)])),
+        ...Object.fromEntries([1, 2, 4].map((k) => [`нью-йоркская машина ${k}`, nyc.cabGeometry(k)])),
+        ...Object.fromEntries([0, 1].flatMap((k) => [[`вагон ${k}`, tokyo.trainGeometry(k, false)], [`голова ${k}`, tokyo.trainGeometry(k, true)]])),
+        ...Object.fromEntries([0, 1, 2].map((k) => [`корабль ${k}`, nyc.shipGeometry(k)])),
+        бак: nyc.tankGeometry(),
+    };
+    Object.entries(forms).forEach(([name, geo]) => {
+        geo.computeBoundingBox();
+        const size = geo.boundingBox.max.clone().sub(geo.boundingBox.min);
+        sound(geo, name);
+        assert.ok(volume(geo) > size.x * size.y * size.z * 0.1, `${name}: вывернута наизнанку или пуста`);
+    });
+});
+
+test('Нью-Йорк: улица, причал и фарватер свободны, солнце видно между башнями', () => {
+    const t = mods.nyc;
+    const plan = t.planTown();
+    const free = (x, z, what) => assert.ok(!t.insideTown(plan, x, z), `${what}: дом стоит на ${Math.round(x)}, ${Math.round(z)}`);
+    for (let z = 60; z > -165; z -= 1.5) [t.QUAY + 1, -4, 3, 7, 13].forEach((x) => free(x, z, 'улица'));
+    for (let x = 12; x < 100; x += 2) free(x, (t.GAP.z0 + t.GAP.z1) / 2, 'поперечная улица');
+    for (let a = -70; a < 40; a += 2) [-6, 6].forEach((b) => free(...t.onBridge(a, b), 'подход к мосту'));
+    t.VOYAGES.forEach(({ a, b, kind }) => {
+        for (let s = 0; s <= 1; s += 0.01) {
+            const [x, z] = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+            free(x, z, 'фарватер');
+            assert.ok(x < t.QUAY - 3, 'корабль вышел на бульвар');
+            t.BRIDGE.towers.forEach((along) => { const [bx, bz] = t.onBridge(along, 0); assert.ok(Math.hypot(x - bx, z - bz) > 12, `корабль ${kind} идёт в башню моста`); });
+        }
+    });
+    // Луч к солнцу поднимается над крышами
+    const long = Math.hypot(t.SUN[0], t.SUN[2]);
+    for (let d = 20; d < 520; d += 2) {
+        const [x, z, y] = [t.EYE[0] + (t.SUN[0] / long) * d, t.EYE[1] + (t.SUN[2] / long) * d, 8.4 + (t.SUN[1] / long) * d];
+        plan.filter((b) => b.top > y).forEach((b) => assert.ok(!t.insideTown([b], x, z), 'солнце закрыто домом'));
+    }
+});
+
+test('Нью-Йорк: корабли проходят под мостом, люди ждут не на мостовой, буквы в клетках', () => {
+    const t = mods.nyc;
+    [0, 1, 2, 3].forEach((k) => {
+        const geo = t.shipGeometry(k);
+        geo.computeBoundingBox();
+        assert.ok(geo.boundingBox.max.y + t.WATER < t.BRIDGE.deck - 1.4, `корабль ${k} заденет мост`);
+    });
+    t.YARDS.forEach(([x0, x1]) => assert.ok(x1 < t.CURB[0] || x0 > t.CURB[1], 'двор стоит на проезжей части'));
+    t.BARRIERS.forEach(({ p: [x] }) => assert.ok(x < t.CURB[0] || x > t.CURB[1], 'стена перегородила машинам дорогу'));
+    const seen = new Set();
+    for (let s = 0; s < t.CYCLE_LONG * 2; s += 0.5) seen.add(t.signalAt(s).who);
+    assert.deepEqual([...seen].sort(), [-1, 0, 1]);
+    t.makeLanes(3).forEach((lane) => {
+        let passed = false;
+        for (let time = 0; time < 120; time += 0.1) {
+            mods.city.driveLane(lane, 0.1, t.signalAt(time).who === 0, false);
+            const order = [...lane.cars].sort((a, b) => b.s - a.s);
+            order.slice(1).forEach((car, i) => assert.ok(order[i].s - car.s > (order[i].long + car.long) / 2 + 0.2, 'машины столкнулись'));
+            passed ||= order.some((car) => car.s > lane.stop + 20);
+        }
+        assert.ok(passed, 'никто не проехал перекрёсток');
+    });
+    const { SHOPS, NEWS, ORDER, TICKER, LATIN, latinStrokes } = mods.latin;
+    [...SHOPS, ...NEWS, ORDER].forEach((word) => {
+        assert.ok([...word].every((k) => LATIN[k]), `«${word}»: нет буквы`);
+        latinStrokes(word, 0, 0, 512, 96).flat().forEach(([x, y]) => assert.ok(x > 0 && x < 512 && y > 0 && y < 96, `«${word}» вылез за край`));
+    });
+    TICKER.forEach((text) => latinStrokes(text, 0, 0, 1024, 48, 0.62).flat().forEach(([x, y]) => assert.ok(x > 0 && x < 1024 && y > 0 && y < 48, `«${text}» вылез за край`)));
+    const plan = t.planTown();
+    [t.townGeometry(plan), t.trimGeometry(plan), t.bridgeGeometry(true), t.bridgeGeometry(false), t.quayGeometry(), t.garlandGeometry(), t.cartGeometry(), t.barrierGeometry(), t.wireGeometry(), t.buoyGeometry(), t.escapeGeometry(), t.planeTreeGeometry(1, false), t.tickerGeometry(), t.framesGeometry(t.planScreens(plan)), t.shopSignsGeometry(t.planShops(plan))]
+        .forEach((geo, i) => sound(geo, `форма ${i}`));
 });
