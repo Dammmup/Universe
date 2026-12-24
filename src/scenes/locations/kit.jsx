@@ -588,6 +588,9 @@ export function InstancedSet({
         const mesh = ref.current;
         if (!mesh) return;
         const { b, h } = progress.current;
+        // Спрятанный целиком набор не рисуем: вершины нулевого размера тоже стоят времени
+        mesh.visible = h < 1 || prepared.some((it) => !it.hideable);
+        if (!mesh.visible) return;
         for (let i = 0; i < prepared.length; i += 1) {
             const it = prepared[i];
             const bi = smooth(it.d * 0.55, it.d * 0.55 + 0.45, b);
@@ -622,11 +625,13 @@ export function InstancedSet({
     useFrame((_, delta) => {
         const dt = Math.min(delta, 0.1);
         const pr = progress.current;
-        const nb = damp(pr.b, blend, speed, dt);
-        const nh = damp(pr.h, hidden ? 1 : 0, speed, dt);
-        if (Math.abs(nb - pr.b) > 1e-4 || Math.abs(nh - pr.h) > 1e-4 || pr.dirty) {
+        const gone = hidden ? 1 : 0;
+        // Сверяемся с целью, а не с шагом: при 144 кадрах шаг мал задолго до конца
+        if (pr.b !== blend || pr.h !== gone || pr.dirty) {
+            const nb = damp(pr.b, blend, speed, dt);
+            const nh = damp(pr.h, gone, speed, dt);
             pr.b = Math.abs(nb - blend) < 1e-3 ? blend : nb;
-            pr.h = Math.abs(nh - (hidden ? 1 : 0)) < 1e-3 ? (hidden ? 1 : 0) : nh;
+            pr.h = Math.abs(nh - gone) < 1e-3 ? gone : nh;
             pr.dirty = false;
             write();
         }

@@ -42,6 +42,9 @@ before(async () => {
         nyc: await load('/src/lib/newyorkForms.js'),
         dubai: await load('/src/lib/dubaiForms.js'),
         cairo: await load('/src/lib/cairoForms.js'),
+        mumbai: await load('/src/lib/mumbaiForms.js'),
+        posters: await load('/src/lib/posters.js'),
+        hindi: await load('/src/lib/devanagari.js'),
         scripts: await load('/src/lib/scripts.js'),
         latin: await load('/src/lib/latin.js'),
         shadows: await load('/src/lib/softShadows.js'),
@@ -887,4 +890,71 @@ test('Каир: знаки стелы внутри поля, формы целы
     Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
     Object.values(t.landGeometry(false).attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'земля: NaN'));
     ['город', 'пирамиды', 'сфинкс', 'башня', 'стела', 'танцор', 'гость', 'костёр'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
+});
+
+test('Мумбаи: пути, труба и берег свободны, площадь открыта взгляду', () => {
+    const t = mods.mumbai;
+    const plan = t.planCity();
+    const corners = (b) => b.rings[0].pts.map(([x, z]) => [b.x + x, b.z + z]);
+    const pipe = (x, z) => { const [[ax, az], [bx, bz]] = [t.PIPE.a, t.PIPE.b]; const [dx, dz] = [bx - ax, bz - az]; const k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - dx * k, z - az - dz * k); };
+    plan.forEach((b) => corners(b).forEach(([x, z]) => {
+        const where = `${Math.round(x)}, ${Math.round(z)}`;
+        assert.ok(z > t.RAIL.z0 || z < t.RAIL.z1, `дом на путях: ${where}`);
+        if (!b.near) assert.ok(pipe(x, z) > 1.25 + t.PIPE.r, `дом на трубе: ${where}`);
+        if (!b.near && !b.tower) assert.ok(t.seaAt(x, z) < 0, `дом в бухте: ${where}`);
+    }));
+    // На площади перед камерой ни одного дома: крайние фасады стоят по бокам
+    plan.filter((b) => b.near).forEach((b) => corners(b).forEach(([x, z]) => assert.ok(z < 9 && Math.abs(x) > 12, `дом на площади: ${Math.round(x)}, ${Math.round(z)}`)));
+    assert.ok(plan.filter((b) => b.hut).length > 900, 'трущобы поредели');
+    // Танцоры на площадке: перед стеной, не на проезжей части и не в толпе у касс
+    t.DANCERS.forEach(({ x, z }) => assert.ok(z > t.WALL.z + 2 && z < t.ROADS[0].z - 3 && x > 1 && x < 12, `танцор ушёл: ${x}, ${z}`));
+});
+
+test('Мумбаи: солидарность опускает башни и крыши, поднимает кварталы', () => {
+    const t = mods.mumbai;
+    const plan = t.planCity();
+    const top = (b) => b.rings[b.rings.length - 1].y;
+    const towers = plan.filter((b) => b.tower);
+    assert.ok(towers.filter((b) => top(b) > t.CLOUD + 34).length > 12, 'башни не достают до туч');
+    const tall = (list) => Math.max(...list.map((b) => top(b) + b.shift));
+    assert.ok(tall(towers) < t.CLOUD + 12, `после перемен башни всё ещё ${Math.round(tall(towers))} м`);
+    plan.filter((b) => b.hut || b.sheet).forEach((b) => assert.ok(top(b) + b.shift < t.groundAt(b.x, b.z) + 0.2, 'лачуга не ушла под землю'));
+    const homes = plan.filter((b) => b.home);
+    assert.ok(homes.length > 120, `новых домов ${homes.length}`);
+    homes.forEach((b) => {
+        assert.ok(top(b) < t.groundAt(b.x, b.z) - 1, 'новый дом виден раньше срока');
+        const base = b.rings[0].y + b.shift;
+        assert.ok(Math.abs(base - t.groundAt(b.x, b.z)) < 0.6, `новый дом висит: ${base.toFixed(1)}`);
+    });
+});
+
+test('Мумбаи: вывески помещаются в свои места, буквы под чертой', () => {
+    const { posters, hindi } = mods;
+    const cells = Object.entries(posters.CELLS);
+    cells.forEach(([name, [x, y, w, h]], i) => {
+        assert.ok(x >= 0 && y >= 0 && x + w <= posters.BOARDS[0] && y + h <= posters.BOARDS[1], `${name} за краем холста`);
+        cells.slice(i + 1).forEach(([other, [a, b, c, d]]) => assert.ok(x + w <= a || a + c <= x || y + h <= b || b + d <= y, `${name} налезает на ${other}`));
+        const [u0, v0, u1, v1] = posters.cellOf(name);
+        assert.ok(u0 >= 0 && u1 <= 1 && v0 >= 0 && v1 <= 1 && u0 < u1 && v0 < v1, `${name}: место на текстуре`);
+    });
+    ['सपना', 'सावन', 'चाय', 'मुंबई', 'दवाखाना'].forEach((word) => {
+        const lines = hindi.hindiStrokes(word, 0, 0, 600, 200, 0.6);
+        lines.flat().forEach(([x, y]) => assert.ok(x > 0 && x < 600 && y > 0 && y < 200, `${word}: ${x.toFixed(0)}, ${y.toFixed(0)}`));
+        assert.equal(lines[0][0][1], lines[0][1][1], `${word}: черта над словом не ровная`);
+    });
+});
+
+test('Мумбаи: формы целы и вывернуты наружу', () => {
+    const t = mods.mumbai;
+    const plan = t.planCity();
+    const forms = {
+        город: t.cityGeometry(plan), крыши: t.roofsGeometry(plan, false), труба: t.pipesGeometry(), пути: t.railGeometry(), кинотеатр: t.cinemaGeometry(), поликлиника: t.clinicGeometry(), площадь: t.squareGeometry(), съёмка: t.crewGeometry(),
+        лучи: t.beamsGeometry(), скорая: t.ambulanceGeometry(), палатки: t.wardGeometry(), мост: t.bridgeGeometry(false), вывески: t.boardsGeometry(), вагон: t.trainGeometry(false), голова: t.trainGeometry(true), висят: t.hangersGeometry(false),
+        танцовщица: t.dancerGeometry(true, true), танцор: t.dancerGeometry(false, true), зебу: t.cowGeometry(false), лежит: t.cowGeometry(true), баньян: t.banyanGeometry(1, false),
+        ...Object.fromEntries([0, 1, 2, 3].map((k) => [`машина ${k}`, t.rideGeometry(k)])),
+    };
+    Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
+    Object.values(t.landGeometry(false).attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'земля: NaN'));
+    ['город', 'труба', 'кинотеатр', 'поликлиника', 'скорая', 'вагон', 'голова', 'висят', 'танцовщица', 'танцор', 'зебу', 'машина 0', 'машина 1', 'машина 2', 'машина 3'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
+    [...t.planForest(), ...t.planGardens(plan)].forEach(({ p }) => assert.ok(p.every(Number.isFinite) && t.seaAt(p[0], p[2]) < 0, 'дерево в воде'));
 });

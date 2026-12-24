@@ -4,9 +4,7 @@ import * as THREE from 'three';
 import { fbm } from '../../lib/noise';
 import {
     Atmosphere,
-    FadeMesh,
     Flow,
-    GlowLight,
     InstancedSet,
     Marker,
     Particles,
@@ -25,8 +23,8 @@ import {
 
 /**
  * Города мезо-уровня 2. Каждый отличается не цветом, а устройством:
- * Токио, Нью-Йорк, Дубай и Каир живут отдельно, в своих файлах. Мумбаи — башни над
- * трущобами, Амстердам — кольца каналов и узкие дома, Шэньчжэнь — порт и цеха.
+ * Токио, Нью-Йорк, Дубай, Каир и Мумбаи живут отдельно, в своих файлах.
+ * Амстердам — кольца каналов и узкие дома, Шэньчжэнь — порт и цеха.
  */
 
 const LAND_Y = 0.3;
@@ -124,148 +122,6 @@ function PulseRings({ points, color = '#7fe0ff', on = true, size = 4 }) {
 
 function useCityGround(sdf) {
     return useMemo(() => groundFrom(sdf), [sdf]);
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// МУМБАИ — башни над трущобами, «Ожерелье королевы», прожекторы Болливуда
-// ═══════════════════════════════════════════════════════════════════════════
-
-const bayArc = (z) => -24 + Math.pow(Math.max(0, z + 10) / 30, 2) * 10;
-const mumbaiSdf = (x, z) => x - bayArc(z);
-const DHARAVI = { x0: 6, x1: 38, z0: -34, z1: 2 };
-const inDharavi = (x, z) => x > DHARAVI.x0 && x < DHARAVI.x1 && z > DHARAVI.z0 && z < DHARAVI.z1;
-
-export function Mumbai() {
-    const decline = useReversed('urbanization');
-    const epidemic = useReversed('medicine');
-    const dark = useReversed('cinema');
-    const solidarity = useReversed('inequality');
-
-    const box = useBaseBox();
-    const height = useCityGround(mumbaiSdf);
-    const facade = useWindowMaterial({ windowColor: '#ffd08a', lights: 1, lit: decline ? 0.2 : 0.55 });
-    const hutMat = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.9 }), []);
-    const roadMat = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.8 }), []);
-    const vmat = useVertexMaterial({ roughness: 0.5 });
-
-    const { towers, huts, mids, roads, lanes, necklace } = useMemo(() => {
-        const rand = seededRandom(0x3b0);
-        const grid = buildGrid({
-            x: [-30, 46], z: [-64, 18], block: [5, 5], street: 1.2,
-            accept: (x, z) => mumbaiSdf(x, z) > 2 && !inDharavi(x, z),
-        });
-        const all = fillBlocks(grid.blocks, rand, {
-            lots: [1, 3],
-            gap: 0.4,
-            height: (x, z, r) => {
-                const parel = Math.exp(-(((x + 4) ** 2) + ((z + 26) ** 2)) / 120);
-                return 1.8 + r() * 3 + parel * (14 + r() * 18);
-            },
-            color: (x, z, h, r) => (h > 12
-                ? new THREE.Color().setHSL(0.55, 0.15, 0.55 + r() * 0.15)
-                : new THREE.Color().setHSL(r(), 0.35, 0.55 + r() * 0.15)),
-        });
-        const towers = all.filter((b) => b.s[1] > 12).map((b) => ({ ...b, s2: [b.s[0] * 1.3, 8 + b.d * 2, b.s[2] * 1.3] }));
-        const mids = all.filter((b) => b.s[1] <= 12).map((b) => ({ ...b, sprawl: mumbaiSdf(b.p[0], b.p[2]) > 22 || b.p[2] < -44 }));
-        const hutColors = ['#3a7ad0', '#b85a3a', '#8a8a8a', '#c9a25a', '#5a9ad8', '#a04a4a', '#d8d0c0'];
-        const huts = [];
-        for (let x = DHARAVI.x0; x < DHARAVI.x1; x += 0.95) {
-            for (let z = DHARAVI.z0; z < DHARAVI.z1; z += 0.95) {
-                if (rand() < 0.12) continue;
-                const w = 0.6 + rand() * 0.35;
-                huts.push({
-                    p: [x + (rand() - 0.5) * 0.3, LAND_Y, z + (rand() - 0.5) * 0.3],
-                    s: [w, 0.5 + rand() * 0.9, w],
-                    s2: [0.9, 1.6 + (Math.floor(x / 3) % 2) * 0.6, 0.9],
-                    r: (rand() - 0.5) * 0.4,
-                    c: hutColors[Math.floor(rand() * hutColors.length)],
-                    c2: new THREE.Color().setHSL(0.08 + (Math.floor(z / 4) % 3) * 0.12, 0.35, 0.72),
-                    d: rand(),
-                });
-            }
-        }
-        const necklace = [];
-        for (let z = -10; z < 22; z += 0.5) necklace.push([bayArc(z) + 0.8, LAND_Y + 0.3, z]);
-        return { towers, huts, mids, roads: grid.roads, lanes: grid.lanes, necklace };
-    }, []);
-
-    const beamRefs = useRef([]);
-    useFrame((state) => {
-        const t = state.clock.elapsedTime;
-        beamRefs.current.forEach((b, i) => {
-            if (!b) return;
-            b.rotation.z = Math.sin(t * 0.5 + i * 2.1) * 0.5;
-            b.rotation.x = Math.cos(t * 0.37 + i) * 0.3;
-        });
-    });
-
-    const crossGeo = useMemo(() => mergeParts([
-        { geo: new THREE.BoxGeometry(4, 5, 4), color: '#f0f0f0', pos: [0, 2.5, 0] },
-        { geo: new THREE.BoxGeometry(6, 3, 3), color: '#e8e8e8', pos: [0, 1.5, 0] },
-    ]), []);
-
-    const paint = (x, z, y, slope, c) => {
-        const n = fbm(x * 0.2, z * 0.2, 2, 11);
-        c.base.setHSL(0.07, 0.25, 0.3 + n * 0.04);
-        if (inDharavi(x, z)) c.base.setHSL(0.05, 0.3, 0.24);
-        c.alt.setHSL(0.28, 0.45, 0.24 + n * 0.05);
-        if (y < 0) {
-            c.base.setHSL(0.55, 0.2, 0.15);
-            c.alt.copy(c.base);
-        }
-        return 0;
-    };
-
-    return (
-        <group>
-            <Atmosphere
-                sky={{ top: '#2a2a4a', horizon: epidemic ? '#9a8a6a' : '#e08a6a', bottom: '#2a2030', sunColor: '#ff8a5a', sunDir: [-0.9, 0.08, -0.4], sunSize: 2.2, haze: 1.8, stars: 0.1 }}
-                fog={{ color: epidemic ? '#8a8060' : '#b88070', near: 40, far: 170 }}
-                sun={{ position: [-50, 10, -20], color: '#ff9a6a', intensity: 1.6 }}
-                hemi={{ sky: '#8a7ab0', ground: '#3a2a22', intensity: 0.65 }}
-            />
-            <Terrain height={height} paint={paint} blend={decline ? 1 : 0} segments={140} />
-            <Water level={0} color="#2a4a5a" amp={0.2} choppy={0.8} opacity={0.93} roughness={0.08} />
-
-            <InstancedSet geometry={box} material={roadMat} items={roads} castShadow={false} />
-            <InstancedSet geometry={box} material={facade} items={towers} blend={solidarity ? 1 : 0} speed={0.45} />
-            <InstancedSet geometry={box} material={facade} items={mids} hidden={decline} hideFilter={(b) => b.sprawl} />
-            <InstancedSet geometry={box} material={hutMat} items={huts} blend={solidarity ? 1 : 0} hidden={decline} hideFilter={(h) => h.d > 0.45} speed={0.5} />
-            <Flow paths={lanes} count={decline ? 120 : 460} speed={0.06} color="#ffcf8a" size={0.3} spread={0.3} seed={91} />
-            {/* «Ожерелье королевы» — фонари набережной дугой вдоль залива */}
-            <Flow paths={[necklace]} count={120} speed={0.005} color="#ffe7a0" size={0.45} spread={0} seed={92} />
-
-            {/* Больница: зелёный крест, при эпидемии — красная тревога над трущобами */}
-            <mesh geometry={crossGeo} material={vmat} position={[20, LAND_Y, 12]} castShadow raycast={() => null} />
-            <mesh position={[20, 6.2, 12]} raycast={() => null}>
-                <boxGeometry args={[0.6, 2, 0.2]} />
-                <meshBasicMaterial color={epidemic ? '#ff2a2a' : '#3aff7a'} toneMapped={false} />
-            </mesh>
-            <mesh position={[20, 6.2, 12]} raycast={() => null}>
-                <boxGeometry args={[2, 0.6, 0.2]} />
-                <meshBasicMaterial color={epidemic ? '#ff2a2a' : '#3aff7a'} toneMapped={false} />
-            </mesh>
-            <Particles mode="float" count={90} area={[36, 3, 38]} center={[22, 3, -16]} size={5} speed={0.3} color="#c03a2a" opacity={0.18} amount={epidemic ? 1 : 0} seed={93} />
-            <GlowLight position={[22, 8, -16]} color="#ff3a2a" intensity={80} distance={45} on={epidemic} flicker={0.6} />
-
-            {/* Болливуд: прожекторы премьеры шарят по небу */}
-            {[0, 1, 2].map((i) => (
-                <group key={i} position={[-12 + i * 3, LAND_Y, 4]}>
-                    <group ref={(el) => { beamRefs.current[i] = el; }}>
-                        <FadeMesh on={!dark} opacity={0.12} color={['#ffe0a0', '#ff9ad0', '#9ad8ff'][i]} additive toneMapped={false} position={[0, 14, 0]}>
-                            <coneGeometry args={[2.2, 28, 16, 1, true]} />
-                        </FadeMesh>
-                    </group>
-                </group>
-            ))}
-            <Particles mode="float" count={70} area={[9, 1.5, 4]} center={[-9, 2, 4]} size={0.35} speed={2} color="#ffd060" opacity={1} amount={dark ? 0 : 1} seed={94} />
-
-            <Marker id="urbanization" position={[24, 8, -44]} color="#aeaecf" reverseColor="#7dff9a" />
-            <Marker id="medicine" position={[20, 10, 12]} color="#7dffb0" reverseColor="#ff4a3a" />
-            <Marker id="cinema" position={[-9, 11, 4]} color="#ffd06a" reverseColor="#6a6a7a" />
-            <Marker id="inequality" position={[-4, 36, -26]} color="#ff9a6a" reverseColor="#9dffd0" />
-        </group>
-    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

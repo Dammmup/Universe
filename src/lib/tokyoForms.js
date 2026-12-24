@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { seededRandom } from './geo';
 import { mix, packer, ramp, ring } from './cityForms';
 import { TALL_WORDS, WIDE_WORDS, wordCell } from './kana';
+import { glowMap } from './massing';
 
 /**
  * Токио: перекрёсток под дождём. Единица — метр. Проспект идёт вдоль z,
@@ -229,39 +230,7 @@ export function lightSources(signs) {
 }
 
 /** Карта света улицы (вид сверху): сколько цветного света падает на землю. */
-export function glowTexture(sources, w = 128, h = 160) {
-    const data = new Float32Array(w * h * 3);
-    const c = new THREE.Color();
-    sources.forEach(([x, z, y, tone, power]) => {
-        c.set(tone);
-        const reach = 26;
-        const px = (v) => ((v - CITY.cx) / CITY.x + 0.5) * w;
-        const pz = (v) => ((v - CITY.cz) / CITY.z + 0.5) * h;
-        for (let j = Math.max(0, Math.floor(pz(z - reach))); j < Math.min(h, pz(z + reach)); j += 1) {
-            for (let i = Math.max(0, Math.floor(px(x - reach))); i < Math.min(w, px(x + reach)); i += 1) {
-                const dx = ((i + 0.5) / w - 0.5) * CITY.x + CITY.cx - x;
-                const dz = ((j + 0.5) / h - 0.5) * CITY.z + CITY.cz - z;
-                const r2 = dx * dx + dz * dz;
-                if (r2 > reach * reach) continue;
-                const k = (power / (r2 + y * y * 0.8 + 5)) * (1 - r2 / (reach * reach));
-                const at = (j * w + i) * 3;
-                data[at] += c.r * k;
-                data[at + 1] += c.g * k;
-                data[at + 2] += c.b * k;
-            }
-        }
-    });
-    const out = new Uint16Array(w * h * 4);
-    for (let i = 0; i < w * h; i += 1) {
-        for (let k = 0; k < 3; k += 1) out[i * 4 + k] = THREE.DataUtils.toHalfFloat(data[i * 3 + k]);
-        out[i * 4 + 3] = THREE.DataUtils.toHalfFloat(1);
-    }
-    const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    return tex;
-}
+export const glowTexture = (sources, w = 128, h = 160) => glowMap(sources, CITY, w, h);
 
 // ─── Улица: эстакада, фонари, провода, автоматы ─────────────────────────────
 

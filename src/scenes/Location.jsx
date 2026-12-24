@@ -10,7 +10,8 @@ import { Cairo } from './locations/Cairo';
 import { Dubai } from './locations/Dubai';
 import { NewYork } from './locations/NewYork';
 import { Tokyo } from './locations/Tokyo';
-import { Amsterdam, Mumbai, Shenzhen } from './locations/CityLocations';
+import { Amsterdam, Shenzhen } from './locations/CityLocations';
+import { Mumbai } from './locations/Mumbai';
 
 const SCENES = {
     jungle: Jungle,
