@@ -263,10 +263,10 @@ export function createSandstone() {
 }
 
 /** Пальма: вайи качаются, в засуху буреют и повисают вдоль ствола. */
-export function createPalmMaterial() {
+export function createPalmMaterial(env = DUNES) {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.7, vertexColors: true, side: THREE.DoubleSide });
     material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, DUNES);
+        Object.assign(shader.uniforms, env);
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nattribute float aFrond;\nuniform float uTime;\nuniform float uDry;\nuniform float uStorm;\nvarying float vFrond;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>

@@ -40,6 +40,7 @@ before(async () => {
         kana: await load('/src/lib/kana.js'),
         city: await load('/src/lib/cityForms.js'),
         nyc: await load('/src/lib/newyorkForms.js'),
+        dubai: await load('/src/lib/dubaiForms.js'),
         latin: await load('/src/lib/latin.js'),
         shadows: await load('/src/lib/softShadows.js'),
         three: await load('three'),
@@ -756,4 +757,79 @@ test('Нью-Йорк: корабли проходят под мостом, лю
     const plan = t.planTown();
     [t.townGeometry(plan), t.trimGeometry(plan), t.bridgeGeometry(true), t.bridgeGeometry(false), t.quayGeometry(), t.garlandGeometry(), t.cartGeometry(), t.barrierGeometry(), t.wireGeometry(), t.buoyGeometry(), t.escapeGeometry(), t.planeTreeGeometry(1, false), t.tickerGeometry(), t.framesGeometry(t.planScreens(plan)), t.shopSignsGeometry(t.planShops(plan))]
         .forEach((geo, i) => sound(geo, `форма ${i}`));
+});
+
+test('Дубай: озеро, шоссе, метро и море свободны, фонтан и рекордсмен видны с террасы', () => {
+    const t = mods.dubai;
+    const plan = t.planCity();
+    const free = (x, z, what) => assert.ok(!t.insideCity(plan, x, z), `${what}: дом стоит на ${Math.round(x)}, ${Math.round(z)}`);
+    for (let a = 0; a < Math.PI * 2; a += 0.05) for (let k = 0.2; k <= 1.05; k += 0.17) {
+        const r = k * t.lakeEdge(a);
+        free(t.LAKE.x + Math.cos(a) * r * t.LAKE.a, t.LAKE.z + Math.sin(a) * r * t.LAKE.b, 'озеро');
+    }
+    for (let z = t.ROAD.from; z > -960; z -= 3) {
+        [...t.ROAD.left, 130, 150, ...t.ROAD.right].forEach((x) => free(x, z, 'шоссе'));
+        [-4, 0, 4].forEach((d) => free(t.METRO.x + d, z, 'эстакада'));
+        free(t.coast(z) - 2, z, 'берег');
+    }
+    t.planJets(190).forEach(([x, z]) => assert.ok(t.lakeAt(x, z) < -2, 'струя бьёт с берега'));
+    // С террасы: взгляд к воде и к верхней половине башни ничего не задевает
+    const tops = plan.filter((b) => b.rings.length && !b.tower && !b.hidden).map((b) => [b, b.rings[b.rings.length - 1].y]);
+    const clear = ([x, y, z], what) => {
+        for (let s = 0.05; s < 0.98; s += 0.004) {
+            const at = [0, 1, 2].map((k) => t.EYE[k] + ([x, y, z][k] - t.EYE[k]) * s);
+            tops.filter(([, top]) => top > at[1]).forEach(([b]) => assert.ok(!t.insideCity([b], at[0], at[2]), `${what} закрыт домом у ${Math.round(at[0])}, ${Math.round(at[2])}`));
+        }
+    };
+    [-60, -20, 20].forEach((x) => clear([x, t.GROUND, t.LAKE.z], 'фонтан'));
+    [0.5, 0.75, 1].forEach((k) => clear([t.TOWER.x, t.GROUND + t.TOWER.h * k, t.TOWER.z], 'рекордсмен'));
+});
+
+test('Дубай: при равенстве башни уходят в землю, а новые дома встают вровень', () => {
+    const t = mods.dubai;
+    const plan = t.planCity().filter((b) => b.rings.length);
+    const top = (b) => b.rings[b.rings.length - 1].y - t.GROUND;
+    assert.ok(Math.max(...plan.map(top)) >= t.TOWER.h, 'рекордсмен ниже задуманного');
+    plan.forEach((b) => assert.ok(top(b) + b.shift < 32, `после равенства торчит ${Math.round(top(b) + b.shift)} м`));
+    const hidden = plan.filter((b) => b.hidden);
+    assert.ok(hidden.length > 40, `новых домов ${hidden.length}`);
+    hidden.forEach((b) => { assert.ok(top(b) <= 0, 'новый дом виден раньше времени'); assert.ok(top(b) + b.shift > 12); });
+});
+
+test('Дубай: машины едут, пальмы и люди не в воде, формы целы', () => {
+    const t = mods.dubai;
+    const plan = t.planCity();
+    t.makeRoad(17).forEach((lane) => {
+        const from = lane.cars.map((car) => [car, car.s]);
+        for (let time = 0; time < 40; time += 0.1) {
+            mods.city.driveLane(lane, 0.1, true, false);
+            const order = [...lane.cars].sort((a, b) => b.s - a.s);
+            order.slice(1).forEach((car, i) => assert.ok(order[i].s - car.s > (order[i].long + car.long) / 2 - 0.01, 'машины столкнулись'));
+        }
+        assert.ok(from.some(([car, s]) => car.s > s + 100) && lane.cars.length > 5, 'полоса стоит');
+    });
+    t.planPalms(plan).forEach(({ p: [x, , z] }) => assert.ok(t.lakeAt(x, z) > 0 && x > t.coast(z), 'пальма в воде'));
+    t.planStrollers(260).forEach(({ p: [x, , z] }) => assert.ok(t.lakeAt(x, z) > 0, 'прохожий в воде'));
+    const forms = {
+        город: t.cityGeometry(plan), набережная: t.worksGeometry(), стрела: t.jibGeometry(), мачта: t.mastGeometry(), отель: t.sailGeometry(), поезд: t.metroGeometry(),
+        терраса: t.terraceGeometry(), бассейн: t.deckGeometry(), земля: t.landGeometry(false), озеро: t.lakeGeometry(), пальма: t.farPalmGeometry(), платье: t.robeGeometry(false), перила: t.railGlassGeometry(),
+    };
+    Object.entries(forms).forEach(([name, geo]) => (geo.index ? Object.entries(geo.attributes).forEach(([key, a]) => assert.ok(a.array.every(Number.isFinite), `${name}: NaN в ${key}`)) : sound(geo, name)));
+    // Борта лодок ниже палубы: нормаль от середины наружу
+    [0, 1].forEach((k) => {
+        const { position: { array: p }, normal: { array: n } } = t.boatGeometry(k).attributes;
+        let sides = 0;
+        for (let i = 0; i < p.length; i += 9) {
+            const [y, z] = [(p[i + 1] + p[i + 4] + p[i + 7]) / 3, (p[i + 2] + p[i + 5] + p[i + 8]) / 3];
+            if (y < 1.2 && Math.abs(z) > 0.8 && Math.abs(n[i + 2]) > 0.4) { sides += 1; assert.ok(n[i + 2] * z > 0, `лодка ${k}: борт смотрит внутрь`); }
+        }
+        assert.ok(sides > 8);
+    });
+    const solid = { ...Object.fromEntries([0, 1, 2, 3].map((k) => [`машина ${k}`, t.farCarGeometry(k)])), яхта: t.boatGeometry(0), доу: t.boatGeometry(1), поезд: t.metroGeometry(), отель: t.sailGeometry(), платье: t.robeGeometry(true) };
+    Object.entries(solid).forEach(([name, geo]) => {
+        geo.computeBoundingBox();
+        const size = geo.boundingBox.max.clone().sub(geo.boundingBox.min);
+        // У отеля в габарит входят мост и остров, поэтому доля мала; вывернутый даёт минус
+        assert.ok(volume(geo) > size.x * size.y * size.z * 0.03, `${name}: вывернута наизнанку или пуста (${(volume(geo) / (size.x * size.y * size.z)).toFixed(3)})`);
+    });
 });

@@ -84,6 +84,7 @@ function createCamera(gl) {
     const film = makePass(filmFragment, {
         tMap: v(null), tExposure: v(null), uVignette: v(0.44), uAberration: v(0), uGrain: v(0), uTime: v(0),
         uSize: v(new THREE.Vector2(1, 1)), toneMappingExposure: v(1),
+        ...depth, uHeat: v(0), uHorizonAt: v(0.5),
     });
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
 
@@ -308,6 +309,11 @@ function Lens({
         u.tMap.value = current.texture;
         u.tExposure.value = after.texture;
         u.toneMappingExposure.value = gl.toneMappingExposure;
+        u.uHeat.value = optics.heat;
+        if (optics.heat > 0) {
+            camera.getWorldDirection(POINT);
+            u.uHorizonAt.value = 0.5 - (POINT.y / Math.max(0.05, Math.hypot(POINT.x, POINT.z))) / (2 * tan);
+        }
         u.uTime.value = state.clock.elapsedTime;
         u.uGrain.value = 0.016 * filmAmount;
         u.uAberration.value = 0.0016 * filmAmount;

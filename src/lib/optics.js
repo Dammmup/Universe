@@ -13,6 +13,8 @@ export const optics = {
     focus: null,
     focusOwner: null,
     sun: DEFAULT_SUN,
+    /** Зной: насколько дрожит воздух над горячей землёй, 0…1. */
+    heat: 0,
 };
 
 export function focusOn(owner, point) {
