@@ -150,7 +150,7 @@ export const CITY_LOCATIONS = [
         accent: '#ffb870',
         horizon: '#e0a878',
         factors: ['culture', 'language', 'nile', 'heritage'],
-        shot: { pos: [8, 18, 46], look: [0, 3, -6], fov: 48 },
+        shot: { pos: [1.5, 11.5, 25], look: [-0.4, 5.2, -16], fov: 52, polar: 0.49, near: 38, far: 48, around: [-0.3, 0.3], aperture: 0.0004 },
     },
 ];
 

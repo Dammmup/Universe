@@ -41,6 +41,8 @@ before(async () => {
         city: await load('/src/lib/cityForms.js'),
         nyc: await load('/src/lib/newyorkForms.js'),
         dubai: await load('/src/lib/dubaiForms.js'),
+        cairo: await load('/src/lib/cairoForms.js'),
+        scripts: await load('/src/lib/scripts.js'),
         latin: await load('/src/lib/latin.js'),
         shadows: await load('/src/lib/softShadows.js'),
         three: await load('three'),
@@ -812,7 +814,7 @@ test('Дубай: машины едут, пальмы и люди не в вод
     t.planStrollers(260).forEach(({ p: [x, , z] }) => assert.ok(t.lakeAt(x, z) > 0, 'прохожий в воде'));
     const forms = {
         город: t.cityGeometry(plan), набережная: t.worksGeometry(), стрела: t.jibGeometry(), мачта: t.mastGeometry(), отель: t.sailGeometry(), поезд: t.metroGeometry(),
-        терраса: t.terraceGeometry(), бассейн: t.deckGeometry(), земля: t.landGeometry(false), озеро: t.lakeGeometry(), пальма: t.farPalmGeometry(), платье: t.robeGeometry(false), перила: t.railGlassGeometry(),
+        терраса: t.terraceGeometry(), бассейн: t.deckGeometry(), земля: t.landGeometry(false), озеро: t.lakeGeometry(), пальма: mods.city.farPalmGeometry(), платье: mods.city.robeGeometry(false), перила: t.railGlassGeometry(),
     };
     Object.entries(forms).forEach(([name, geo]) => (geo.index ? Object.entries(geo.attributes).forEach(([key, a]) => assert.ok(a.array.every(Number.isFinite), `${name}: NaN в ${key}`)) : sound(geo, name)));
     // Борта лодок ниже палубы: нормаль от середины наружу
@@ -825,11 +827,64 @@ test('Дубай: машины едут, пальмы и люди не в вод
         }
         assert.ok(sides > 8);
     });
-    const solid = { ...Object.fromEntries([0, 1, 2, 3].map((k) => [`машина ${k}`, t.farCarGeometry(k)])), яхта: t.boatGeometry(0), доу: t.boatGeometry(1), поезд: t.metroGeometry(), отель: t.sailGeometry(), платье: t.robeGeometry(true) };
+    const solid = { ...Object.fromEntries([0, 1, 2, 3].map((k) => [`машина ${k}`, mods.city.farCarGeometry(k)])), яхта: t.boatGeometry(0), доу: t.boatGeometry(1), поезд: t.metroGeometry(), отель: t.sailGeometry(), платье: mods.city.robeGeometry(true) };
     Object.entries(solid).forEach(([name, geo]) => {
         geo.computeBoundingBox();
         const size = geo.boundingBox.max.clone().sub(geo.boundingBox.min);
         // У отеля в габарит входят мост и остров, поэтому доля мала; вывернутый даёт минус
         assert.ok(volume(geo) > size.x * size.y * size.z * 0.03, `${name}: вывернута наизнанку или пуста (${(volume(geo) / (size.x * size.y * size.z)).toFixed(3)})`);
     });
+});
+
+test('Каир: дома не стоят в Ниле, пирамиды и сфинкс видны с крыши', () => {
+    const t = mods.cairo;
+    const plan = t.planCity();
+    const base = (b) => b.rings[0].y < t.GROUND + 1;
+    plan.filter(base).forEach((b) => b.rings[0].pts.forEach(([x, z]) => assert.ok(t.riverAt(b.x + x, b.z + z) < 0, `дом в реке: ${Math.round(b.x)}, ${Math.round(b.z)}`)));
+    plan.filter((b) => b.old).forEach((b) => assert.ok(b.z - b.b > t.ROAD.z + 3, 'дом на набережной'));
+    // Взгляд с крыши: верхние две трети пирамид и голова сфинкса ничем не закрыты
+    const half = (b) => Math.max(...b.rings.flatMap((r) => r.pts.map((p) => Math.hypot(...p))));
+    const tops = plan.map((b) => [b, b.rings[b.rings.length - 1].y, half(b)]);
+    const clear = (to, what) => {
+        const from = t.EYE;
+        const [dx, dz] = [to[0] - from[0], to[2] - from[2]];
+        tops.forEach(([b, top, r]) => {
+            const s = ((b.x - from[0]) * dx + (b.z - from[2]) * dz) / (dx * dx + dz * dz);
+            if (s <= 0 || s >= 1 || from[1] + (to[1] - from[1]) * s > top) return;
+            assert.ok(Math.hypot(from[0] + dx * s - b.x, from[2] + dz * s - b.z) > r, `${what} закрыт домом у ${Math.round(b.x)}, ${Math.round(b.z)}`);
+        });
+    };
+    t.PYRAMIDS.slice(0, 2).forEach((p, i) => [0.35, 0.6, 1].forEach((k) => clear([p.x, t.PLATEAU + p.h * k, p.z], `пирамида ${i}`)));
+    clear([t.SPHINX.x, t.PLATEAU + 21, t.SPHINX.z + 14], 'сфинкс');
+});
+
+test('Каир: песок поднимается, засуха обнажает дно, фелюги и пальмы на своих местах', () => {
+    const t = mods.cairo;
+    t.PYRAMIDS.slice(0, 2).forEach((p) => { const sand = t.sandAt(p.x, p.z); assert.ok(sand > p.h * 0.5 && sand < p.h * 0.9, `песка у вершины ${Math.round(sand)} м`); });
+    let [bare, wet] = [0, 0];
+    for (let x = -200; x < 220; x += 7) for (let z = -230; z < -95; z += 7) {
+        if (t.riverAt(x, z) <= 3) continue;
+        const bed = t.GROUND + t.groundAt(x, z);
+        assert.ok(bed < t.WATER, 'дно выше воды');
+        if (bed > t.WATER - t.DROP) bare += 1; else wet += 1;
+    }
+    assert.ok(bare > wet * 0.5 && wet > 20, `после засухи суша ${bare}, вода ${wet}`);
+    t.BOATS.forEach((b) => { for (let s = 0; s < 400; s += 2) { const [x, z] = t.boatAt(b, s); assert.ok(t.riverAt(x, z) > 5, `фелюга на берегу: ${Math.round(x)}, ${Math.round(z)}`); } });
+    t.planPalms(t.planCity()).forEach(({ p: [x, , z] }) => assert.ok(t.riverAt(x, z) < 0, 'пальма в воде'));
+});
+
+test('Каир: знаки стелы внутри поля, формы целы и вывернуты наружу', () => {
+    const [t, w] = [mods.cairo, mods.scripts];
+    const lines = w.steleLines();
+    lines.forEach(([, list]) => list.flat().forEach(([x, y]) => assert.ok(x > 40 && x < w.STELE_ART[0] - 40 && y > 30 && y < w.STELE_ART[1] - 20, `знак вышел за край: ${Math.round(x)}, ${Math.round(y)}`)));
+    assert.equal(w.ARABIC.length, w.GREEK_WORDS.length);
+    assert.equal(lines.length, 40 + w.ARABIC.length + w.GREEK_WORDS.join('').length);
+    const plan = t.planCity();
+    const forms = {
+        город: t.cityGeometry(plan), крыши: t.roofsGeometry(plan, false), пирамиды: t.pyramidsGeometry(), сфинкс: t.sphinxGeometry(), башня: t.latticeGeometry(), пол: t.deckGeometry(), терраса: t.terraceGeometry(),
+        книги: t.loreGeometry(), костёр: t.pyreGeometry(), стела: t.steleGeometry(), танцор: t.dancerGeometry(), юбка: t.skirtGeometry(false), гость: t.sitterGeometry(true), фелюга: t.feluccaGeometry(),
+    };
+    Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
+    Object.values(t.landGeometry(false).attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'земля: NaN'));
+    ['город', 'пирамиды', 'сфинкс', 'башня', 'стела', 'танцор', 'гость', 'костёр'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
 });

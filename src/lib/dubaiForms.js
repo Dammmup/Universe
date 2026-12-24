@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { mix, packer, ramp, ring } from './cityForms';
+import { FAR_LONG as LONG, mix, packer, ramp, ring } from './cityForms';
+import { block, castShadows, circle, skylineOf, soft, spin, wallsGeometry } from './massing';
 import { seededRandom } from './geo';
 import { fbm } from './noise';
 
@@ -47,12 +48,6 @@ export function sandHeight(x, z) {
 }
 
 // ─── План города ────────────────────────────────────────────────────────────
-
-const circle = (n, a, b = a, turn = 0) => Array.from({ length: n }, (_, i) => { const t = (i / n) * Math.PI * 2 + turn; return [Math.cos(t) * a, Math.sin(t) * b]; });
-const block = (a, b) => [[a, -b], [a, b], [-a, b], [-a, -b]];
-/** Прямоугольник со скруглёнными углами. */
-const soft = (a, b, r) => [[1, -1, -90], [1, 1, 0], [-1, 1, 90], [-1, -1, 180]].flatMap(([sx, sz, from]) => [0, 45, 90].map((d) => { const t = ((from + d) * Math.PI) / 180; return [sx * (a - r) + Math.cos(t) * r, sz * (b - r) + Math.sin(t) * r]; }));
-const spin = (pts, t, k = 1) => pts.map(([x, z]) => [(x * Math.cos(t) - z * Math.sin(t)) * k, (x * Math.sin(t) + z * Math.cos(t)) * k]);
 
 const GLASSES = ['#6f8fa6', '#5d7f96', '#7fa0ae', '#4f7288', '#86a7b8'];
 const STONES = ['#e8dfcd', '#d9c9ac', '#efe9dc', '#cdb692', '#e2d3b8'];
@@ -164,6 +159,10 @@ function clash(list, x, z, r) {
     return list.some((b) => b.rings.length && !b.hidden && b.rings[0].pts.some(([px, pz]) => Math.hypot(b.x + px - x, b.z + pz - z) < r) || Math.hypot(b.x - x, b.z - z) < r * 0.9);
 }
 
+/** Стены города, контур с озера. */
+export const cityGeometry = wallsGeometry;
+export const outlineTexture = (plan) => skylineOf(plan, { x: LAKE.x, y: GROUND + 1, z: LAKE.z });
+
 /** Стоит ли точка внутри тела на уровне земли. */
 export const insideCity = (plan, x, z) => plan.some((b) => {
     if (!b.rings.length || b.rings[0].y > GROUND + 1) return false;
@@ -176,89 +175,6 @@ export const insideCity = (plan, x, z) => plan.some((b) => {
     });
     return inside;
 });
-
-const topAt = (b, i, [x]) => b.rings[i].y + (b.slant && i === b.rings.length - 1 ? x * b.slant : 0);
-
-/** Стены. aWall: метры вдоль стены и вверх, ширина грани, высота дома; aStyle: вид, зерно, сдвиг. */
-export function cityGeometry(plan) {
-    const data = { position: [], normal: [], color: [], aWall: [], aStyle: [] };
-    const c = new THREE.Color();
-    plan.forEach((b) => {
-        if (!b.rings.length) return;
-        c.set(b.tone);
-        const n = b.rings[0].pts.length;
-        const base = b.rings[0].y;
-        const tall = b.rings[b.rings.length - 1].y - base;
-        const vert = (p, m, wall, kind) => {
-            data.position.push(p[0], p[1], p[2]);
-            data.normal.push(...m);
-            data.color.push(c.r, c.g, c.b);
-            data.aWall.push(...wall);
-            data.aStyle.push(kind, b.seed, b.shift);
-        };
-        const at = (j, i) => { const p = b.rings[j].pts[(i + n) % n]; return [b.x + p[0], topAt(b, j, p), b.z + p[1]]; };
-        const edge = (j, i) => { const [p, q] = [at(j, i), at(j, i + 1)]; const [ex, ez] = [q[0] - p[0], q[2] - p[2]]; const l = Math.hypot(ex, ez) || 1; return [ez / l, -ex / l]; };
-        const cap = (j, up) => {
-            const { pts } = b.rings[j];
-            const mid = [b.x + pts.reduce((s, p) => s + p[0], 0) / n, 0, b.z + pts.reduce((s, p) => s + p[1], 0) / n];
-            mid[1] = b.rings[j].y + (b.slant && j === b.rings.length - 1 ? (mid[0] - b.x) * b.slant : 0);
-            for (let i = 0; i < n; i += 1) (up ? [at(j, i + 1), at(j, i), mid] : [at(j, i), at(j, i + 1), mid]).forEach((p) => vert(p, [0, up ? 1 : -1, 0], [p[0], p[2], 1, 1], PLAIN));
-        };
-        let run = 0;
-        const along = Array.from({ length: n + 1 }, (_, i) => { const v = run; const [p, q] = [at(0, i), at(0, i + 1)]; run += Math.hypot(q[0] - p[0], q[2] - p[2]); return v; });
-        for (let j = 0; j < b.rings.length - 1; j += 1) {
-            if (b.rings[j + 1].cut) { cap(j, true); continue; }
-            for (let i = 0; i < n; i += 1) {
-                const [p, q, r, s] = [at(j, i + 1), at(j, i), at(j + 1, i), at(j + 1, i + 1)];
-                const m = edge(j, i);
-                const [before, after] = [edge(j, i - 1), edge(j, i + 1)];
-                const blend = (a) => { const l = Math.hypot(m[0] + a[0], m[1] + a[1]) || 1; return b.smooth ? [(m[0] + a[0]) / l, 0, (m[1] + a[1]) / l] : [m[0], 0, m[1]]; };
-                const wide = along[i + 1] - along[i];
-                // У гладких башен рисунок идёт по кругу, у гранёных — с каждой грани заново
-                const [u0, u1, w] = b.smooth ? [along[i], along[i + 1], run] : [0, wide, wide];
-                const kind = b.style;
-                const list = [[p, u1, blend(after)], [q, u0, blend(before)], [r, u0, blend(before)], [s, u1, blend(after)]];
-                [0, 1, 2, 0, 2, 3].forEach((k) => { const [pos, u, nor] = list[k]; vert(pos, nor, [u, pos[1] - base, w, tall], kind); });
-            }
-        }
-        cap(b.rings.length - 1, true);
-    });
-    const geo = new THREE.BufferGeometry();
-    [['position', 3], ['normal', 3], ['color', 3], ['aWall', 4], ['aStyle', 3]].forEach(([name, k]) => geo.setAttribute(name, new THREE.Float32BufferAttribute(data[name], k)));
-    return geo;
-}
-
-/** Контур города с озера: rgb — тон, a — тангенс высоты. Его отражают стекло и вода. */
-export function cityOutline(plan, n = 2048) {
-    const data = new Float32Array(n * 4);
-    const c = new THREE.Color();
-    const eye = GROUND + 1;
-    plan.forEach((b) => {
-        if (!b.rings.length || b.hidden) return;
-        c.set(b.tone);
-        b.rings.forEach((r) => r.pts.forEach((p, i) => {
-            const q = r.pts[(i + 1) % r.pts.length];
-            for (let k = 0; k < 24; k += 1) {
-                const [x, z] = [b.x + mix(p[0], q[0], k / 24) - LAKE.x, b.z + mix(p[1], q[1], k / 24) - LAKE.z];
-                const at = Math.floor(((Math.atan2(x, -z) / (Math.PI * 2)) + 0.5) * n) % n * 4;
-                const tall = (r.y - eye) / Math.max(12, Math.hypot(x, z));
-                if (tall > data[at + 3]) data.set([c.r, c.g, c.b, tall], at);
-            }
-        }));
-    });
-    return data;
-}
-export function outlineTexture(plan) {
-    const data = cityOutline(plan);
-    const half = new Uint16Array(data.length);
-    data.forEach((v, i) => { half[i] = THREE.DataUtils.toHalfFloat(v); });
-    const tex = new THREE.DataTexture(half, data.length / 4, 1, THREE.RGBAFormat, THREE.HalfFloatType);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    return tex;
-}
 
 /**
  * Карта земли: R — тени сейчас, G — тени ровного города, B — чем покрыто:
@@ -285,21 +201,7 @@ export function drawLand(ctx, size, plan) {
     poly(ringAt(0.3));
     ctx.fillStyle = '#0000ff';
     poly(circle(40, 54, 50).map(([x, z]) => [TOWER.x + x, TOWER.z + z]));
-    // Тени: каждое сечение уносит от солнца тем дальше, чем оно выше
-    const cast = (shift, style) => {
-        ctx.fillStyle = style;
-        plan.forEach((b) => {
-            const move = shift ? b.shift : 0;
-            const rings = b.rings.map((r) => {
-                const y = Math.max(0, r.y + move - GROUND);
-                return r.pts.map(([x, z]) => [b.x + x - (SUN[0] / SUN[1]) * y, b.z + z - (SUN[2] / SUN[1]) * y]);
-            });
-            rings.forEach((r, j) => {
-                poly(r);
-                if (j) r.forEach((p, i) => { const i2 = (i + 1) % r.length; poly([p, r[i2], rings[j - 1][i2], rings[j - 1][i]]); });
-            });
-        });
-    };
+    const cast = (shifted, style) => castShadows(ctx, plan, { X, Z, sun: SUN, ground: GROUND, shifted, style });
     cast(false, '#ff0000');
     cast(true, '#00ff00');
 }
@@ -468,27 +370,6 @@ export function metroGeometry() {
     return done();
 }
 
-/** Машина издалека: полсотни треугольников. kind: 0 седан, 1 такси, 2 внедорожник, 3 автобус. */
-export function farCarGeometry(kind) {
-    const { box, quad, turn, done } = packer();
-    const [l, w, h, roof] = [[4.6, 1.8, 0.95, 1.45], [4.7, 1.8, 0.95, 1.5], [4.9, 2, 1.1, 1.95], [11.6, 2.5, 1.1, 3.2]][kind];
-    const paint = new THREE.Color(1, 1, 1);
-    box(0, 0.28, 0, l, h - 0.28, w, paint);
-    const bus = kind === 3;
-    const [a, b, a2, b2] = bus ? [-l / 2 + 0.1, l / 2 - 0.1, -l / 2 + 0.2, l / 2 - 0.4] : [-l * 0.4, l * 0.26, -l * 0.3, l * 0.08];
-    const [z, z2] = [w * 0.46, w * 0.38];
-    const glass = '#141c22';
-    quad([a, h, z], [b, h, z], [b2, roof, z2], [a2, roof, z2], glass);
-    quad([b, h, -z], [a, h, -z], [a2, roof, -z2], [b2, roof, -z2], glass);
-    quad([b, h, z], [b, h, -z], [b2, roof, -z2], [b2, roof, z2], glass);
-    quad([a, h, -z], [a, h, z], [a2, roof, z2], [a2, roof, -z2], glass);
-    quad([a2, roof, z2], [b2, roof, z2], [b2, roof, -z2], [a2, roof, -z2], kind === 1 ? '#b5231c' : paint);
-    if (kind === 1) box(-0.2, roof, 0, 0.3, 0.16, 0.7, '#f0d79a');
-    [-1, 1].forEach((s) => { [-l * 0.31, l * 0.31].forEach((x) => box(x, 0, s * w * 0.44, 0.66, 0.62, 0.2, '#101214')); quad([-l / 2 - 0.02, 0.6, s * w * 0.36 - 0.2], [-l / 2 - 0.02, 0.6, s * w * 0.36 + 0.2], [-l / 2 - 0.02, 0.82, s * w * 0.36 + 0.2], [-l / 2 - 0.02, 0.82, s * w * 0.36 - 0.2], '#ff1a0c', 24); });
-    turn(0, 0.05, 0, [[0.001, 0], [w * 0.5, 0]].reverse(), 6, () => ['#0a0b0c']);
-    return done();
-}
-const LONG = [4.6, 4.7, 4.9, 11.6];
 /** Восемь полос: ближние к нам едут навстречу, дальние — вдаль. */
 export function makeRoad(usual) {
     const rand = seededRandom(0x5e1c);
@@ -580,52 +461,6 @@ export function railGlassGeometry() {
     const { quad, done } = packer();
     [[DECK.x0, POOL.x0 - 0.6], [POOL.x1 + 0.6, DECK.x1]].forEach(([a, b]) => quad([a, 0.08, POOL.z0 + 0.12], [b, 0.08, POOL.z0 + 0.12], [b, 1.03, POOL.z0 + 0.12], [a, 1.03, POOL.z0 + 0.12], '#cfe6e6'));
     return done();
-}
-
-/**
- * Человек в кандуре или абайе, рост 1, лицом к +x. Части те же, что у
- * walkerGeometry: 3 — одежда, 5 — платок, 1 и 2 — ступни.
- */
-export function robeGeometry(detail) {
-    const { skin, turn, done } = packer();
-    const n = detail ? 12 : 7;
-    const robe = [[0.03, 0.115, 0.13], [0.2, 0.095, 0.112], [0.45, 0.086, 0.108], [0.62, 0.078, 0.106], [0.76, 0.078, 0.12], [0.82, 0.06, 0.1], [0.855, 0.03, 0.04]];
-    skin(robe.map(([y, a, b]) => Array.from({ length: n }, (_, i) => { const t = -(i / n) * Math.PI * 2; return [Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 3]);
-    [-1, 1].forEach((s) => {
-        skin([[0.8, s * 0.1, 0.036, 0], [0.62, s * 0.14, 0.038, 0.01], [0.47, s * 0.145, 0.045, 0.03]].map(([y, z, r, x]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [x + Math.cos(t) * r, y, z + Math.sin(t) * r]; })), () => ['#ffffff', 3]);
-        skin([[0.04, 0.03], [0.001, 0.034]].reverse().map(([y, r]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [0.05 + Math.cos(t) * r * 1.8, y, s * 0.05 + Math.sin(t) * r]; })), () => ['#6b4a30', s < 0 ? 1 : 2]);
-    });
-    turn(0.012, 0.855, 0, [[0.026, 0], [0.028, 0.02], [0.05, 0.045], [0.054, 0.08], [0.046, 0.115], [0.001, 0.135]], n, () => ['#c58d63', 0]);
-    // Платок: шапочкой сверху и складками на плечи
-    skin([[0.79, 0.1, 0.115, -0.045], [0.86, 0.07, 0.092, -0.03], [0.93, 0.062, 0.074, -0.012], [0.98, 0.056, 0.064, -0.002], [1.005, 0.001, 0.001, 0]].map(([y, a, b, x]) => Array.from({ length: n }, (_, i) => { const t = -(0.95 + (i / (n - 1)) * (Math.PI * 2 - 1.9)); return [x + Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 5], false);
-    return done();
-}
-
-/** Пальма издалека: ствол и веер вай, меньше сотни треугольников. aFrond — как у datePalmGeometry. */
-export function farPalmGeometry() {
-    const [position, normal, color, frond] = [[], [], [], []];
-    const c = new THREE.Color();
-    const put = (p, n, tone, f) => { c.set(tone); position.push(...p); normal.push(...n); color.push(c.r, c.g, c.b); frond.push(f); };
-    for (let i = 0; i < 4; i += 1) {
-        const [a, b] = [(i / 4) * Math.PI * 2, ((i + 1) / 4) * Math.PI * 2];
-        const P = (t, r, y) => [Math.cos(t) * r, y, Math.sin(t) * r];
-        [P(b, 0.24, 0), P(a, 0.24, 0), P(a, 0.17, 7.4), P(b, 0.24, 0), P(a, 0.17, 7.4), P(b, 0.17, 7.4)].forEach((p) => put(p, [p[0] * 4, 0, p[2] * 4], '#8d7354', 0));
-    }
-    for (let k = 0; k < 15; k += 1) {
-        const a = k * 2.39996;
-        const rise = mix(1.2, -0.25, k / 14);
-        const [dx, dz] = [Math.cos(a), Math.sin(a)];
-        const S = (s) => [dx * 3.4 * s * (1 - 0.16 * s), 7.4 + 3.2 * (rise * s * 0.72 - 0.72 * s * s), dz * 3.4 * s * (1 - 0.16 * s)];
-        for (let j = 0; j < 3; j += 1) {
-            const [p, q] = [S(j / 3), S((j + 1) / 3)];
-            const w = [0.18, 0.55, 0.42, 0.03];
-            const E = (o, r, s) => [o[0] - dz * r * s, o[1] - r * 0.25, o[2] + dx * r * s];
-            [-1, 1].forEach((s) => [p, E(p, w[j], s), E(q, w[j + 1], s), p, E(q, w[j + 1], s), q].forEach((v, m) => put(v, [dz * s * 0.4, 0.85, -dx * s * 0.4], k % 3 ? '#5f7d38' : '#7f9450', m === 0 || m === 3 ? j / 3 : (j + 1) / 3)));
-        }
-    }
-    const geo = new THREE.BufferGeometry();
-    [['position', position, 3], ['normal', normal, 3], ['color', color, 3], ['aFrond', frond, 1]].forEach(([name, d, n]) => geo.setAttribute(name, new THREE.Float32BufferAttribute(d, n)));
-    return geo;
 }
 
 /** Пальмы города: вокруг озера, у шоссе, в парках. */

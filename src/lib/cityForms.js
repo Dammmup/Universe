@@ -194,6 +194,75 @@ export function walkerGeometry(umbrella, detail) {
     return done();
 }
 
+/**
+ * Человек в кандуре или абайе, рост 1, лицом к +x. Части те же, что у
+ * walkerGeometry: 3 — одежда, 5 — платок, 1 и 2 — ступни.
+ */
+export function robeGeometry(detail) {
+    const { skin, turn, done } = packer();
+    const n = detail ? 12 : 7;
+    const robe = [[0.03, 0.115, 0.13], [0.2, 0.095, 0.112], [0.45, 0.086, 0.108], [0.62, 0.078, 0.106], [0.76, 0.078, 0.12], [0.82, 0.06, 0.1], [0.855, 0.03, 0.04]];
+    skin(robe.map(([y, a, b]) => Array.from({ length: n }, (_, i) => { const t = -(i / n) * Math.PI * 2; return [Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 3]);
+    [-1, 1].forEach((s) => {
+        skin([[0.8, s * 0.1, 0.036, 0], [0.62, s * 0.14, 0.038, 0.01], [0.47, s * 0.145, 0.045, 0.03]].map(([y, z, r, x]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [x + Math.cos(t) * r, y, z + Math.sin(t) * r]; })), () => ['#ffffff', 3]);
+        skin([[0.04, 0.03], [0.001, 0.034]].reverse().map(([y, r]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [0.05 + Math.cos(t) * r * 1.8, y, s * 0.05 + Math.sin(t) * r]; })), () => ['#6b4a30', s < 0 ? 1 : 2]);
+    });
+    turn(0.012, 0.855, 0, [[0.026, 0], [0.028, 0.02], [0.05, 0.045], [0.054, 0.08], [0.046, 0.115], [0.001, 0.135]], n, () => ['#c58d63', 0]);
+    // Платок: шапочкой сверху и складками на плечи
+    skin([[0.79, 0.1, 0.115, -0.045], [0.86, 0.07, 0.092, -0.03], [0.93, 0.062, 0.074, -0.012], [0.98, 0.056, 0.064, -0.002], [1.005, 0.001, 0.001, 0]].map(([y, a, b, x]) => Array.from({ length: n }, (_, i) => { const t = -(0.95 + (i / (n - 1)) * (Math.PI * 2 - 1.9)); return [x + Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 5], false);
+    return done();
+}
+
+/** Пальма издалека: ствол и веер вай, меньше сотни треугольников. aFrond — как у datePalmGeometry. */
+export function farPalmGeometry() {
+    const [position, normal, color, frond] = [[], [], [], []];
+    const c = new THREE.Color();
+    const put = (p, n, tone, f) => { c.set(tone); position.push(...p); normal.push(...n); color.push(c.r, c.g, c.b); frond.push(f); };
+    for (let i = 0; i < 4; i += 1) {
+        const [a, b] = [(i / 4) * Math.PI * 2, ((i + 1) / 4) * Math.PI * 2];
+        const P = (t, r, y) => [Math.cos(t) * r, y, Math.sin(t) * r];
+        [P(b, 0.24, 0), P(a, 0.24, 0), P(a, 0.17, 7.4), P(b, 0.24, 0), P(a, 0.17, 7.4), P(b, 0.17, 7.4)].forEach((p) => put(p, [p[0] * 4, 0, p[2] * 4], '#8d7354', 0));
+    }
+    for (let k = 0; k < 15; k += 1) {
+        const a = k * 2.39996;
+        const rise = mix(1.2, -0.25, k / 14);
+        const [dx, dz] = [Math.cos(a), Math.sin(a)];
+        const S = (s) => [dx * 3.4 * s * (1 - 0.16 * s), 7.4 + 3.2 * (rise * s * 0.72 - 0.72 * s * s), dz * 3.4 * s * (1 - 0.16 * s)];
+        for (let j = 0; j < 3; j += 1) {
+            const [p, q] = [S(j / 3), S((j + 1) / 3)];
+            const w = [0.18, 0.55, 0.42, 0.03];
+            const E = (o, r, s) => [o[0] - dz * r * s, o[1] - r * 0.25, o[2] + dx * r * s];
+            [-1, 1].forEach((s) => [p, E(p, w[j], s), E(q, w[j + 1], s), p, E(q, w[j + 1], s), q].forEach((v, m) => put(v, [dz * s * 0.4, 0.85, -dx * s * 0.4], k % 3 ? '#5f7d38' : '#7f9450', m === 0 || m === 3 ? j / 3 : (j + 1) / 3)));
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    [['position', position, 3], ['normal', normal, 3], ['color', color, 3], ['aFrond', frond, 1]].forEach(([name, d, n]) => geo.setAttribute(name, new THREE.Float32BufferAttribute(d, n)));
+    return geo;
+}
+
+/** Длина машин farCarGeometry по видам. */
+export const FAR_LONG = [4.6, 4.7, 4.9, 11.6];
+/** Машина издалека: полсотни треугольников. kind: 0 седан, 1 такси, 2 внедорожник, 3 автобус. */
+export function farCarGeometry(kind) {
+    const { box, quad, turn, done } = packer();
+    const [l, w, h, roof] = [[4.6, 1.8, 0.95, 1.45], [4.7, 1.8, 0.95, 1.5], [4.9, 2, 1.1, 1.95], [11.6, 2.5, 1.1, 3.2]][kind];
+    const paint = new THREE.Color(1, 1, 1);
+    box(0, 0.28, 0, l, h - 0.28, w, paint);
+    const bus = kind === 3;
+    const [a, b, a2, b2] = bus ? [-l / 2 + 0.1, l / 2 - 0.1, -l / 2 + 0.2, l / 2 - 0.4] : [-l * 0.4, l * 0.26, -l * 0.3, l * 0.08];
+    const [z, z2] = [w * 0.46, w * 0.38];
+    const glass = '#141c22';
+    quad([a, h, z], [b, h, z], [b2, roof, z2], [a2, roof, z2], glass);
+    quad([b, h, -z], [a, h, -z], [a2, roof, -z2], [b2, roof, -z2], glass);
+    quad([b, h, z], [b, h, -z], [b2, roof, -z2], [b2, roof, z2], glass);
+    quad([a, h, -z], [a, h, z], [a2, roof, z2], [a2, roof, -z2], glass);
+    quad([a2, roof, z2], [b2, roof, z2], [b2, roof, -z2], [a2, roof, -z2], kind === 1 ? '#b5231c' : paint);
+    if (kind === 1) box(-0.2, roof, 0, 0.3, 0.16, 0.7, '#f0d79a');
+    [-1, 1].forEach((s) => { [-l * 0.31, l * 0.31].forEach((x) => box(x, 0, s * w * 0.44, 0.66, 0.62, 0.2, '#101214')); quad([-l / 2 - 0.02, 0.6, s * w * 0.36 - 0.2], [-l / 2 - 0.02, 0.6, s * w * 0.36 + 0.2], [-l / 2 - 0.02, 0.82, s * w * 0.36 + 0.2], [-l / 2 - 0.02, 0.82, s * w * 0.36 - 0.2], '#ff1a0c', 24); });
+    turn(0, 0.05, 0, [[0.001, 0], [w * 0.5, 0]].reverse(), 6, () => ['#0a0b0c']);
+    return done();
+}
+
 /** Форма с красками инстансов: своя копия атрибутов, вершины общие. */
 export function dressed(geometry, count, names) {
     const geo = new THREE.InstancedBufferGeometry();
