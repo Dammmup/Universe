@@ -44,6 +44,7 @@ async function deep() {
     muscle.flex = flexOf(muscle.position);
     const B = readSolids(bones);
     const trunk = /^(skull|vertebra|rib|sternum|pelvis|sacrum|scapula|clavicle)/;
+    const leg = /^(tibia|fibula)$/; const broken = /^(tibia|fibula) /;
     const of = (kind) => B.filter((p) => p.kind === kind);
     const O = readSolids(organs).map((p) => ({ ...p, tissue: TISSUE_NAMES.indexOf(p.tissue), part: PARTS.indexOf(p.part) }));
     const inner = ['tissue', 'part'];
@@ -51,9 +52,12 @@ async function deep() {
         muscle,
         bones: {
             trunk: mergeParts(of('bone').filter((p) => trunk.test(p.name))),
-            limbs: mergeParts(of('bone').filter((p) => !trunk.test(p.name)), { skip: (p, side) => p.shin && side > 0 }),
-            // Левая голень ниже перелома живёт отдельно: в «Переломе» она смещается
-            shin: mergeParts(of('bone').filter((p) => p.shin), { skip: (p, side) => side < 0 }),
+            limbs: mergeParts(of('bone').filter((p) => !trunk.test(p.name) && !broken.test(p.name)), { skip: (p, side) => side > 0 && (p.shin || leg.test(p.name)) }),
+            // Левая голень: целая, а на время «Перелома» — обломки. Стопа ходит за нижним
+            leg: mergeParts(of('bone').filter((p) => leg.test(p.name)), { skip: (p, side) => side < 0 }),
+            stump: mergeParts(of('bone').filter((p) => / upper$/.test(p.name))),
+            shard: mergeParts(of('bone').filter((p) => / lower$/.test(p.name))),
+            foot: mergeParts(of('bone').filter((p) => p.shin && !broken.test(p.name)), { skip: (p, side) => side < 0 }),
             cartilage: mergeParts(of('cartilage')),
             teeth: mergeParts(of('tooth').map((p, i) => ({ ...p, tooth: i + 1 })), { keys: ['tooth'], mark: (v, side) => (side < 0 ? v + 14 : v) }),
         },

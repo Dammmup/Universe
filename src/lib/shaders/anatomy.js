@@ -151,8 +151,9 @@ export function createBoneMaterial(uniforms, { kind = 'bone', joints = [], clipp
                 }
                 float relief(vec3 p) {
                     float grain = noise3(p * vec3(90.0, 22.0, 90.0)) * 0.6 + noise3(p * 130.0) * 0.4;
-                    float pore = smoothstep(0.68, 0.86, noise3(p * 70.0));
-                    float h = grain * 0.0011 - pore * 0.0013 + noise3(p * 17.0) * 0.004;
+                    // Поры: шум сдвинут другим шумом, иначе вблизи видна его решётка
+                    float pore = smoothstep(0.62, 0.95, noise3(p * 105.0 + 2.6 * noise3(p * 37.0)));
+                    float h = grain * 0.0010 - pore * 0.0007 + noise3(p * 17.0) * 0.004;
                     h -= uBrittle * 0.012 * smoothstep(0.42, 0.7, noise3(p * 42.0));
                     h += uArthritis * inflamed(p) * 0.011 * noise3(p * 36.0);
                     ${tooth ? 'h = noise3(p * vec3(60.0, 18.0, 60.0)) * 0.0012;' : ''}${gristle ? 'h = noise3(p * 40.0) * 0.0016;' : ''}

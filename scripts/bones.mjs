@@ -343,11 +343,13 @@ export function boneList(S) {
         ball(fibTop, [0.034, 0.045, 0.034]),
         rope([fibTop, shank(0.35, 112, 0.12), shank(0.7, 108, 0.085), off(fibEnd, 0.0, 0.1, 0), off(fibEnd, 0, -0.03, 0)], [[0.026, 0.026], [0.021, 0.024], [0.02, 0.024], [0.025, 0.028], [0.022, 0.026]], [0, 0, 1], 22),
     ], { k: 0.03 });
-    // Голень делится по линии перелома: правая в «Переломе» расходится по ней
+    // Голень целая, а для «Перелома» рядом лежат обломки левой: сцена подменяет
+    // ими целую кость. Иначе распил виден и на здоровой ноге
     const split = (shape, name, h) => {
         const jag = (x, z) => cutY + Math.sin(x * 90) * 0.012 + Math.sin(z * 70 + 1) * 0.014 + x * 0.25 - 0.11;
-        add(`${name} upper`, h, { ...shape, d: (x, y, z) => Math.max(shape.d(x, y, z), (jag(x, z) - y - 0.006) * 0.8) });
-        add(`${name} lower`, h, { ...shape, d: (x, y, z) => Math.max(shape.d(x, y, z), (y - jag(x, z) - 0.006) * 0.8) }, { shin: true });
+        add(name, h, shape);
+        add(`${name} upper`, h, { ...shape, d: (x, y, z) => Math.max(shape.d(x, y, z), (jag(x, z) - y - 0.006) * 0.8) }, { mirror: false });
+        add(`${name} lower`, h, { ...shape, d: (x, y, z) => Math.max(shape.d(x, y, z), (y - jag(x, z) - 0.006) * 0.8) }, { shin: true, mirror: false });
     };
     split(tibia, 'tibia', 0.0145); split(fibula, 'fibula', 0.0125);
 

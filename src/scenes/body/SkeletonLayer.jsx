@@ -21,6 +21,9 @@ export function SkeletonLayer({ bones, rev, clip, stature }) {
     const tooth = useOwned(useMemo(() => createBoneMaterial(uniforms, { kind: 'tooth', clippingPlanes: planes }), [uniforms, planes]));
     const ref = useRef();
     const shin = useRef();
+    const leg = useRef();
+    const stump = useRef();
+    const shard = useRef();
     const crack = useRef();
     const broken = useRef(0);
     useShown(ref, clip);
@@ -43,6 +46,8 @@ export function SkeletonLayer({ bones, rev, clip, stature }) {
 
         broken.current = damp(broken.current, rev.fracture ? 1 : 0, 2.2, dt);
         const f = broken.current;
+        // Целая кость на миг подменяется обломками, пока они ещё стоят вплотную
+        if (leg.current) { leg.current.visible = f <= 0.015; stump.current.visible = f > 0.015; shard.current.visible = f > 0.015; }
         if (shin.current) {
             // Отломок поворачивается вокруг линии излома и заходит за верхнюю часть
             shin.current.rotation.set(0.05 * f, 0, 0.13 * f);
@@ -59,8 +64,13 @@ export function SkeletonLayer({ bones, rev, clip, stature }) {
             <mesh geometry={bones.trunk} material={bone} castShadow receiveShadow raycast={still} />
             <mesh geometry={bones.limbs} material={bone} castShadow receiveShadow raycast={still} />
             <group ref={shin} position={[MARKS.knee[0], MARKS.cutY, MARKS.knee[2]]}>
-                <mesh geometry={bones.shin} material={bone} position={[-MARKS.knee[0], -MARKS.cutY, -MARKS.knee[2]]} castShadow receiveShadow raycast={still} />
+                <group position={[-MARKS.knee[0], -MARKS.cutY, -MARKS.knee[2]]}>
+                    <mesh geometry={bones.foot} material={bone} castShadow receiveShadow raycast={still} />
+                    <mesh ref={shard} geometry={bones.shard} material={bone} visible={false} castShadow receiveShadow raycast={still} />
+                </group>
             </group>
+            <mesh ref={leg} geometry={bones.leg} material={bone} castShadow receiveShadow raycast={still} />
+            <mesh ref={stump} geometry={bones.stump} material={bone} visible={false} castShadow receiveShadow raycast={still} />
             <mesh geometry={bones.cartilage} material={gristle} castShadow receiveShadow raycast={still} />
             <mesh geometry={bones.teeth} material={tooth} castShadow raycast={still} />
             <sprite ref={crack} position={[MARKS.knee[0], MARKS.cutY - 0.05, MARKS.knee[2] + 0.12]} scale={0.62} visible={false} raycast={still}>

@@ -1218,7 +1218,7 @@ test('Тело: в скелете все кости, парные отражен
     const parts = readSolids(model('skeleton.bin'));
     const count = (test) => parts.filter(test).reduce((s, p) => s + (p.mirror ? 2 : 1), 0);
     const bones = count((p) => p.kind === 'bone');
-    // Кости голени распилены по линии перелома: четыре лишних куска
+    // Рядом с целой голенью лежат обломки левой: четыре лишних куска
     assert.equal(bones - 4, 178, 'отдельных костей');
     assert.equal(count((p) => p.name.startsWith('vertebra')), 24, 'позвонков');
     assert.equal(count((p) => p.name.startsWith('rib')), 24, 'рёбер');
@@ -1230,7 +1230,7 @@ test('Тело: в скелете все кости, парные отражен
         if (p.mirror) assert.ok(bulk(mergeParts([p], { skip: (_, side) => side > 0 })) > 0, `${p.name}: отражение вывернуто`);
     });
     // Отломок голени начинается у линии перелома
-    const shin = mergeParts(parts.filter((p) => p.shin), { skip: (_, side) => side < 0 });
+    const shin = mergeParts(parts.filter((p) => p.shin || / lower$/.test(p.name)), { skip: (_, side) => side < 0 });
     near(boundsOf(shin.position)[1][1], MARKS.cutY, 0.12, 'линия перелома');
     assert.ok(boundsOf(shin.position)[0][0] > 0, 'отломок — часть левой ноги');
 });
@@ -1272,4 +1272,15 @@ test('Тело: подписи меток стоят вне фигуры', () =>
         assert.ok(Math.abs(x) >= edge, `${id}: метка на теле`);
         assert.ok(y < 3.9 && y > -3.7, `${id}: метка за кадром`);
     }));
+});
+
+test('Тело: прыжок на слой человека несёт с собой подуровень', () => {
+    const { useStore } = mods.store;
+    const { STAGE } = mods.stages;
+    useStore.setState({ stage: STAGE.CELL, bodyLayer: 0, shift: null, location: null, approachingEarth: false });
+    useStore.getState().jumpTo(STAGE.HUMAN, { bodyLayer: 4 });
+    useStore.getState().commitShift();
+    const { stage, bodyLayer } = useStore.getState();
+    assert.deepEqual([stage, bodyLayer], [STAGE.HUMAN, 4]);
+    useStore.setState({ shift: null, bodyLayer: 0 });
 });

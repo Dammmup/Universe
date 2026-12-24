@@ -365,7 +365,7 @@ export const useStore = create((set, get) => ({
      * Тот же переход под вуалью, что и шаг колесом, только без промежуточных
      * слоёв. Между слоями одной планеты вуали нет: глобус доворачивается сам.
      */
-    jumpTo: (to) => {
+    jumpTo: (to, extra) => {
         const state = get();
         if (state.shift || state.approachingEarth) return;
         if (to < 0 || to > MAX_STAGE) return;
@@ -385,7 +385,7 @@ export const useStore = create((set, get) => ({
             else if (from === STAGE.SINGULARITY) kind = 'bang';
             else kind = to > from ? 'dive' : 'ascend';
         }
-        get().beginShift(kind, { type: 'stage', to });
+        get().beginShift(kind, { type: 'stage', to, ...(extra && { extra }) });
     },
 
     /**

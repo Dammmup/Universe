@@ -86,6 +86,15 @@ const plexus = [0.33, 2.44, -0.09]; const armpit = [0.68, 2.2, -0.13];
 spine.filter((v) => v.y > 2.35 && v.y < 2.95).forEach((v) => trunkOf('nerve', [[0.01, v.y, cordZ(v.y)], [0.09, v.y - 0.02, cordZ(v.y) + 0.03], mix([0.2, v.y - 0.08, -0.03], plexus, 0.5), plexus], 0.0085, 0.0095, { tag: 'arm' }));
 [-0.02, 0.012, 0.035].forEach((k) => trunkOf('nerve', [plexus, [0.5, 2.38 + k, -0.1 + k], armpit.map((v, i) => v + [0, k, k][i])], 0.012, 0.011, { tag: 'arm', run: 0.35 }));
 const run = 0.8;
+/**
+ * Начало ветви у развилки: она идёт внутри ствола его последние сантиметры.
+ * Начатая ровно в его конце ветвь торчала бы обрезком трубки.
+ */
+const fork = (p) => {
+    const end = p.pts[p.pts.length - 1]; let i = p.pts.length - 1;
+    while (i > 0 && Math.hypot(...p.pts[i].map((c, k) => c - end[k])) < 0.09) i -= 1;
+    return [p.pts[i], end];
+};
 const inElbow = elb.map((v, i) => v + [-0.02, 0.01, 0.1][i]);
 const median = trunkOf('nerve', [armpit, arm(0.3, -80, 0.15), arm(0.65, -70, 0.12), inElbow, fore(0.35, -15, 0.12), fore(0.75, -20, 0.07), wrist.map((v, i) => v + [-0.02, 0, 0.035][i]), mix(J('metacarpal3'), J('finger3-1'), 0.35)], 0.014, 0.009, { tag: 'arm', run });
 const ulnar = trunkOf('nerve', [armpit, arm(0.35, -110, 0.12), arm(0.8, -150, 0.07), elb.map((v, i) => v + [-0.1, 0.03, -0.05][i]), fore(0.3, -120, 0.1), fore(0.8, -140, 0.06), mix(J('metacarpal4'), J('finger5-1'), 0.3)], 0.012, 0.008, { tag: 'arm', run });
@@ -107,9 +116,9 @@ const lumbar = [0.24, 0.62, -0.03]; const sacral = [0.17, 0.36, -0.24];
 spine.filter((v) => v.y < 1.25).forEach((v) => { trunkOf('nerve', [[0.01, v.y, cordZ(v.y)], [0.12, v.y - 0.06, cordZ(v.y) + 0.05], v.y > 0.95 ? lumbar : sacral], 0.0085, 0.01, { tag: 'leg' }); });
 const femoral = trunkOf('nerve', [lumbar, [0.36, 0.42, 0.1], thigh(0.08, -5, 0.09), thigh(0.35, -25, 0.12), thigh(0.65, -50, 0.12), knee.map((v, i) => v + [-0.11, 0.05, 0.0][i]), shank(0.25, -50, 0.045), shank(0.6, -60, 0.04), ankle.map((v, i) => v + [-0.07, 0, 0.06][i])], 0.015, 0.006, { tag: 'leg', run: 0.6 });
 const sciatic = trunkOf('nerve', [sacral, [0.33, 0.2, -0.27], thigh(0.12, 175, 0.2), thigh(0.4, 178, 0.17), thigh(0.72, 180, 0.13), knee.map((v, i) => v + [0.01, 0.12, -0.15][i])], 0.024, 0.017, { tag: 'leg', run: 0.6 });
-const end = sciatic.pts[sciatic.pts.length - 1]; const far = sciatic.run + sciatic.length;
-const tibial = trunkOf('nerve', [end, shank(0.12, 180, 0.13), shank(0.45, 175, 0.15), shank(0.8, -165, 0.08), ankle.map((v, i) => v + [-0.06, -0.06, -0.06][i]), [ankle[0] - 0.02, -3.63, ankle[2] + 0.1], mix(J('toe3-1'), [ankle[0], -3.63, ankle[2]], 0.35)], 0.013, 0.007, { tag: 'leg', run: far });
-const fibular = trunkOf('nerve', [end, shank(0.05, 130, 0.05), shank(0.18, 80, 0.06), shank(0.5, 30, 0.09), shank(0.85, 5, 0.05), [ankle[0] + 0.02, -3.47, ankle[2] + 0.17], mix(J('toe2-1'), J('toe3-1'), 0.5).map((v, i) => v + [0, 0.02, -0.12][i])], 0.011, 0.006, { tag: 'leg', run: far });
+const end = fork(sciatic); const far = sciatic.run + sciatic.length;
+const tibial = trunkOf('nerve', [...end, shank(0.12, 180, 0.13), shank(0.45, 175, 0.15), shank(0.8, -165, 0.08), ankle.map((v, i) => v + [-0.06, -0.06, -0.06][i]), [ankle[0] - 0.02, -3.63, ankle[2] + 0.1], mix(J('toe3-1'), [ankle[0], -3.63, ankle[2]], 0.35)], 0.013, 0.007, { tag: 'leg', run: far });
+const fibular = trunkOf('nerve', [...end, shank(0.05, 130, 0.05), shank(0.18, 80, 0.06), shank(0.5, 30, 0.09), shank(0.85, 5, 0.05), [ankle[0] + 0.02, -3.47, ankle[2] + 0.17], mix(J('toe2-1'), J('toe3-1'), 0.5).map((v, i) => v + [0, 0.02, -0.12][i])], 0.011, 0.006, { tag: 'leg', run: far });
 [femoral, sciatic, tibial, fibular].forEach((p, i) => sprout('nerve', p, { every: i === 1 ? 0.2 : 0.17, size: 0.44, depth: 2, from: 0.08, to: 0.9 }));
 [1, 2, 3, 4, 5].forEach((n) => { const from = n < 4 ? fibular : tibial; const e = from.pts[from.pts.length - 1]; trunkOf('nerve', [e, add(J(`toe${n}-1`), [0, 0.012, 0]), mix(J(`toe${n}-2`), S.tail(`toe${n}-${n === 1 ? 2 : 3}`), 0.6)], 0.0045, 0.0025, { tag: 'leg', run: from.run + from.length }); });
 // Голова: лицевой и тройничный нервы веером от уха, зрительный, слуховой, блуждающий
@@ -127,15 +136,15 @@ sprout('nerve', vagus, { every: 0.13, size: 0.34, depth: 2, from: 0.45, to: 1, r
 const limb = (kind, shift, r) => {
     const o = (p) => p.map((v, i) => v + shift[i]);
     const a = trunkOf(kind, [kind === 'artery' ? [0.42, 2.44, -0.04] : [0.42, 2.41, -0.01], o([0.6, 2.3, -0.08]), o([0.72, 2.12, -0.1]), o(arm(0.35, -75, 0.13)), o(arm(0.7, -65, 0.11)), o(inElbow)], r, r * 0.75, { tag: 'arm' });
-    const e = a.pts[a.pts.length - 1];
-    const rad = trunkOf(kind, [e, o(fore(0.35, 25, 0.1)), o(fore(0.75, 15, 0.055)), o(fore(0.97, 10, 0.045)), mix(J('metacarpal2'), J('finger2-1'), 0.5)], r * 0.55, r * 0.32, { tag: 'arm', run: a.length });
-    const uln = trunkOf(kind, [e, o(fore(0.35, -60, 0.11)), o(fore(0.75, -80, 0.06)), o(fore(0.97, -90, 0.05)), mix(J('metacarpal4'), J('finger4-1'), 0.5)], r * 0.55, r * 0.32, { tag: 'arm', run: a.length });
+    const e = fork(a);
+    const rad = trunkOf(kind, [...e, o(fore(0.35, 25, 0.1)), o(fore(0.75, 15, 0.055)), o(fore(0.97, 10, 0.045)), mix(J('metacarpal2'), J('finger2-1'), 0.5)], r * 0.55, r * 0.32, { tag: 'arm', run: a.length });
+    const uln = trunkOf(kind, [...e, o(fore(0.35, -60, 0.11)), o(fore(0.75, -80, 0.06)), o(fore(0.97, -90, 0.05)), mix(J('metacarpal4'), J('finger4-1'), 0.5)], r * 0.55, r * 0.32, { tag: 'arm', run: a.length });
     [a, rad, uln].forEach((p) => sprout(kind, p, { every: 0.17, size: 0.34, depth: 2, r: 0.45, from: 0.12, to: 0.92 }));
     [2, 3, 4, 5].forEach((n) => { const from = n < 4 ? rad : uln; trunkOf(kind, [from.pts[from.pts.length - 1], o(J(`finger${n}-1`)), o(J(`finger${n}-2`)), tipOf(n)], r * 0.22, r * 0.1, { tag: 'arm', run: a.length + from.length }); });
     const g = trunkOf(kind, [kind === 'artery' ? [0.385, 0.14, 0.16] : [0.345, 0.14, 0.14], o(thigh(0.25, -20, 0.13)), o(thigh(0.55, -60, 0.15)), o(thigh(0.8, -120, 0.14)), o(knee.map((v, i) => v + [-0.01, 0.05, -0.12][i])), o(shank(0.14, 180, 0.15))], r * 1.1, r * 0.8, { tag: 'leg' });
-    const h = g.pts[g.pts.length - 1];
-    const fr = trunkOf(kind, [h, o(shank(0.25, 60, 0.11)), o(shank(0.6, 20, 0.09)), o(shank(0.92, 0, 0.045)), [ankle[0] + 0.01, -3.5, ankle[2] + 0.2], mix(J('toe1-1'), J('toe2-1'), 0.5).map((v, i) => v + [0, 0.02, -0.05][i])], r * 0.55, r * 0.25, { tag: 'leg', run: g.length });
-    const bk = trunkOf(kind, [h, o(shank(0.45, -170, 0.15)), o(shank(0.8, -150, 0.08)), ankle.map((v, i) => v + [-0.055, -0.05, -0.05][i]), [ankle[0] - 0.01, -3.63, ankle[2] + 0.12], mix(J('toe3-1'), J('toe4-1'), 0.5).map((v, i) => v + [0, -0.02, -0.06][i])], r * 0.6, r * 0.25, { tag: 'leg', run: g.length });
+    const h = fork(g);
+    const fr = trunkOf(kind, [...h, o(shank(0.25, 60, 0.11)), o(shank(0.6, 20, 0.09)), o(shank(0.92, 0, 0.045)), [ankle[0] + 0.01, -3.5, ankle[2] + 0.2], mix(J('toe1-1'), J('toe2-1'), 0.5).map((v, i) => v + [0, 0.02, -0.05][i])], r * 0.55, r * 0.25, { tag: 'leg', run: g.length });
+    const bk = trunkOf(kind, [...h, o(shank(0.45, -170, 0.15)), o(shank(0.8, -150, 0.08)), ankle.map((v, i) => v + [-0.055, -0.05, -0.05][i]), [ankle[0] - 0.01, -3.63, ankle[2] + 0.12], mix(J('toe3-1'), J('toe4-1'), 0.5).map((v, i) => v + [0, -0.02, -0.06][i])], r * 0.6, r * 0.25, { tag: 'leg', run: g.length });
     [g, fr, bk].forEach((p) => sprout(kind, p, { every: 0.2, size: 0.42, depth: 2, r: 0.42, from: 0.1, to: 0.92 }));
     // Голова: наружная сонная с височной и лицевой ветвями
     const top = kind === 'artery' ? [0.12, 3.02, 0.13] : [0.165, 3.05, 0.09];
