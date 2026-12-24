@@ -149,7 +149,7 @@ function SceneBackground() {
  * exposure — насколько автоэкспозиции можно отойти от задуманной яркости.
  */
 function lensFor(stage, location, optics) {
-    if (location) return { shade: optics ? 0.85 : 0, shadeRadius: 1.8, aperture: optics ? 0.0022 : 0, exposure: [0.74, 1.5] };
+    if (location) return { shade: optics ? 0.85 : 0, shadeRadius: 1.8, aperture: optics ? locationById(location)?.shot.aperture ?? 0.0022 : 0, exposure: [0.74, 1.5] };
     if (stage === HUMAN_STAGE) return { shade: optics ? 0.7 : 0, shadeRadius: 0.32, exposure: [1, 1] };
     if (isEarthStage(stage)) return { exposure: [0.8, 1.35] };
     if (stage === STAGE.COSMOS || stage === FINALE_STAGE) return { exposure: [0.8, 1.15] };
@@ -903,8 +903,11 @@ export default function App() {
                             enableZoom
                             enablePan={false}
                             zoomSpeed={0.7}
-                            minDistance={10}
+                            minDistance={activePlace.shot.near ?? 10}
                             maxDistance={activePlace.shot.far ?? 110}
+                            /* Где за спиной горы, облёт не полный: камера не войдёт в склон */
+                            minAzimuthAngle={activePlace.shot.around?.[0] ?? -Infinity}
+                            maxAzimuthAngle={activePlace.shot.around?.[1] ?? Infinity}
                             maxPolarAngle={Math.PI * (activePlace.shot.polar ?? 0.46)}
                             touches={isTouch
                                 ? { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }

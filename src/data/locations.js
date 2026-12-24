@@ -77,7 +77,7 @@ export const NATURE_LOCATIONS = [
         accent: '#d9c1a0',
         horizon: '#aebfd4',
         factors: ['avalanche', 'volcano', 'snowcap', 'highlands'],
-        shot: { pos: [0, 12, 40], look: [0, 6, 0], fov: 50 },
+        shot: { pos: [-6, 5.2, 41], look: [6, 11, -20], fov: 52, polar: 0.535, near: 36, far: 72, around: [-0.75, 0.5], aperture: 0.0006 },
     },
 ];
 
