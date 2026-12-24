@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mix, packer, ramp, ring, turnLimb } from './cityForms';
+import { mix, packer, ramp, ring, toWorld, turnLimb } from './cityForms';
 import { seededRandom } from './geo';
 import { block, circle, glowMap, skylineOf, soft, spin, wallsGeometry } from './massing';
 import { fbm } from './noise';
@@ -29,7 +29,7 @@ export const CLINIC = { x: -24, z: 2.2, turn: 0.46, half: 9.5, h: 10.6 };
 export const SET = { x: 6.2, z: 2.6 };
 export const PIPE = { a: [-7, -28], b: [40, -186], r: 0.95 };
 
-export const toWorld = ({ x, z, turn }, [a, y, b]) => [x + a * Math.cos(turn) + b * Math.sin(turn), y, z - a * Math.sin(turn) + b * Math.cos(turn)];
+export { toWorld };
 
 /** Метры до берега: больше нуля — вода. Бухта — слева за трущобами. */
 export const seaAt = (x, z) => Math.min(-186 + 9 * Math.sin(x * 0.03 + 1) - z, -34 + (-186 - z) * 0.2 + 7 * Math.sin(z * 0.035) - x);

@@ -10,6 +10,9 @@ export const ramp = (a, b, v) => {
     return t * t * (3 - 2 * t);
 };
 
+/** Точка дома, повёрнутого на turn: a — вдоль фасада, b — к улице. */
+export const toWorld = ({ x, z, turn }, [a, y, b]) => [x + a * Math.cos(turn) + b * Math.sin(turn), y, z - a * Math.sin(turn) + b * Math.cos(turn)];
+
 // ─── Сборщик: положение, нормаль, цвет и свечение вершин ────────────────────
 
 /** glow — во сколько раз вершина ярче своего цвета; меньше нуля — мигает. */

@@ -43,6 +43,9 @@ before(async () => {
         dubai: await load('/src/lib/dubaiForms.js'),
         cairo: await load('/src/lib/cairoForms.js'),
         mumbai: await load('/src/lib/mumbaiForms.js'),
+        shenzhen: await load('/src/lib/shenzhenForms.js'),
+        signs: await load('/src/lib/portSigns.js'),
+        han: await load('/src/lib/hanzi.js'),
         posters: await load('/src/lib/posters.js'),
         hindi: await load('/src/lib/devanagari.js'),
         scripts: await load('/src/lib/scripts.js'),
@@ -957,4 +960,86 @@ test('Мумбаи: формы целы и вывернуты наружу', () 
     Object.values(t.landGeometry(false).attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'земля: NaN'));
     ['город', 'труба', 'кинотеатр', 'поликлиника', 'скорая', 'вагон', 'голова', 'висят', 'танцовщица', 'танцор', 'зебу', 'машина 0', 'машина 1', 'машина 2', 'машина 3'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
     [...t.planForest(), ...t.planGardens(plan)].forEach(({ p }) => assert.ok(p.every(Number.isFinite) && t.seaAt(p[0], p[2]) < 0, 'дерево в воде'));
+});
+
+test('Шэньчжэнь: петля платформ замкнута и не задевает краны, цех и диспетчерскую', () => {
+    const t = mods.shenzhen;
+    let last = t.loopAt(0);
+    const steps = 900;
+    for (let i = 1; i <= steps; i += 1) {
+        const at = t.loopAt((i / steps) * t.loopLength);
+        assert.ok(Math.hypot(at[0] - last[0], at[1] - last[1]) < 0.6, `скачок на ${i}`);
+        // Нос смотрит туда, куда платформа едет
+        const [dx, dz] = [at[0] - last[0], at[1] - last[1]];
+        assert.ok(-Math.sin(at[2]) * dx - Math.cos(at[2]) * dz > 0, `едет боком на ${i}`);
+        t.RAILS.forEach((x) => assert.ok(Math.abs(at[0] - x) > 2, `задевает ногу крана: ${at[0].toFixed(1)}`));
+        assert.ok(at[0] < t.QUAY.x - 4 && at[0] > t.BOOTH.x + 2.4 + 1.4, `сошла с дороги: ${at[0].toFixed(1)}`);
+        last = at;
+    }
+    assert.ok(Math.hypot(last[0] - t.loopAt(0)[0], last[1] - t.loopAt(0)[1]) < 1e-6, 'петля не замкнута');
+});
+
+test('Шэньчжэнь: порт на суше, судно, лодки и отмель на воде', () => {
+    const t = mods.shenzhen;
+    const plan = t.planCity();
+    plan.forEach((b) => b.rings[0].pts.forEach(([x, z]) => assert.ok(t.seaAt(b.x + x, b.z + z) < 0, `дом в воде: ${Math.round(b.x)}, ${Math.round(b.z)}`)));
+    [...t.CHIMNEYS, ...t.FLOODS].forEach(([x, z]) => assert.ok(t.seaAt(x, z) < 0, `в воде: ${x}, ${z}`));
+    t.planYard().forEach(({ p }) => assert.ok(t.seaAt(p[0], p[2]) < -4 && p[1] >= 0, 'контейнер у самой воды'));
+    // Борт не касается стенки причала ни в одном месте
+    for (let z = t.SHIP.stern; z <= t.SHIP.bow; z += 2) assert.ok(t.SHIP.x - Math.max(...t.hullAt(z)) > t.QUAY.x + 0.5, `судно в причале: z ${z}`);
+    t.BOATS.forEach(({ x, z, late }) => { assert.ok(t.seaAt(x, z) > 3, `лодка на суше: ${x}, ${z}`); if (!late) assert.ok(z > t.SHIP.bow + 6, 'рыбак под судном'); });
+    t.ROADSTEAD.forEach(({ p }) => assert.ok(t.seaAt(p[0], p[2]) > 20, `рейд на суше: ${p[0]}, ${p[2]}`));
+    assert.ok(t.BANK.x - t.BANK.a * 1.24 > t.QUAY.x, 'отмель залезла на причал');
+    // Кран достаёт до дальнего ряда контейнеров и ставит груз на свою полосу
+    assert.ok(t.CRANE.hinge + t.CRANE.reach > t.SHIP.x + 8 && t.CRANE.drop > t.RAILS[1] && t.CRANE.drop < t.RAILS[0]);
+});
+
+test('Шэньчжэнь: роботы стоят у своих линий, в цехе и не друг в друге', () => {
+    const t = mods.shenzhen;
+    const { half, deep } = t.HALL;
+    t.ROBOTS.forEach(({ a, b, line }, i) => {
+        assert.ok(Math.abs(a) < half - 1 && Math.abs(b) < deep, `робот ${i} за стеной`);
+        const gap = Math.abs(b - t.LINES[line].b);
+        assert.ok(gap > 0.9 && gap < t.ARM.fore + t.ARM.upper + 0.4, `робот ${i} не достаёт до линии: ${gap.toFixed(2)}`);
+        t.ROBOTS.slice(i + 1).forEach((o, k) => assert.ok(Math.hypot(o.a - a, o.b - b) > 0.8, `роботы ${i} и ${i + 1 + k} слиплись`));
+    });
+});
+
+test('Шэньчжэнь: рой собирает три фигуры одним числом дронов', () => {
+    const t = mods.shenzhen;
+    const figures = t.showFigures(420);
+    assert.equal(figures.length, 3);
+    figures.forEach((pts, k) => {
+        assert.equal(pts.length, 420);
+        pts.forEach((p) => assert.ok(p.length === 3 && p.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.05), `фигура ${k}: ${p}`));
+    });
+    // Птица расправила крылья на всю ширину, у слова две половины
+    const xs = figures[0].map(([x]) => x);
+    assert.ok(Math.max(...xs) > 0.9 && Math.min(...xs) < -0.9, 'крылья сложены');
+    assert.ok(figures[1].some(([x]) => x < -0.3) && figures[1].some(([x]) => x > 0.3), 'слово не поместилось');
+});
+
+test('Шэньчжэнь: надписи помещаются в свои места, иероглифы все на месте', () => {
+    const { signs, han } = mods;
+    const cells = Object.entries(signs.CELLS);
+    cells.forEach(([name, [x, y, w, h]], i) => {
+        assert.ok(x >= 0 && y >= 0 && x + w <= signs.SIGNS[0] && y + h <= signs.SIGNS[1], `${name} за краем холста`);
+        cells.slice(i + 1).forEach(([other, [a, b, c, d]]) => assert.ok(x + w <= a || a + c <= x || y + h <= b || b + d <= y, `${name} налезает на ${other}`));
+    });
+    [...signs.SLOGAN.replace(' ', ''), ...'深圳制造鹏城无信号'].forEach((sign) => {
+        assert.ok(han.HANZI[sign], `нет знака ${sign}`);
+        han.hanziStrokes(sign, 0, 0, 100, 100).flat().forEach(([x, y]) => assert.ok(x >= 0 && x <= 100 && y >= 0 && y <= 100, `${sign} за клеткой`));
+    });
+});
+
+test('Шэньчжэнь: формы целы и вывернуты наружу', () => {
+    const t = mods.shenzhen;
+    const forms = {
+        город: t.cityGeometry(t.planCity()), причал: t.quayGeometry(), отмель: t.bankGeometry(), станция: t.powerGeometry(), кран: t.craneGeometry(), стрела: t.boomGeometry(), каретка: t.trolleyGeometry(), захват: t.spreaderGeometry(), козловой: t.gantryGeometry(),
+        контейнер: t.containerGeometry(), судно: t.shipGeometry(), буксир: t.tugGeometry(), рейд: t.farShipGeometry(), цех: t.hallGeometry(), робот: t.robotGeometry(), телевизор: t.tvGeometry(), доска: t.noticeGeometry(), вещи: t.propsGeometry(),
+        платформа: t.agvGeometry(), тягач: t.truckGeometry(), тележка: t.amrGeometry(), тачка: t.cartGeometry(), сампан: t.sampanGeometry(), дрон: t.droneGeometry(), ветряк: t.turbineGeometry(), лопасти: t.bladesGeometry(), крыша: t.solarGeometry(), мангр: t.mangroveGeometry(1, false),
+    };
+    Object.entries(forms).forEach(([name, geo]) => sound(geo, name));
+    [t.landGeometry(false), t.signsGeometry(), t.noticeBoardGeometry()].forEach((geo) => Object.values(geo.attributes).forEach((a) => assert.ok(a.array.every(Number.isFinite), 'NaN')));
+    ['город', 'станция', 'каретка', 'захват', 'контейнер', 'судно', 'буксир', 'рейд', 'робот', 'телевизор', 'платформа', 'тягач', 'тележка', 'тачка', 'дрон', 'ветряк', 'лопасти'].forEach((name) => assert.ok(volume(forms[name]) > 0.005, `${name}: вывернута наизнанку`));
 });

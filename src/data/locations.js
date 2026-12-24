@@ -140,7 +140,7 @@ export const CITY_LOCATIONS = [
         accent: '#9dff8a',
         horizon: '#8d8f86',
         factors: ['ecology', 'manufacturing', 'automation', 'connectivity'],
-        shot: { pos: [42, 32, 58], look: [4, 6, -12], fov: 48 },
+        shot: { pos: [0, 21, 46], look: [1.5, 10.5, -24], fov: 50, polar: 0.49, near: 60, far: 76, around: [-0.28, 0.28], aperture: 0.0003 },
     },
     {
         id: 'cairo',

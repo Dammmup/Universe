@@ -22,9 +22,9 @@ export const WORLD = `#include <project_vertex>
  * env и common — величины и функции города (нужны skyAt, uSunDir, uSunCol,
  * uTime, uNoise), dark — имя uniform-а, который гасит свет, paint — что ещё
  * сделать с цветом, light — что добавить к свечению, когда цвет уже известен,
- * key — имя города для кеша программ.
+ * air — чем город заменяет обычный туман, key — его имя для кеша программ.
  */
-export function thingMaterial({ key, env, common, dark, paint = '', light = '', form = '', rough = 0.75, metal = 0, side = THREE.FrontSide }) {
+export function thingMaterial({ key, env, common, dark, paint = '', light = '', air = '', form = '', rough = 0.75, metal = 0, side = THREE.FrontSide }) {
     env.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal, vertexColors: true, side });
     const people = form === 'people';
@@ -101,8 +101,36 @@ export function thingMaterial({ key, env, common, dark, paint = '', light = '', 
                 }` : ''}
                 ${light}`)
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += thingGlow;');
+        if (air) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', air);
     };
-    material.customProgramCacheKey = () => [key, 'thing', form, dark, paint, light].join('-');
+    material.customProgramCacheKey = () => [key, 'thing', form, dark, paint, light, air].join('-');
+    return material;
+}
+
+/**
+ * MeshStandard, у которого цвет, нормаль, шероховатость и свечение считает
+ * body: пишет в diffuseColor.rgb, mN, mRough, mGlow. begin двигает вершину,
+ * pass передаёт атрибуты, vertex — что ещё объявить вершинному шейдеру,
+ * common — функции города, extra — свои, air — замена обычному туману.
+ */
+export function surfaceMaterial(options, { key, env, common, vertex = '', attributes = '', varyings = '', begin = '', pass = '', extra = '', uniforms = '', body, air = '' }) {
+    env.uNoise.value = noiseTexture();
+    const material = new THREE.MeshStandardMaterial(options);
+    material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, env);
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>\nuniform float uTime;\n${vertex}\nvarying vec3 vW;\nvarying vec3 vWN;\n${attributes}\n${varyings}`)
+            .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWN = normal;\n${begin}`)
+            .replace('#include <project_vertex>', `${WORLD}\n${pass}`);
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${common}\n${uniforms}\n${extra}\nvarying vec3 vW;\nvarying vec3 vWN;\n${varyings}\nvec3 mGlow;\nvec3 mN;\nfloat mRough;`)
+            .replace('#include <color_fragment>', `#include <color_fragment>\nmGlow = vec3(0.0);\nmN = normalize(vWN);\nmRough = 0.8;\n${body}`)
+            .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mRough;')
+            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(mN, 0.0)).xyz);')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += mGlow;');
+        if (air) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', air);
+    };
+    material.customProgramCacheKey = () => key;
     return material;
 }
 
