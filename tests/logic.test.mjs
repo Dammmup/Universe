@@ -34,6 +34,7 @@ before(async () => {
         ocean: await load('/src/lib/oceanForms.js'),
         alpine: await load('/src/lib/alpineForms.js'),
         boreal: await load('/src/lib/borealForms.js'),
+        jungle: await load('/src/lib/jungleForms.js'),
     });
 });
 
@@ -486,6 +487,52 @@ test('Тайга: лес на суше, лось на мели, огонь об�
 test('Тайга: формы без пустых вершин', () => {
     const { aspenGeometry, logGeometry, mooseGeometry, mushroomGeometry, shrubGeometry, spruceGeometry, woodsGeometry } = mods.boreal;
     [woodsGeometry(40), ...[0, 0.5, 1].map((d) => spruceGeometry(1, d)), aspenGeometry(1, 0), aspenGeometry(1, 1), shrubGeometry(1), logGeometry(), mooseGeometry(), mushroomGeometry(true), mushroomGeometry(false)].forEach((geo) => {
+        ['position', 'normal', 'color'].filter((name) => geo.attributes[name]).forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
+});
+
+test('Джунгли: лес на суше, засуха обнажает дно, пила оставляет лес вокруг', () => {
+    const { BRIDGE, CUT, CUT_EDGE, DOZER, DROUGHT, KAPOK, cutAt, plantWilds, river, strewWilds, wildsHeight, wildsTexture } = mods.jungle;
+    // Обе густоты: лёгкий режим и полный сажают лес по-разному
+    [3.3, 3.9].forEach((step) => {
+        const trees = plantWilds({ step });
+        assert.ok(trees.length > 1500, `лес редкий: ${trees.length}`);
+        assert.ok(trees.every((t) => river(t.x, t.z) < 0 && t.y > -0.2), 'дерево в реке');
+        assert.ok(trees.every((t) => Math.hypot(t.x - KAPOK.x, t.z - KAPOK.z) > 3), 'дерево внутри сейбы');
+        ['tree', 'palm'].forEach((kind) => assert.ok(trees.some((t) => t.kind === kind)));
+        const felled = trees.filter((t) => t.cut < CUT_EDGE).length;
+        assert.ok(felled > 100 && felled < trees.length / 3, `падает ${felled}`);
+    });
+    assert.ok(river(BRIDGE.x, BRIDGE.z) > 0 && river(KAPOK.x, KAPOK.z) < -0.1);
+    assert.ok(cutAt(CUT.x, CUT.z) < 0.3 && cutAt(DOZER.x, DOZER.z) < CUT_EDGE, 'бульдозер стоит в лесу');
+    assert.ok(cutAt(KAPOK.x, KAPOK.z) > CUT_EDGE, 'сейбу спилят');
+
+    // В засуху часть дна выходит из воды, но река не пропадает
+    let bed = 0;
+    let dry = 0;
+    for (let x = -20; x < 40; x += 1) {
+        for (let z = -60; z < 36; z += 2) {
+            const h = wildsHeight(x, z);
+            if (h > 0) continue;
+            bed += 1;
+            if (h > DROUGHT) dry += 1;
+        }
+    }
+    assert.ok(dry / bed > 0.15 && dry / bed < 0.8, `обсохло ${Math.round((dry / bed) * 100)}%`);
+    assert.ok(strewWilds(1, 30, [-9, 5.5, 4, 19], 0.95, (w) => w > 0.06).length === 30, 'в заводи тесно кувшинкам');
+    assert.equal(wildsTexture(plantWilds({ step: 9 }), 48).image.data.length, 48 * 48 * 4);
+});
+
+test('Джунгли: формы без пустых вершин', () => {
+    const j = mods.jungle;
+    const forms = [
+        j.wildsGeometry(40), ...[0, 0.5, 1].map((d) => j.canopyGeometry(1, d)), j.kapokGeometry(0), j.kapokGeometry(1), j.acaiGeometry(1, 0), j.acaiGeometry(1, 1),
+        j.fernGeometry(1), j.broadleafGeometry(1, true), j.broadleafGeometry(2, false), j.thicketGeometry(1, 1), j.curtainGeometry(1), j.lianaGeometry(), j.lilypadGeometry(),
+        j.bloomGeometry([[5, 0.3, 0.5, '#ffffff']]), j.jaguarGeometry(), j.capybaraGeometry(), j.caimanGeometry(), j.macawGeometry(true),
+    ];
+    forms.forEach((geo) => {
         ['position', 'normal', 'color'].filter((name) => geo.attributes[name]).forEach((name) => {
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });

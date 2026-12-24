@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, noise2, ridged } from './noise';
 import { seededRandom } from './geo';
+import { grower, spreadGround, unit } from './foliage';
 import { sculptor } from './sculpt';
 
 /** Формы тайги: земля и озеро, ели, осины, грибница, лось. */
@@ -53,21 +54,7 @@ export const fireAt = (x, z) => Math.hypot(x - FIRE.x, (z - FIRE.z) * 1.15) / FI
     // Двор сруба расчищен: огонь обходит его стороной
     + ramp(9, 4, Math.hypot(x - CABIN.x, z - CABIN.z)) * 0.8;
 
-export function woodsGeometry(segments) {
-    const geo = new THREE.PlaneGeometry(2, 2, segments, segments);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position;
-    const half = 150;
-    const spread = (t) => Math.sign(t) * half * (0.26 * Math.abs(t) + 0.74 * Math.abs(t) ** 2.4);
-    for (let i = 0; i < pos.count; i += 1) {
-        const x = spread(pos.getX(i));
-        const z = spread(pos.getZ(i)) + 2;
-        pos.setXYZ(i, x, woodsHeight(x, z), z);
-    }
-    geo.deleteAttribute('uv');
-    geo.computeVertexNormals();
-    return geo;
-}
+export const woodsGeometry = (segments) => spreadGround(segments, woodsHeight);
 
 // ─── Расстановка леса ───────────────────────────────────────────────────────
 
@@ -215,44 +202,6 @@ export function myceliumTexture(nodes, n = 512) {
 }
 
 // ─── Деревья ────────────────────────────────────────────────────────────────
-
-/** Копит треугольники дерева: место, нормаль, цвет и метку листа (u, v, вид). */
-function grower() {
-    const position = [];
-    const normal = [];
-    const color = [];
-    const leaf = [];
-    const push = (p, n, tone, l) => { position.push(...p); normal.push(...n); color.push(tone, tone, tone); leaf.push(...l); };
-    return {
-        quad(a, b, c, d, n, tones, la, lb, lc, ld) {
-            push(a, n, tones[0], la); push(b, n, tones[0], lb); push(c, n, tones[1], lc);
-            push(a, n, tones[0], la); push(c, n, tones[1], lc); push(d, n, tones[1], ld);
-        },
-        /** Ствол или сук: сужающаяся труба. kind 0 — кора, 3 — береста. */
-        tube(points, radii, sides, kind, tone = 1) {
-            for (let i = 0; i < points.length - 1; i += 1) {
-                for (let s = 0; s < sides; s += 1) {
-                    const at = (j, q) => {
-                        const a = (q / sides) * Math.PI * 2;
-                        return [[points[j][0] + Math.cos(a) * radii[j], points[j][1], points[j][2] + Math.sin(a) * radii[j]], [Math.cos(a), 0.12, Math.sin(a)], tone, [q / sides, points[j][1], kind]];
-                    };
-                    const [a, b, c, d] = [at(i, s), at(i, s + 1), at(i + 1, s + 1), at(i + 1, s)];
-                    [a, c, b, a, d, c].forEach((v) => push(...v));
-                }
-            }
-        },
-        done() {
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-            geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-            geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-            geo.setAttribute('aLeaf', new THREE.Float32BufferAttribute(leaf, 3));
-            return geo;
-        },
-    };
-}
-
-const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((q) => q / l); };
 
 /**
  * Ель: мутовки поникших лап вокруг ствола. Каждая лапа — изогнутая лента,

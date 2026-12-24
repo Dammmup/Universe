@@ -27,7 +27,7 @@ export const NATURE_LOCATIONS = [
         accent: '#5fe07a',
         horizon: '#9fb8a0',
         factors: ['photosynthesis', 'tropicalRain', 'canopy', 'wildlife'],
-        shot: { pos: [0, 26, 46], look: [0, 4, -8], fov: 48 },
+        shot: { pos: [-3, 3.7, 37], look: [2.6, 4.6, -6], fov: 52, polar: 0.505, near: 26, far: 47, around: [-0.3, 0.22], aperture: 0.0004 },
     },
     {
         id: 'taiga',
