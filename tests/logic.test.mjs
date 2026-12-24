@@ -33,6 +33,7 @@ before(async () => {
         arctic: await load('/src/lib/arcticForms.js'),
         ocean: await load('/src/lib/oceanForms.js'),
         alpine: await load('/src/lib/alpineForms.js'),
+        boreal: await load('/src/lib/borealForms.js'),
     });
 });
 
@@ -452,6 +453,40 @@ test('Горы: формы без пустых вершин', () => {
     const { boulderGeometry, buildRange, flowerGeometry, llamaGeometry, rangeGeometry, tuftGeometry } = mods.alpine;
     [rangeGeometry(buildRange(80), 40), boulderGeometry(1), flowerGeometry(), llamaGeometry(false), llamaGeometry(true), tuftGeometry(1)].forEach((geo) => {
         ['position', 'normal'].forEach((name) => {
+            assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
+        });
+    });
+});
+
+test('Тайга: лес на суше, лось на мели, огонь обходит сруб', () => {
+    const { CABIN, FIRE, LOG, MOOSE, fireAt, myceliumTexture, plantWoods, pond, woodsHeight, woodsTexture } = mods.boreal;
+    // Обе густоты: лёгкий режим и полный сажают лес по-разному
+    [2.3, 2.75].forEach((step) => {
+        const trees = plantWoods({ step });
+        assert.ok(trees.length > 1500, `лес редкий: ${trees.length}`);
+        assert.ok(trees.every((t) => pond(t.x, t.z) < 0 && t.y > 0), 'дерево в воде');
+        assert.ok(trees.every((t) => Math.hypot(t.x - CABIN.x, t.z - CABIN.z) > 3), 'дерево проросло сквозь сруб');
+        const gold = trees.filter((t) => t.gold).length / trees.length;
+        assert.ok(gold > 0.1 && gold < 0.4, `осин ${Math.round(gold * 100)}%`);
+        const burnt = trees.filter((t) => t.fire < 1.23).length;
+        assert.ok(burnt > 60 && burnt < trees.length / 3, `горит ${burnt}`);
+    });
+    assert.ok(woodsHeight(CABIN.x, CABIN.z) > 0.3 && woodsHeight(LOG.x, LOG.z) > 0.2);
+    const wade = woodsHeight(MOOSE.x, MOOSE.z);
+    assert.ok(wade < -0.15 && wade > -0.9, `лось на глубине ${wade.toFixed(2)}`);
+    assert.ok(fireAt(CABIN.x, CABIN.z) > 1.25, 'сруб сгорит');
+    assert.ok(fireAt(FIRE.x, FIRE.z) < 0.3, 'очаг не загорается первым');
+
+    const map = woodsTexture(plantWoods({ step: 6 }), 48);
+    assert.equal(map.image.data.length, 48 * 48 * 4);
+    const web = myceliumTexture([{ x: 0, z: 20 }, { x: 4, z: 22 }, { x: 1, z: 26 }], 128);
+    assert.ok(web.userData.links === 3 && web.image.data.some((v) => v > 120), 'грибница не сплелась');
+});
+
+test('Тайга: формы без пустых вершин', () => {
+    const { aspenGeometry, logGeometry, mooseGeometry, mushroomGeometry, shrubGeometry, spruceGeometry, woodsGeometry } = mods.boreal;
+    [woodsGeometry(40), ...[0, 0.5, 1].map((d) => spruceGeometry(1, d)), aspenGeometry(1, 0), aspenGeometry(1, 1), shrubGeometry(1), logGeometry(), mooseGeometry(), mushroomGeometry(true), mushroomGeometry(false)].forEach((geo) => {
+        ['position', 'normal', 'color'].filter((name) => geo.attributes[name]).forEach((name) => {
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });
     });

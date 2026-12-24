@@ -2,11 +2,10 @@ import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { fbm, noise2, ridged } from '../../lib/noise';
+import { fbm, noise2 } from '../../lib/noise';
 import {
     Atmosphere,
     Flock,
-    Flow,
     GlowLight,
     InstancedSet,
     Marker,
@@ -185,153 +184,6 @@ export function Jungle() {
             <Marker id="tropicalRain" position={[4, 21, -22]} color="#9fd4ff" reverseColor="#ffcc70" />
             <Marker id="canopy" position={[18, 14, -16]} color="#8dffa0" reverseColor="#ff8a5a" />
             <Marker id="wildlife" position={[-18, 13, 8]} color="#ffd36b" reverseColor="#9aa0aa" />
-        </group>
-    );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// ТАЙГА
-// ═══════════════════════════════════════════════════════════════════════════
-
-const LAKE = { x: -12, z: -6, r: 13 };
-const FIRE = { x: 20, z: -14, r: 15 };
-
-function taigaHeight(x, z) {
-    let y = 1.2 + fbm(x * 0.04, z * 0.04, 4, 21) * 3.5;
-    y += Math.max(0, -z - 30) * 0.35 * (0.6 + ridged(x * 0.03, z * 0.03, 3, 4));
-    const d = Math.hypot((x - LAKE.x) * 0.8, z - LAKE.z);
-    y = lerp(y, -2.2, smoothstep(LAKE.r, LAKE.r * 0.55, d));
-    return y;
-}
-
-const fireMask = (x, z) => smoothstep(FIRE.r, FIRE.r * 0.45, Math.hypot(x - FIRE.x, (z - FIRE.z) * 1.2) + noise2(x * 0.2, z * 0.2, 7) * 3);
-
-export function Taiga() {
-    const winter = useReversed('seasons');
-    const severed = useReversed('mycelium');
-    const scattered = useReversed('migration');
-    const burning = useReversed('fireCycle');
-
-    const pineGeo = useMemo(() => mergeParts([
-        { geo: new THREE.CylinderGeometry(0.1, 0.18, 1.6, 6), color: '#4a3524', pos: [0, 0.8, 0] },
-        { geo: new THREE.ConeGeometry(1.25, 2.4, 11), color: '#ffffff', pos: [0, 2.3, 0], shade: [0.5, 1.05] },
-        { geo: new THREE.ConeGeometry(0.95, 2.0, 11), color: '#f2fff2', pos: [0, 3.5, 0], shade: [0.55, 1.1] },
-        { geo: new THREE.ConeGeometry(0.6, 1.7, 9), color: '#e6f8e6', pos: [0, 4.6, 0], shade: [0.6, 1.15] },
-    ]), []);
-    const charredGeo = useMemo(() => mergeParts([
-        { geo: new THREE.CylinderGeometry(0.06, 0.16, 4.2, 5), color: '#ffffff', pos: [0, 2.1, 0] },
-        { geo: new THREE.CylinderGeometry(0.02, 0.05, 1.4, 4), color: '#ffffff', pos: [0.35, 3.1, 0], rot: [0, 0, -0.9] },
-    ]), []);
-    const mat = useVertexMaterial({ roughness: 0.9 }, { sway: 0.8 });
-
-    const { pines, charred, roots } = useMemo(() => {
-        const rand = seededRandom(0x7a16a);
-        const pines = [];
-        const charred = [];
-        scatter(rand, 1100, [-68, 68], [-68, 26], (x, z) => taigaHeight(x, z) > 0.4).forEach(([x, z]) => {
-            const k = 0.7 + rand() * 0.7;
-            const y = taigaHeight(x, z) - 0.1;
-            const green = new THREE.Color().setHSL(0.36 + rand() * 0.06, 0.4 + rand() * 0.15, 0.14 + rand() * 0.08);
-            const snowy = new THREE.Color().setHSL(0.55, 0.12, 0.72 + rand() * 0.12);
-            const inFire = fireMask(x, z) > 0.35;
-            const d = inFire ? 1 - fireMask(x, z) : rand();
-            pines.push({ p: [x, y, z], s: [k, k * (0.9 + rand() * 0.3), k], r: rand() * 6.28, c: green, c2: snowy, d, inFire });
-            if (inFire) charred.push({ p: [x, y, z], s: [k, k, k], r: rand() * 6.28, c: '#1c1814', d });
-        });
-        // Грибница: связи между соседними деревьями у земли
-        const nodes = pines.filter((_, i) => i % 3 === 0 && Math.abs(pines[i].p[0]) < 34 && pines[i].p[2] > -30);
-        const roots = [];
-        nodes.forEach((a, i) => {
-            for (let j = i + 1; j < nodes.length; j += 1) {
-                const b = nodes[j];
-                const dist = Math.hypot(a.p[0] - b.p[0], a.p[2] - b.p[2]);
-                if (dist < 5.5) {
-                    roots.push([a.p[0], a.p[1] + 0.25, a.p[2]], [b.p[0], b.p[1] + 0.25, b.p[2]]);
-                }
-            }
-        });
-        return { pines, charred, roots };
-    }, []);
-
-    const rootGeo = useMemo(() => new THREE.BufferGeometry().setFromPoints(roots.map((p) => new THREE.Vector3(...p))), [roots]);
-    const rootPaths = useMemo(() => {
-        const paths = [];
-        for (let i = 0; i < roots.length; i += 6) paths.push([roots[i], roots[i + 1]]);
-        return paths;
-    }, [roots]);
-    const rootMat = useRef();
-    const rootColor = useMemo(() => new THREE.Color(), []);
-    useFrame((state, delta) => {
-        const m = rootMat.current;
-        if (!m) return;
-        const k = 1 - Math.exp(-Math.min(delta, 0.1) * 1.2);
-        rootColor.set(severed ? '#5a2020' : '#7dffcf');
-        m.color.lerp(rootColor, k);
-        const target = severed ? 0.12 : 0.32 + Math.sin(state.clock.elapsedTime * 1.6) * 0.1;
-        m.opacity += (target - m.opacity) * k;
-    });
-
-    const paint = (x, z, y, slope, c) => {
-        const n = fbm(x * 0.2, z * 0.2, 2, 3);
-        if (y < -0.3) {
-            c.base.set('#4a4a3c');
-            c.alt.set('#dfe8f0');
-        } else if (slope > 0.9) {
-            c.base.setHSL(0.1, 0.1, 0.3 + n * 0.05);
-            c.alt.setHSL(0.58, 0.1, 0.72);
-        } else {
-            c.base.setHSL(0.2 + n * 0.05, 0.35, 0.18 + n * 0.05);
-            c.alt.setHSL(0.58, 0.14, 0.86 + n * 0.05);
-        }
-        c.region.setHSL(0.05, 0.15, 0.07 + n * 0.03);
-        return fireMask(x, z);
-    };
-
-    return (
-        <group>
-            <Atmosphere
-                sky={{
-                    top: winter ? '#8a9bb0' : '#5f8fc0',
-                    horizon: burning ? '#d09a6c' : (winter ? '#d6dde6' : '#c9d6df'),
-                    bottom: '#4a5058',
-                    sunColor: burning ? '#ff9a4a' : '#ffe6c2',
-                    sunDir: [-0.5, 0.32, -0.8],
-                    haze: burning ? 2 : 1,
-                }}
-                fog={{
-                    color: burning ? '#b88a66' : (winter ? '#d2d9e2' : '#bccad4'),
-                    near: winter ? 20 : 34,
-                    far: burning ? 110 : (winter ? 100 : 150),
-                }}
-                sun={{ position: [-32, 30, -40], color: burning ? '#ffb070' : (winter ? '#dfe8ff' : '#ffe8cc'), intensity: winter ? 1.6 : 2.3 }}
-                hemi={{ sky: winter ? '#e6eeff' : '#cfe0ff', ground: winter ? '#9aa4b0' : '#2e3a22', intensity: winter ? 1.0 : 0.7 }}
-            />
-
-            <Terrain height={taigaHeight} paint={paint} blend={winter ? 1 : 0} blend2={burning ? 1 : 0} speed={0.7} />
-            <Water level={0} color={winter ? '#e4edf5' : '#2c4a5a'} amp={winter ? 0 : 0.08} choppy={winter ? 0 : 0.4} opacity={winter ? 1 : 0.9} roughness={winter ? 0.5 : 0.06} />
-
-            <InstancedSet geometry={pineGeo} material={mat} items={pines} blend={winter ? 1 : 0} hidden={burning} hideFilter={(t) => t.inFire} speed={0.6} />
-            <InstancedSet geometry={charredGeo} material={mat} items={charred} hidden={!burning} speed={0.6} />
-
-            {/* Грибница: светящаяся сеть под подстилкой, по ней бегут импульсы */}
-            <lineSegments geometry={rootGeo} raycast={() => null}>
-                <lineBasicMaterial ref={rootMat} color="#7dffcf" transparent opacity={0.3} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} />
-            </lineSegments>
-            <Flow paths={rootPaths} count={140} speed={severed ? 0 : 0.05} amount={severed ? 0 : 1} color="#b8ffe6" size={0.32} spread={0} loop={false} seed={11} />
-
-            <Flock count={17} formation="v" center={[-4, 19, -14]} radius={[34, 16]} scattered={scattered} color="#2b2d30" size={0.75} seed={4} />
-
-            <Particles mode="fall" count={1600} area={[90, 30, 70]} center={[0, 14, -10]} size={0.22} speed={2.2} wind={1.2} color="#ffffff" amount={winter ? 1 : 0} additive={false} opacity={0.9} />
-
-            {/* Верховой пожар: пламя, дым и оранжевый свет на склонах */}
-            <Particles mode="rise" count={500} area={[26, 9, 22]} center={[FIRE.x, 5, FIRE.z]} size={0.55} speed={3.5} color="#ff8a2a" amount={burning ? 1 : 0} opacity={0.9} seed={7} />
-            <Particles mode="rise" count={160} area={[34, 26, 30]} center={[FIRE.x - 4, 16, FIRE.z - 6]} size={7} speed={2} wind={-3} color="#4a4038" amount={burning ? 1 : 0} opacity={0.22} additive={false} seed={9} />
-            <GlowLight position={[FIRE.x, 5, FIRE.z]} color="#ff7a2a" intensity={180} distance={50} on={burning} flicker={1} />
-
-            <Marker id="seasons" position={[-8, 14, -22]} color="#cfe6ff" reverseColor="#ffffff" />
-            <Marker id="mycelium" position={[3, 3, 10]} color="#7dffcf" reverseColor="#ff6a5a" />
-            <Marker id="migration" position={[-16, 19, -4]} color="#b8dcff" reverseColor="#ffb870" />
-            <Marker id="fireCycle" position={[20, 10, -10]} color="#9dffb4" reverseColor="#ff7a3a" />
         </group>
     );
 }

@@ -37,7 +37,7 @@ export const NATURE_LOCATIONS = [
         accent: '#8fd0b4',
         horizon: '#a9b8c4',
         factors: ['seasons', 'mycelium', 'migration', 'fireCycle'],
-        shot: { pos: [2, 12, 34], look: [0, 3, 0], fov: 48 },
+        shot: { pos: [1.5, 3.9, 33], look: [0.5, 4.4, -6], fov: 50, polar: 0.505, near: 22, far: 43, around: [-0.3, 0.3], aperture: 0.0004 },
     },
     {
         id: 'desert',

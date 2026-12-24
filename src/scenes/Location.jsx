@@ -3,7 +3,8 @@ import { useStore } from '../store';
 import { Arctic } from './locations/Arctic';
 import { Ocean } from './locations/Ocean';
 import { Mountains } from './locations/Mountains';
-import { Desert, Jungle, Taiga } from './locations/NatureLocations';
+import { Taiga } from './locations/Taiga';
+import { Desert, Jungle } from './locations/NatureLocations';
 import { Amsterdam, Cairo, Dubai, Mumbai, NewYork, Shenzhen, Tokyo } from './locations/CityLocations';
 
 const SCENES = {
