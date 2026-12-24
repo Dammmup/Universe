@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useStore } from '../store';
-import { Arctic, Desert, Jungle, Mountains, Ocean, Taiga } from './locations/NatureLocations';
+import { Arctic } from './locations/Arctic';
+import { Ocean } from './locations/Ocean';
+import { Desert, Jungle, Mountains, Taiga } from './locations/NatureLocations';
 import { Amsterdam, Cairo, Dubai, Mumbai, NewYork, Shenzhen, Tokyo } from './locations/CityLocations';
 
 const SCENES = {
@@ -20,6 +22,23 @@ const SCENES = {
 };
 
 /**
+ * При уходе освобождает видеопамять местности. Формы и материалы диорамы
+ * создают сами, а не разметкой, поэтому React их за собой не убирает.
+ * Освободить дважды или общее — не страшно: three загрузит его заново.
+ */
+function Place({ children }) {
+    const ref = useRef();
+    useLayoutEffect(() => {
+        const root = ref.current;
+        return () => root.traverse((o) => {
+            o.geometry?.dispose();
+            [o.material].flat().forEach((m) => m?.dispose());
+        });
+    }, []);
+    return <group ref={ref}>{children}</group>;
+}
+
+/**
  * Диорама выбранной локации мезо-уровня. Сама смена накрыта вуалью
  * (store.enterLocation), поэтому сцена просто подменяется целиком: key
  * гарантирует, что прежняя местность размонтируется со всеми своими ресурсами.
@@ -28,5 +47,5 @@ export default function Location() {
     const id = useStore((s) => s.location);
     const Scene = SCENES[id];
     if (!Scene) return null;
-    return <Scene key={id} />;
+    return <Place key={id}><Scene /></Place>;
 }

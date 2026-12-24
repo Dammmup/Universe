@@ -71,12 +71,43 @@ uniform float uSunSize;
 uniform float uStars;
 uniform float uHaze;
 uniform float uTime;
+uniform float uMoon;
 varying vec3 vDir;
 
 float hash(vec3 p) {
     p = fract(p * 0.3183099 + 0.1);
     p *= 17.0;
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float vnoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+        mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
+        f.z);
+}
+
+/**
+ * Слой звёзд: круглые точки размером с пиксель, а не квадраты сетки. Ярких
+ * мало, тусклых много, цвет — от голубого до янтарного.
+ */
+vec3 starLayer(vec3 d, float scale, float rare) {
+    vec3 p = d * scale;
+    vec3 id = floor(p);
+    float pick = hash(id);
+    if (pick < rare) return vec3(0.0);
+    float r1 = hash(id + 17.3);
+    float r2 = hash(id + 41.7);
+    vec3 c = normalize(id + 0.3 + 0.4 * vec3(r1, r2, hash(id + 5.1)));
+    float px = max(length(fwidth(d)), 1e-5) * 0.5;
+    vec3 off = d - c;
+    float glow = exp(-dot(off, off) / (px * px));
+    float power = 0.12 + 2.6 * pow(r1, 9.0);
+    power *= 0.8 + 0.2 * sin(uTime * (1.5 + r2 * 3.0) + r1 * 90.0);
+    return mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.86, 0.68), r2 * r2) * glow * power;
 }
 
 void main() {
@@ -88,14 +119,32 @@ void main() {
 
     // Солнце: диск, ореол и широкая дымка вокруг
     float s = max(dot(d, normalize(uSunDir)), 0.0);
-    col += uSunColor * (pow(s, 1400.0 / uSunSize) * 5.0 + pow(s, 24.0) * 0.4 + pow(s, 3.0) * 0.18 * uHaze);
+    col += uSunColor * (pow(s, 1400.0 / uSunSize) * 5.0 * (1.0 - uMoon) + pow(s, 24.0) * 0.4 + pow(s, 3.0) * 0.18 * uHaze);
 
     // Звёзды гаснут к горизонту, где их съедает дымка
-    vec3 cell = floor(d * 720.0);
-    float st = hash(cell);
-    float star = step(0.9982, st) * smoothstep(0.02, 0.3, h) * uStars;
-    star *= 0.55 + 0.45 * sin(uTime * 1.7 + st * 90.0);
-    col += vec3(0.9, 0.95, 1.0) * star * 1.6;
+    if (uStars > 0.01 && h > 0.0) {
+        vec3 sky = starLayer(d, 80.0, 0.975) + starLayer(d, 190.0, 0.975) * 0.4;
+        // Млечный Путь: полоса далёких звёзд с тёмными прожилками пыли
+        float across = dot(d, vec3(0.62, 0.35, 0.70));
+        float band = exp(-across * across * 26.0);
+        if (band > 0.02) {
+            float cloud = vnoise(d * 5.0) * 0.5 + vnoise(d * 11.0) * 0.3 + vnoise(d * 26.0) * 0.2;
+            float dust = smoothstep(0.42, 0.62, vnoise(d * 7.0 + 9.0) * 0.6 + vnoise(d * 17.0) * 0.4)
+                * exp(-across * across * 110.0);
+            sky += vec3(0.075, 0.080, 0.105) * band * smoothstep(0.2, 0.75, cloud) * (1.0 - dust * 0.8);
+            sky += starLayer(d, 330.0, 0.90) * band * 0.45;
+        }
+        col += sky * smoothstep(0.0, 0.22, h) * uStars;
+    }
+
+    // Луна: диск с морями вместо размытого пятна
+    if (uMoon > 0.01) {
+        float ang = acos(min(s, 1.0));
+        float disk = smoothstep(0.0206, 0.0196, ang) * uMoon;
+        float seas = vnoise(d * 95.0) * 0.65 + vnoise(d * 210.0) * 0.35;
+        col = mix(col, vec3(0.95, 0.93, 0.88) * mix(0.75, 2.1, smoothstep(0.25, 0.7, seas)), disk);
+        col += vec3(0.42, 0.5, 0.66) * (exp(-ang * 26.0) * 0.30 + exp(-ang * 6.0) * 0.05) * uMoon * (1.0 - disk);
+    }
 
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -115,6 +164,7 @@ export function SkyDome({
     sunSize = 1,
     stars = 0,
     haze = 1,
+    moon = 0,
     speed = 1.1,
 }) {
     const matRef = useRef();
@@ -128,6 +178,7 @@ export function SkyDome({
         uStars: { value: stars },
         uHaze: { value: haze },
         uTime: { value: 0 },
+        uMoon: { value: moon },
     }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const targets = useMemo(() => ({
@@ -151,6 +202,7 @@ export function SkyDome({
         uniforms.uSunSize.value = damp(uniforms.uSunSize.value, sunSize, speed, dt);
         uniforms.uStars.value = damp(uniforms.uStars.value, stars, speed, dt);
         uniforms.uHaze.value = damp(uniforms.uHaze.value, haze, speed, dt);
+        uniforms.uMoon.value = damp(uniforms.uMoon.value, moon, speed, dt);
         uniforms.uTime.value = state.clock.elapsedTime;
     });
 
@@ -198,14 +250,17 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
                     uStars: { value: 0 },
                     uHaze: { value: 1 },
                     uTime: { value: 0 },
+                    uMoon: { value: 0 },
                 },
             });
-            envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), material));
+            const dome = new THREE.SphereGeometry(10, 32, 16);
+            envScene.add(new THREE.Mesh(dome, material));
             const pmrem = new THREE.PMREMGenerator(gl);
             target = pmrem.fromScene(envScene, 0.02);
             scene.environment = target.texture;
             scene.environmentIntensity = 0.55;
             pmrem.dispose();
+            dome.dispose();
             material.dispose();
         }, 900);
         return () => {
@@ -934,20 +989,6 @@ export function Flow({
                 blending={THREE.AdditiveBlending}
             />
         </points>
-    );
-}
-
-/** Тонкая светящаяся линия маршрута — дороги, пути, течения. */
-export function PathLine({ points, color = '#ffffff', opacity = 0.25 }) {
-    const geometry = useMemo(() => {
-        const geo = new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(...p)));
-        return geo;
-    }, [points]);
-    useEffect(() => () => geometry.dispose(), [geometry]);
-    return (
-        <line geometry={geometry} raycast={() => null}>
-            <lineBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
-        </line>
     );
 }
 
