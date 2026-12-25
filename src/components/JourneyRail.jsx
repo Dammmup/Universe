@@ -45,12 +45,15 @@ export default function JourneyRail({ light = false, hidden = false }) {
     const stage = useStore((s) => s.stage);
     const busy = useStore((s) => !!s.shift || s.approachingEarth);
     const jumpTo = useStore((s) => s.jumpTo);
+    const location = useStore((s) => s.location);
     const counts = useCounts();
     // Где уже был — узел ярче; непосещённые слои приглушены
     const visited = useStore((s) => s.visited.stages);
 
     if (hidden) return null;
     const level = LEVELS[stage];
+    // Телефон боком: на картах это место занимают окна, а имя слоя есть внизу
+    const crowded = (stage === STAGE.NATURE || stage === STAGE.SOCIETY) && !location;
     const ink = light ? 'text-slate-700' : 'text-white/80';
     const muted = light ? 'text-slate-500' : 'text-white/45';
 
@@ -90,7 +93,7 @@ export default function JourneyRail({ light = false, hidden = false }) {
                                 }}
                             />
                             {current ? (
-                                <span className="flex flex-col leading-tight">
+                                <span className={`flex flex-col leading-tight ${crowded ? '[@media(max-height:520px)]:hidden' : ''}`}>
                                     <span className={`text-[11px] uppercase tracking-[0.25em] ${ink}`}>{lv.short}</span>
                                     {lv.power !== null && (
                                         <span className={`text-[10px] tracking-wider ${muted}`}>{scaleLabel(lv.power)}</span>

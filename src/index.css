@@ -24,9 +24,22 @@
   }
 }
 
+@layer components {
+  /* Стекло окна на карте: толстый край темнеет, сверху слева — мягкий блик
+     софтбокса, справа внизу — узкий рефлекс, как у шаров «Итога» */
+  .lens-glass {
+    background:
+      radial-gradient(38% 24% at 31% 17%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.10) 55%, transparent 72%),
+      radial-gradient(circle at 44% 43%, transparent 64%, rgba(196, 222, 255, 0.36) 74%, transparent 79%),
+      radial-gradient(circle at 50% 50%, transparent 56%, rgba(4, 8, 18, 0.40) 66%, rgba(4, 8, 18, 0.72) 71%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+}
+
 /* «Меньше движения»: окна не всплывают из глубины, а просто проявляются */
 @media (prefers-reduced-motion: reduce) {
-  .animate-rise-in {
+  .animate-rise-in,
+  .animate-lens-in {
     animation-name: fade-in;
   }
 

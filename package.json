@@ -14,7 +14,8 @@
         "preview": "vite preview",
         "textures": "node scripts/textures.mjs",
         "sun": "node scripts/build-sun.mjs",
-        "icons": "node scripts/icons.mjs"
+        "icons": "node scripts/icons.mjs",
+        "lenses": "node scripts/lenses.mjs"
     },
     "dependencies": {
         "@react-three/drei": "^9.122.0",

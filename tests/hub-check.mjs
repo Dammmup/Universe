@@ -33,7 +33,7 @@ await page.evaluate(() => {
 await page.waitForTimeout(3000);
 await page.screenshot({ path: 'tests/screenshots/hub-nature.png' });
 
-// Чип локации внизу ныряет в диораму
+// Окно места ныряет в диораму
 await page.getByRole('button', { name: 'Пустыня' }).click();
 // Первый вход компилирует чанк диорам — ждём состояние, а не фиксированное время
 await page.waitForFunction(() => {
@@ -46,7 +46,12 @@ const inDesert = await state();
 // Колесо назад — обратно на карту, а не в космос
 await page.mouse.move(720, 300);
 await page.mouse.wheel(0, -200);
-await page.waitForTimeout(3500);
+// Пока сходит вуаль, жесты не принимаются: ждём её, а не фиксированное время
+await page.waitForFunction(() => {
+    const s = window.realityStore.getState();
+    return !s.location && !s.shift;
+}, null, { timeout: 30000 });
+await page.waitForTimeout(700);
 const backOnMap = await state();
 
 // Вперёд из карты природы — к городам
@@ -56,7 +61,11 @@ await page.screenshot({ path: 'tests/screenshots/hub-society.png' });
 const society = await state();
 
 await page.getByRole('button', { name: 'Мумбаи' }).click();
-await page.waitForTimeout(3500);
+await page.waitForFunction(() => {
+    const s = window.realityStore.getState();
+    return s.location === 'mumbai' && !s.shift;
+}, null, { timeout: 30000 });
+await page.waitForTimeout(800);
 await page.evaluate(() => window.realityStore.getState().setActiveFactor('inequality'));
 await page.waitForTimeout(600);
 await page.screenshot({ path: 'tests/screenshots/hub-factor-modal.png' });

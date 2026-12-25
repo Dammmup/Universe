@@ -52,12 +52,6 @@ export function seededRandom(seed) {
     };
 }
 
-/** Направление на солнце для шейдеров и источников света. */
-export function sunDirection(elapsed, target = new THREE.Vector3(), nightSide = false) {
-    const t = elapsed * 0.055 + (nightSide ? Math.PI : 0);
-    return target.set(Math.cos(t), 0.32, Math.sin(t)).normalize();
-}
-
 /**
  * Точки дуги большого круга между двумя координатами, приподнятые над поверхностью.
  * Используется для торговых маршрутов и авиалиний между городами.

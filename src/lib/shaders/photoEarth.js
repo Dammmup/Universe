@@ -186,6 +186,7 @@ uniform float uVeg;      // 1 — сегодня
 uniform float uDesert;   // пыль поверх всего
 uniform float uOcean;    // жизнь океана
 uniform float uLights;   // огни городов
+uniform float uMoon;     // лунный свет на ночной стороне
 uniform float uSunlight; // яркость Солнца
 uniform float uFire;     // пожары
 uniform float uWind;     // 1 — обычное море, 0 — штиль
@@ -302,6 +303,9 @@ void main() {
     vec3 glow = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.83, 0.58), clamp(lamp * 1.4, 0.0, 1.0));
     lit += glow * lamp * alive * uLights * 6.5 * dark * (1.0 - water) * (1.0 - frost * 0.7) * mix(0.35, 1.0, shade);
 
+    // Лунный свет: ночная сторона не чёрная, материки едва угадываются
+    lit += albedo * vec3(0.022, 0.031, 0.050) * uMoon * smoothstep(0.10, -0.20, mu) * (0.35 + 0.65 * max(dot(N, V), 0.0));
+
     float ember = uFire > 0.0 ? smoothstep(0.80, 0.90, noise(vLocal * 52.0 + vec3(0.0, uTime * 0.05, 0.0))) : 0.0;
     lit += vec3(1.0, 0.27, 0.05) * ember * green * land * uFire * (0.3 + 0.7 * dark) * (0.7 + 0.3 * sin(uTime * 5.0 + n * 40.0));
 
@@ -315,6 +319,7 @@ uniform vec3 uSunDir;
 uniform float uSunlight;
 uniform float uAir;
 uniform float uDust;
+uniform float uMoon;
 varying vec2 vUv;
 varying vec3 vLocal;
 varying vec3 vPosW;
@@ -358,6 +363,17 @@ void main() {
     // Плотное облако серее снизу, тонкая вуаль почти прозрачна
     float body = 0.60 + 0.16 * detail;
     vec3 lit = vec3(body) * (sun * wrap * self * day + sky);
+    float night = smoothstep(0.10, -0.20, mu);
+    lit += body * vec3(0.022, 0.031, 0.050) * uMoon * night;
+#ifndef LIGHT
+    // Грозы: в тропиках ночные облака вспыхивают изнутри, то здесь, то там
+    if (night > 0.0 && c > 0.35 && abs(vLocal.y) < 0.42) {
+        vec3 q = vLocal * 15.0; vec3 cell = floor(q); float lot = hash(cell * 1.31 + 4.0);
+        float beat = uStormTime * (0.35 + 0.5 * lot) + lot * 40.0; float hit = step(0.90, hash(cell + floor(beat) * 0.37));
+        float f = fract(beat); float flick = exp(-f * 16.0) + 0.7 * exp(-pow((f - 0.16) * 26.0, 2.0));
+        lit += vec3(0.62, 0.74, 1.0) * hit * flick * night * smoothstep(0.35, 0.9, c) * exp(-dot(fract(q) - 0.5, fract(q) - 0.5) * 16.0) * 1.3;
+    }
+#endif
     gl_FragColor = vec4(lit, clamp(c * 1.12, 0.0, 0.97));
     #include <colorspace_fragment>
 }
@@ -454,6 +470,9 @@ void main() {
     // ровная добавка — без неё небо у лимба темнее настоящего
     vec3 dustTint = mix(vec3(1.0), uDustColor, clamp(uDust * 8.0, 0.0, 1.0));
     vec3 color = SUN * PI * uSunlight * (sumR * sR * (phaseR + 0.022) + sumM * sM * (phaseM + 0.01) * dustTint);
+    // Собственное свечение воздуха: тонкая зеленоватая нить над ночным краем
+    float low = length(o + d * max(-dot(o, d), 0.0));
+    if (!ground) color += vec3(0.013, 0.030, 0.018) * uAir * exp(-pow((low - 1.0125) / 0.0032, 2.0)) * smoothstep(0.25, -0.15, dot(normalize(o + d * max(-dot(o, d), 0.0)), uSunDir));
     vec3 through = exp(-depth);
     gl_FragColor = vec4(color, 1.0 - dot(through, vec3(0.30, 0.45, 0.25)));
     #include <colorspace_fragment>

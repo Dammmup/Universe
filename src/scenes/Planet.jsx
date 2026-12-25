@@ -1,21 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
-import { Billboard, Text } from '@react-three/drei';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { useStore } from '../store';
-import { latLonToArray, latLonToVec3, seededRandom, sunDirection, surfaceQuaternion } from '../lib/geo';
+import { latLonToArray } from '../lib/geo';
+import { mapAnchors } from '../lib/mapAnchors';
 import { locationsForStage } from '../data/locations';
 import { STAGE } from '../lib/stages';
 import { withEchoes } from '../data/consequences';
+import { SKY_TEXTURE_PATHS } from '../lib/quality';
 import { circleSprite } from '../lib/sprites';
 import { auroraFragment, auroraVertex } from '../lib/shaders/aurora';
+import { moonFragment, moonVertex } from '../lib/shaders/planets';
+import { glide, useShader } from './cosmos/kit';
 import FactorMarker from './effects/FactorMarker';
 import EarthGlobe from './earth/EarthGlobe';
 import { earthOf } from '../lib/earthState';
 import NatureLayer from './earth/NatureLayer';
 import StarField from './effects/StarField';
 import TradeRoutes from './earth/TradeRoutes';
+import MapPins from './earth/MapPins';
+import { WarFires } from './earth/MapLife';
 import {
     Emissions,
     Evaporation,
@@ -44,10 +50,27 @@ const NATURE_SPIN = THREE.MathUtils.degToRad(305);
  */
 const PLANET_SPIN = THREE.MathUtils.degToRad(290);
 
+/** Поворот к месту под курсором: выдержка, пауза перед возвратом и запас до края диска. */
+const HOLD_WAIT = 0.28;
+const HOLD_REST = 0.9;
+const HOLD_EDGE = THREE.MathUtils.degToRad(42);
+
 const SPIN = {
     [STAGE.PLANET]: PLANET_SPIN,
     [STAGE.NATURE]: NATURE_SPIN,
     [STAGE.SOCIETY]: CITY_SPIN,
+};
+
+/**
+ * Где Солнце над каждым слоем. «Планета» живёт полными сутками; карта природы
+ * держит день — по ней выбирают место; карта общества стоит в сумерках: города
+ * с орбиты узнают по огням. Солнце там не замерло, а качается, и граница ночи
+ * ходит по материкам. Угол — вокруг оси планеты: 90° — за спиной у зрителя.
+ */
+const SUN_WAY = {
+    [STAGE.PLANET]: (t) => t * 0.055,
+    [STAGE.NATURE]: (t) => 0.92 + 0.34 * Math.sin(t * 0.05),
+    [STAGE.SOCIETY]: (t) => -0.3 + 0.26 * Math.sin(t * 0.045),
 };
 
 /**
@@ -56,17 +79,21 @@ const SPIN = {
  * блики на воде и тени зданий всегда согласованы.
  */
 const SUN_DISTANCE = 320;
+const TURN = Math.PI * 2;
 
-function SunSystem({ sunDir, nightMode, dimmed, onSelect }) {
+function SunSystem({ stage, sunDir, nightMode, dimmed, onSelect }) {
     const lightRef = useRef();
     const sunRef = useRef();
-    const phase = useRef(0);
-    const targetPhase = nightMode ? Math.PI : 0;
+    const angle = useRef(null);
     const glowTex = useMemo(() => circleSprite(), []);
 
     useFrame((state, delta) => {
-        phase.current += (targetPhase - phase.current) * Math.min(1, delta * 1.1);
-        sunDirection(state.clock.elapsedTime + phase.current / 0.055, sunDir.current);
+        const want = (SUN_WAY[stage] ?? SUN_WAY[STAGE.PLANET])(state.clock.elapsedTime) + (nightMode ? Math.PI : 0);
+        angle.current ??= want;
+        // К новому месту — короткой дорогой
+        const way = THREE.MathUtils.euclideanModulo(want - angle.current + Math.PI, TURN) - Math.PI;
+        angle.current += way * Math.min(1, delta * 1.1);
+        sunDir.current.set(Math.cos(angle.current), 0.32, Math.sin(angle.current)).normalize();
 
         if (lightRef.current) {
             lightRef.current.position.copy(sunDir.current).multiplyScalar(70);
@@ -126,49 +153,35 @@ function SunSystem({ sunDir, nightMode, dimmed, onSelect }) {
     );
 }
 
-function MoonInSky({ darkened, onSelect }) {
-    const groupRef = useRef();
-    const meshRef = useRef();
+/** Луна на своей орбите: та же карта кратеров, что и в «Космосе». */
+function MoonInSky({ darkened, dimmed, sunDir, onSelect }) {
+    const root = useRef(); const ball = useRef(); const map = useTexture(SKY_TEXTURE_PATHS.moon);
+    const material = useShader(() => ({
+        vertexShader: moonVertex, fragmentShader: moonFragment,
+        uniforms: { uMap: { value: map }, uPlanetAt: { value: new THREE.Vector3() }, uSunAt: { value: new THREE.Vector3(1, 0, 0) }, uLight: { value: new THREE.Color(1, 0.97, 0.92) } },
+    }), [map]);
 
     useFrame((state, delta) => {
         const t = state.clock.elapsedTime * 0.05 + 2.2;
-        if (groupRef.current) {
-            groupRef.current.position.set(
-                Math.cos(t) * 46,
-                Math.sin(t * 0.6) * 12 + 6,
-                Math.sin(t) * 46,
-            );
-        }
-        if (meshRef.current) meshRef.current.rotation.y += delta * 0.02;
+        root.current?.position.set(Math.cos(t) * 46, Math.sin(t * 0.6) * 12 + 6, Math.sin(t) * 46);
+        // Приливный захват: к Земле всегда одна сторона
+        if (ball.current) ball.current.rotation.y = Math.PI - t;
+        const u = material.uniforms;
+        u.uSunAt.value.copy(sunDir.current).multiplyScalar(2000);
+        glide(u.uFlip, darkened ? 1 : 0, delta);
+        u.uLight.value.setRGB(1, 0.97, 0.92).multiplyScalar(dimmed ? 0.3 : 1);
     });
 
     return (
         <group
-            ref={groupRef}
+            ref={root}
             onClick={(e) => { e.stopPropagation(); onSelect('moonPhase'); }}
             onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
             onPointerOut={() => { document.body.style.cursor = 'auto'; }}
         >
-            <mesh ref={meshRef}>
-                <sphereGeometry args={[2.2, 32, 24]} />
-                <meshStandardMaterial
-                    color={darkened ? '#2a2d33' : '#cfd2d6'}
-                    roughness={0.95}
-                    metalness={0}
-                />
-            </mesh>
-            {!darkened && (
-                <mesh>
-                    <sphereGeometry args={[3.0, 16, 12]} />
-                    <meshBasicMaterial
-                        color="#dce8ff"
-                        transparent
-                        opacity={0.09}
-                        blending={THREE.AdditiveBlending}
-                        depthWrite={false}
-                    />
-                </mesh>
-            )}
+            <mesh ref={ball} material={material} scale={1.8} raycast={() => null}><sphereGeometry args={[1, 64, 48]} /></mesh>
+            {/* Зона клика шире самого диска */}
+            <mesh visible={false}><sphereGeometry args={[3, 12, 8]} /></mesh>
             <pointLight intensity={darkened ? 0 : 0.35} distance={90} color="#bcd4ff" />
         </group>
     );
@@ -214,68 +227,6 @@ function AuroraCurtain({ pole, faded }) {
     );
 }
 
-// ─── Локальные явления цивилизации ───────────────────────────────────────────
-
-/** Вспышки конфликтов в реальных горячих точках. */
-function WarFlashes({ radius, atPeace }) {
-    const pointsRef = useRef();
-    const HOTSPOTS = useMemo(() => [
-        { lat: 33.3, lon: 44.4 }, { lat: 34.8, lon: 38.9 }, { lat: 48.4, lon: 37.8 },
-        { lat: 15.3, lon: 44.2 }, { lat: 12.6, lon: 30.2 }, { lat: 34.5, lon: 69.2 },
-    ], []);
-
-    const positions = useMemo(() => {
-        const rand = seededRandom(0xc0ffee);
-        const arr = new Float32Array(HOTSPOTS.length * 4 * 3);
-        let i = 0;
-        HOTSPOTS.forEach((spot) => {
-            for (let k = 0; k < 4; k += 1) {
-                const v = latLonToVec3(
-                    spot.lat + (rand() - 0.5) * 3,
-                    spot.lon + (rand() - 0.5) * 3,
-                    radius + 0.12 + rand() * 0.25,
-                );
-                arr[i * 3] = v.x;
-                arr[i * 3 + 1] = v.y;
-                arr[i * 3 + 2] = v.z;
-                i += 1;
-            }
-        });
-        return arr;
-    }, [HOTSPOTS, radius]);
-
-    const tex = useMemo(() => circleSprite(), []);
-
-    useFrame((state) => {
-        const mat = pointsRef.current?.material;
-        if (!mat) return;
-        const t = state.clock.elapsedTime;
-        mat.opacity = atPeace ? 0 : 0.55 + Math.sin(t * 6) * 0.35;
-        mat.size = atPeace ? 0.1 : 0.42 + Math.sin(t * 9) * 0.16;
-        mat.color.set(atPeace ? '#7dffb0' : '#ff5a1e');
-    });
-
-    return (
-        <points ref={pointsRef}>
-            <bufferGeometry>
-                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-            </bufferGeometry>
-            <pointsMaterial
-                color="#ff5a1e"
-                size={0.42}
-                transparent
-                opacity={0.8}
-                sizeAttenuation
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                map={tex}
-                alphaMap={tex}
-                alphaTest={0.01}
-            />
-        </points>
-    );
-}
-
 // ─── Интерактивные факторы ───────────────────────────────────────────────────
 
 function FactorTrigger({ position, factorId, label, color = '#ffffaa', warn = false }) {
@@ -313,186 +264,6 @@ const CIVILISATION_FACTORS = [
     { id: 'war', label: 'ВОЙНА / МИР', warn: true, lat: 46, lon: 46, lift: 1.5 },
 ];
 
-/**
- * Точка локации на глобусе: игла от поверхности и подпись. Клик ныряет в
- * диораму. Счётчик показывает, сколько факторов места уже перевёрнуто.
- */
-/**
- * Раздвижка табличек. Города Ближнего Востока стоят так тесно, что таблички
- * Каира, Дубая и Мумбаи ложились одна на другую. Каждая табличка знает, где
- * в кадре стоят остальные (по прошлому кадру), и поднимается над теми, кто
- * идёт раньше по списку. Перекрытие считается в координатах экрана.
- */
-const LABEL_W = 3.3;
-const LABEL_H = 1.05;
-const LABEL_GAP = 0.12;
-const CAMERA_UP = new THREE.Vector3();
-
-function LocationPin({ location, radius, order = 0, registry }) {
-    const enterLocation = useStore((s) => s.enterLocation);
-    const reversed = useStore((s) => location.factors.filter((f) => s.reversedFactors[f]).length);
-    const [hovered, setHovered] = useState(false);
-    const groupRef = useRef();
-    const scaleRef = useRef();
-    const flagRef = useRef();
-    const flagSide = useRef(1);
-    const worldPos = useMemo(() => new THREE.Vector3(), []);
-    const toCamera = useMemo(() => new THREE.Vector3(), []);
-    const onScreen = useMemo(() => new THREE.Vector3(), []);
-    const probe = useMemo(() => new THREE.Vector3(), []);
-    const lift = useRef(0);
-    const aspect = useThree((s) => s.size.width / s.size.height);
-    // Табличка ушла вместе со слоем — её место освобождается
-    useEffect(() => () => registry?.delete(location.id), [registry, location.id]);
-    // На телефоне табличка в пикселях выходила вдвое мельче — подпись места
-    // не читалась вовсе
-    const base = useThree((s) => (s.size.width / s.size.height < 0.9 ? 1.2 : 1));
-
-    const { position, quaternion } = useMemo(() => {
-        const pos = latLonToVec3(location.lat, location.lon, radius + 0.9);
-        return { position: pos.toArray(), quaternion: surfaceQuaternion(pos, new THREE.Quaternion()) };
-    }, [location, radius]);
-
-    useFrame((state, delta) => {
-        const group = groupRef.current;
-        if (!group) return;
-        // На обратной стороне планеты подпись прячется, как и город за горизонтом
-        group.getWorldPosition(worldPos);
-        toCamera.copy(state.camera.position).sub(worldPos);
-        group.visible = worldPos.dot(toCamera) > -radius * 0.2;
-        if (!group.visible) {
-            registry?.delete(location.id);
-            return;
-        }
-        const s = scaleRef.current;
-        if (s) {
-            const target = (hovered ? 1.25 : 1) * base;
-            s.scale.setScalar(THREE.MathUtils.damp(s.scale.x, target, 8, delta));
-        }
-        // Табличка — флажок сбоку от иглы, а не на ней: в центре диска игла
-        // смотрит прямо в камеру, и табличка закрывала собственное кольцо.
-        // Справа от центра кадра флажок разворачивается влево, чтобы не
-        // уходить за край экрана. Порог с запасом — у середины не мигает.
-        const flag = flagRef.current;
-        if (flag && s) {
-            onScreen.copy(worldPos).project(state.camera);
-            if (onScreen.x > 0.12) flagSide.current = -1;
-            else if (onScreen.x < -0.12) flagSide.current = 1;
-            const k = s.scale.x;
-            flag.position.x = THREE.MathUtils.damp(flag.position.x, flagSide.current * 1.75 * k, 6, delta);
-
-            // Сколько единиц экрана занимает единица мира на этой глубине
-            CAMERA_UP.set(0, 1, 0).applyQuaternion(state.camera.quaternion);
-            probe.copy(worldPos).add(CAMERA_UP).project(state.camera);
-            const unitY = Math.abs(probe.y - onScreen.y) || 1e-4;
-            const unitX = unitY / aspect;
-
-            const cx = onScreen.x + flagSide.current * 1.75 * k * unitX;
-            const halfW = (LABEL_W / 2) * k * unitX;
-            const halfH = (LABEL_H / 2) * k * unitY;
-            const baseY = onScreen.y + (0.95 + 0.62 * k) * unitY;
-
-            // Нужный подъём: над всеми, кто раньше по списку и задевает по ширине
-            let need = 0;
-            if (registry) {
-                for (let pass = 0; pass < 3; pass += 1) {
-                    let moved = false;
-                    registry.forEach((box, id) => {
-                        if (id === location.id || box.order >= order) return;
-                        if (box.x1 < cx - halfW || box.x0 > cx + halfW) return;
-                        const y0 = baseY + need - halfH;
-                        const y1 = baseY + need + halfH;
-                        if (y1 < box.y0 - LABEL_GAP * unitY || y0 > box.y1 + LABEL_GAP * unitY) return;
-                        need = box.y1 + LABEL_GAP * unitY + halfH - baseY;
-                        moved = true;
-                    });
-                    if (!moved) break;
-                }
-            }
-            const target = need / unitY;
-            lift.current = THREE.MathUtils.damp(lift.current, target, 5, delta);
-            flag.position.y = 0.62 * k + lift.current;
-
-            const y = baseY + lift.current * unitY;
-            registry?.set(location.id, { order, x0: cx - halfW, x1: cx + halfW, y0: y - halfH, y1: y + halfH });
-        }
-    });
-
-    const onOver = (e) => {
-        e.stopPropagation();
-        setHovered(true);
-        document.body.style.cursor = 'pointer';
-    };
-    const onOut = () => {
-        setHovered(false);
-        document.body.style.cursor = 'auto';
-    };
-
-    return (
-        <group ref={groupRef} position={position} quaternion={quaternion}>
-            <mesh raycast={() => null}>
-                <cylinderGeometry args={[0.012, 0.012, 1.7, 6]} />
-                <meshBasicMaterial color={location.accent} transparent opacity={0.55} toneMapped={false} />
-            </mesh>
-            <mesh position={[0, -0.84, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
-                <ringGeometry args={[0.16, 0.22, 32]} />
-                <meshBasicMaterial color={location.accent} transparent opacity={0.8} toneMapped={false} side={THREE.DoubleSide} />
-            </mesh>
-            <Billboard position={[0, 0.95, 0]}>
-                <group ref={flagRef}>
-                <group
-                    ref={scaleRef}
-                    onClick={(e) => { e.stopPropagation(); enterLocation(location.id); }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onPointerOver={onOver}
-                    onPointerOut={onOut}
-                >
-                    {/* Табличка рисуется поверх шара: флажок у края диска иначе
-                        уходил в выпуклость сферы и обрезался. Обратную сторону
-                        прячет проверка в useFrame. */}
-                    <mesh renderOrder={10}>
-                        <planeGeometry args={[3.3, 1.05]} />
-                        <meshBasicMaterial color="#000000" transparent opacity={hovered ? 0.72 : 0.5} depthWrite={false} depthTest={false} />
-                    </mesh>
-                    <mesh position={[-1.58, 0, 0.001]} raycast={() => null} renderOrder={11}>
-                        <planeGeometry args={[0.06, 1.05]} />
-                        <meshBasicMaterial color={location.accent} toneMapped={false} depthTest={false} />
-                    </mesh>
-                    <Text
-                        font="/Roboto-Regular.ttf"
-                        position={[-1.4, 0.16, 0.01]}
-                        fontSize={0.34}
-                        letterSpacing={0.12}
-                        color="#ffffff"
-                        anchorX="left"
-                        anchorY="middle"
-                        renderOrder={11}
-                        material-depthTest={false}
-                        raycast={() => null}
-                    >
-                        {location.title.toUpperCase()}
-                    </Text>
-                    <Text
-                        font="/Roboto-Regular.ttf"
-                        position={[-1.4, -0.23, 0.01]}
-                        fontSize={0.2}
-                        color={location.accent}
-                        fillOpacity={0.85}
-                        anchorX="left"
-                        anchorY="middle"
-                        renderOrder={11}
-                        material-depthTest={false}
-                        raycast={() => null}
-                    >
-                        {`${location.place} · ${reversed}/${location.factors.length}`}
-                    </Text>
-                </group>
-                </group>
-            </Billboard>
-        </group>
-    );
-}
-
 function FactorField({ factors }) {
     return (
         <group>
@@ -523,8 +294,6 @@ export default function Planet() {
     const openArctic = useCallback(() => enterLocation('arctic'), [enterLocation]);
 
     const planetGroup = useRef();
-    // Где в кадре стоят таблички локаций — для раздвижки (LocationPin)
-    const labelBoxes = useMemo(() => new Map(), []);
     const sunDir = useRef(new THREE.Vector3(1, 0.32, 0).normalize());
 
     const isPlanet = stage === STAGE.PLANET;
@@ -533,6 +302,7 @@ export default function Planet() {
 
     // Камера не облетает шар: природа — Америки к объективу, цивилизация — Азия.
     const firstSpin = useRef(true);
+    const spin = useRef({ y: SPIN[stage] ?? NATURE_SPIN });
     useEffect(() => {
         if (!planetGroup.current) return;
         // Поворот на ровные 180° выводил в центр кадра 90° в.д., и вся Европа
@@ -543,17 +313,40 @@ export default function Planet() {
 
         if (firstSpin.current) {
             firstSpin.current = false;
-            planetGroup.current.rotation.y = targetY;
+            spin.current.y = targetY;
             return undefined;
         }
 
-        const tween = gsap.to(planetGroup.current.rotation, {
+        const tween = gsap.to(spin.current, {
             y: targetY,
             duration: 2.4,
             ease: 'power2.inOut',
         });
         return () => tween.kill();
     }, [stage]);
+
+    // Навели на окно места, которое за краем диска, — планета поворачивается к нему
+    const calm = useStore((s) => s.calm);
+    const lean = useRef({ id: null, since: 0, to: 0, now: 0 });
+    useFrame(({ camera, clock }, delta) => {
+        const group = planetGroup.current; if (!group) return;
+        const l = lean.current; const t = clock.elapsedTime;
+        const held = calm ? null : mapAnchors.held;
+        if (held !== l.id) { l.id = held; l.since = t; l.asked = false; }
+        if (!l.asked && t - l.since > (held ? HOLD_WAIT : HOLD_REST)) {
+            l.asked = true;
+            const place = held && locationsForStage(stage).find((p) => p.id === held);
+            if (place) {
+                // Долгота, на которую смотрит камера сейчас, — и сколько до места
+                const eye = Math.atan2(camera.position.z, camera.position.x);
+                const at = -THREE.MathUtils.degToRad(place.lon) - spin.current.y - l.now;
+                const off = THREE.MathUtils.euclideanModulo(at - eye + Math.PI, TURN) - Math.PI;
+                l.to = Math.abs(off) > HOLD_EDGE ? l.now + off - Math.sign(off) * HOLD_EDGE : l.now;
+            } else l.to = 0;
+        }
+        l.now = THREE.MathUtils.damp(l.now, l.to, 1.7, Math.min(delta, 0.1));
+        group.rotation.y = spin.current.y + l.now;
+    });
 
     const globeState = useMemo(() => earthOf(reversedFactors, { smoke: isPlanet, smog: isSociety }), [reversedFactors, isPlanet, isSociety]);
 
@@ -565,12 +358,15 @@ export default function Planet() {
                 {/* Световой туман городов гасит небо */}
                 <StarField radius={180} brightness={reversedFactors.starField ? 0.12 : 1} />
                 <SunSystem
+                    stage={stage}
                     sunDir={sunDir}
                     nightMode={!!reversedFactors.dayNight}
                     dimmed={!!reversedFactors.sunEnergy}
                     onSelect={setActiveFactor}
                 />
-                <MoonInSky darkened={!!reversedFactors.moonPhase} onSelect={setActiveFactor} />
+                <Suspense fallback={null}>
+                    <MoonInSky darkened={!!reversedFactors.moonPhase} dimmed={!!reversedFactors.sunEnergy} sunDir={sunDir} onSelect={setActiveFactor} />
+                </Suspense>
 
                 <group ref={planetGroup}>
                     <EarthGlobe radius={R} sunDir={sunDir} state={globeState} />
@@ -597,16 +393,10 @@ export default function Planet() {
                         </>
                     )}
 
-                    {isSociety && (
-                        <>
-                            <WarFlashes radius={R} atPeace={!!reversedFactors.war} />
-                        </>
-                    )}
+                    {isSociety && <WarFires radius={R} peace={!!reversedFactors.war} sunDir={sunDir} />}
 
                     <FactorField factors={isPlanet ? PLANET_FACTORS : (isSociety ? CIVILISATION_FACTORS : [])} />
-                    {locationsForStage(stage).map((location, i) => (
-                        <LocationPin key={location.id} location={location} radius={R} order={i} registry={labelBoxes} />
-                    ))}
+                    <MapPins places={locationsForStage(stage)} radius={R} />
                 </group>
             </group>
         </group>

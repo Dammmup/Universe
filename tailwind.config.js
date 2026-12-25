@@ -36,6 +36,11 @@ export default {
                     from: { opacity: '0', transform: 'translateY(24px) scale(0.94)' },
                     to: { opacity: '1', transform: 'translateY(0) scale(1)' },
                 },
+                // Окна мест на карте раскрываются по одному, линии — следом
+                'lens-in': {
+                    from: { opacity: '0', transform: 'scale(0.4)' },
+                    to: { opacity: '1', transform: 'scale(1)' },
+                },
                 // Стрелка «крути вниз»: короткий толчок в сторону жеста и пауза
                 'scroll-cue': {
                     '0%, 60%, 100%': { transform: 'translateY(0)', opacity: '0.7' },
@@ -43,6 +48,8 @@ export default {
                 },
             },
             animation: {
+                'lens-in': 'lens-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both',
+                'lens-lines': 'fade-in 900ms ease-out 500ms both',
                 'scroll-cue': 'scroll-cue 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite',
                 'fade-in': 'fade-in 700ms ease-out both',
                 'rise-in': 'rise-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both',
