@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from './store';
 import { locationById } from './data/locations';
@@ -23,15 +23,19 @@ import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
 import MesoPanel from './components/MesoPanel';
+import LateNote from './components/LateNote';
 import MapLenses from './components/MapLenses';
 import { HumanPanel, MindPanel } from './components/HumanPanel';
 import { ScenarioJournal, ScenarioModal } from './components/Scenarios';
 import SceneVeil from './scenes/effects/SceneVeil';
 import PostFX from './scenes/effects/PostFX';
+import Governor from './scenes/effects/Governor';
+import Loading from './scenes/effects/Loading';
 import { veilPreset } from './lib/veilPresets';
 import { watchReducedMotion } from './lib/motion';
 import { installSoftShadows } from './lib/softShadows';
 import { QUALITY_FORCED } from './lib/quality';
+import { LADDER } from './lib/pace';
 import gsap from 'gsap';
 
 installSoftShadows();
@@ -540,7 +544,7 @@ export default function App() {
     // Сенсорный экран меняет и управление, и формулировки подсказок: «скролль»
     // и «наведи курсор» на телефоне ничего не значат
     // Режим качества: высокий по умолчанию, низкий — если кадры проседают
-    // (PerformanceMonitor ниже), выбран кнопкой «Качество» или задан ?quality=low.
+    // (Governor ниже), выбран кнопкой «Качество» или задан ?quality=low.
     // Живёт в сторе: сцены читают его при монтаже (lib/quality.js помнит выбор)
     const quality = useStore((s) => s.quality);
     const lowQuality = quality === 'low';
@@ -559,7 +563,9 @@ export default function App() {
         return () => mq.removeEventListener('change', onChange);
     }, []);
     const controlsRef = useRef(null);
-    const [opticsOn, setOpticsOn] = useState(true);
+    // Ступень лестницы качества внутри режима (lib/pace.js)
+    const [rung, setRung] = useState(0);
+    const step = LADDER[quality][Math.min(rung, LADDER[quality].length - 1)];
 
     // Вертикальный экран: у тела, клетки и космоса для него свои кадры
     const [tall, setTall] = useState(() => (typeof window !== 'undefined' && !!window.matchMedia?.(TALL_QUERY).matches));
@@ -572,7 +578,7 @@ export default function App() {
     }, []);
 
     const shifting = !!shift;
-    const lens = lensFor(stage, location, opticsOn && !lowQuality);
+    const lens = lensFor(stage, location, step.optics);
     const activePlace = locationById(location);
     // Облёт крутится вокруг той же точки, куда смотрит кадр: иначе управление,
     // перехватив камеру после наезда, дёргало бы взгляд
@@ -625,9 +631,16 @@ export default function App() {
     const nearCell = stage >= HUMAN_STAGE && stage <= CELL_STAGE;
     useEffect(() => {
         if (!nearCell) return;
-        import('./lib/mindAssets').then(({ requestMind }) => requestMind()).catch(() => {});
-        import('./lib/cellAssets').then(({ requestCell }) => requestCell()).catch(() => {});
-    }, [nearCell]);
+        import('./lib/mindAssets').then(({ requestMind }) => requestMind(lowQuality)).catch(() => {});
+        import('./lib/cellAssets').then(({ requestCell }) => requestCell(lowQuality)).catch(() => {});
+    }, [nearCell, lowQuality]);
+    // Миры «Итога» величиной с ладонь — им хватает облегчённых копий
+    const nearFinale = stage === CELL_STAGE || stage === FINALE_STAGE;
+    useEffect(() => {
+        if (!nearFinale) return;
+        import('./lib/mindAssets').then(({ requestMind }) => requestMind(true)).catch(() => {});
+        import('./lib/cellAssets').then(({ requestCell }) => requestCell(true)).catch(() => {});
+    }, [nearFinale]);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.
@@ -943,14 +956,7 @@ export default function App() {
                     )}
 
                     <SceneBoundary resetKey={`${stage}:${location ?? ''}:${millennium}`}>
-                    <Suspense fallback={
-                        <Html center>
-                            <div className={`flex flex-col items-center justify-center whitespace-nowrap ${shifting ? 'invisible' : ''} ${stage === HUMAN_STAGE ? 'text-slate-600' : 'text-white/70'}`}>
-                                <div className="w-8 h-8 border-4 border-fuchsia-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-                                <p className="tracking-[0.2em] uppercase text-xs animate-pulse">Загрузка материи...</p>
-                            </div>
-                        </Html>
-                    }>
+                    <Suspense fallback={<Loading spinner light={stage === HUMAN_STAGE} />}>
                         {stage === STAGE.SINGULARITY && <BigBang />}
                         {(stage === STAGE.COSMOS || approachingEarth) && <Cosmos />}
                         {isEarthStage(stage) && !approachingEarth && !location && <Planet />}
@@ -970,15 +976,9 @@ export default function App() {
                         сам фон проходит порог и размывает тело в молоко */}
                     {/* В дневных диорамах небо само по себе яркое: порог выше,
                         чтобы светились огни и лава, а не весь горизонт */}
-                    {/* Слабая машина: сначала отключается оптика (фокус и
-                        контактные тени), и только если кадров всё ещё мало —
-                        разрешение, тени и свечение. flipflops здесь нельзя:
-                        монитор считает «срывом» и каждое удачное окно, и
-                        быстрая машина через восемь секунд сама уходила в
-                        лёгкий режим. Качество из адреса не трогаем вовсе. */}
-                    {!QUALITY_FORCED && (
-                        <PerformanceMonitor onDecline={() => (opticsOn ? setOpticsOn(false) : useStore.getState().setQuality('low'))} />
-                    )}
+                    {/* Слабая машина спускается по лестнице: оптика, разрешение и
+                        лишь потом лёгкий режим. Качество из адреса не трогаем. */}
+                    {!QUALITY_FORCED && <Governor place={`${stage}:${location ?? ''}:${millennium}`} onRung={setRung} />}
                     <PostFX
                         bloomStrength={lowQuality ? 0 : (stage === HUMAN_STAGE ? 0.32 : (location ? 0.42 : 0.5))}
                         bloomThreshold={stage === HUMAN_STAGE ? 1.15 : (location ? 0.95 : 0.85)}
@@ -986,6 +986,7 @@ export default function App() {
                         samples={lowQuality ? 0 : 4}
                         // На белом фоне студии цветная кайма объектива красит подписи
                         film={isTouch || stage === HUMAN_STAGE ? 0.35 : 1}
+                        scale={step.scale}
                         {...lens}
                     />
 
@@ -1007,6 +1008,7 @@ export default function App() {
                         <h2 className={`text-3xl md:text-5xl font-light tracking-[0.22em] uppercase transition-transform duration-1000 ${shifting ? 'translate-y-0 scale-100' : 'translate-y-4 scale-95'} ${incomingStage === HUMAN_STAGE ? 'text-slate-900' : 'text-white'}`}>
                             {title.title}
                         </h2>
+                        {shifting && <LateNote light={incomingStage === HUMAN_STAGE} />}
                     </>
                 )}
             </div>

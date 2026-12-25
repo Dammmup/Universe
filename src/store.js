@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { prefersReducedMotion } from './lib/motion';
-import { initialQuality, rememberQuality } from './lib/quality';
+import { initialQuality, qualityPinned, rememberQuality } from './lib/quality';
 import { SCENARIOS, newlyCompleted } from './data/scenarios';
 import { echoesOf } from './data/consequences';
 import { MAX_STAGE, STAGE, isEarthStage, isMapStage } from './lib/stages';
@@ -241,10 +241,11 @@ export const useStore = create((set, get) => ({
     // Режим качества: 'high' или 'low'. Смена пересоздаёт холст (App.jsx), и
     // сцены читают его при монтаже — например, джунгли сажают меньше деревьев.
     quality: initialQuality(),
+    qualityPinned: qualityPinned(),
     setQuality: (quality, manual = false) => set((state) => {
         if (state.quality === quality) return state;
         rememberQuality(quality, manual);
-        return { quality };
+        return { quality, qualityPinned: manual && quality === 'high' };
     }),
 
     // Спокойный режим: система просит меньше движения (prefers-reduced-motion)

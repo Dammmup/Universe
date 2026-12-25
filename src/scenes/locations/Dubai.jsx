@@ -42,7 +42,7 @@ import {
     terraceGeometry,
     worksGeometry,
 } from '../../lib/dubaiForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, seededRandom, useReversed } from './kit';
+import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Puffs } from './Puffs';
 import { Traffic } from './StreetLife';
@@ -455,8 +455,8 @@ export function Dubai() {
             />
             <Climate dark={dark} dry={dry} level={level} hot={hot} />
 
-            <mesh geometry={shapes.land} material={materials.land} position={[0, GROUND, 0]} raycast={() => null} />
-            <mesh geometry={shapes.bed} material={materials.land} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
+            <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND, 0]} raycast={() => null} />
+            <mesh geometry={shapes.bed} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
             <Sheet geometry={shapes.lake} y={GROUND - 0.5} drop={LAKE.deep - 0.45} />
             <Sheet geometry={shapes.sea} sea y={GROUND - 1.4} />
             <mesh geometry={city.walls} material={materials.city} raycast={() => null} />

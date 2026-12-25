@@ -51,7 +51,7 @@ export function fiberData(fibers, cells) {
     return { position, ahead, strand, ends, index };
 }
 
-let pending = null; let ready = null;
+const pending = {}; const ready = {};
 const strands = new Map();
 
 /** Проводящие пути: share — доля волокон, слабому устройству хватает части. */
@@ -74,23 +74,30 @@ function dress(buffer) {
     };
 }
 
-/** Загружает мозг. Повторные вызовы получают то же самое. */
-export function requestMind() {
-    pending ??= fetch('/models/mind.bin').then((r) => { if (!r.ok) throw new Error(`Мозг не загрузился — ответ ${r.status}`); return r.arrayBuffer(); })
-        .then((buffer) => { grainTexture(); ready = dress(buffer); return ready; })
-        // Сеть могла оборваться: следующий приход попробует снова
-        .catch((error) => { pending = null; throw error; });
-    return pending;
+/**
+ * Загружает мозг. Повторные вызовы получают то же самое. light — облегчённая
+ * копия (scripts/lighten.mjs): для лёгкого режима и миров «Итога».
+ */
+export function requestMind(light = false) {
+    const file = light ? 'mind-lo' : 'mind';
+    if (!pending[file]) {
+        pending[file] = fetch(`/models/${file}.bin`).then((r) => { if (!r.ok) throw new Error(`Мозг не загрузился — ответ ${r.status}`); return r.arrayBuffer(); })
+            // Зерно считается здесь же: к приходу зрителя готово и оно
+            .then((buffer) => { grainTexture(); ready[file] = dress(buffer); return ready[file]; })
+            // Сеть могла оборваться: следующий приход попробует снова
+            .catch((error) => { delete pending[file]; throw error; });
+    }
+    return pending[file];
 }
 
-/** Мозг или null, пока он грузится; ошибку ловит SceneBoundary. */
-export function useMindModel() {
-    const [state, setState] = useState(() => ({ value: ready, error: null }));
+/** Мозг или null, пока грузится; ошибку ловит SceneBoundary. */
+export function useMindModel(light = false) {
+    const [state, setState] = useState(() => ({ value: ready[light ? 'mind-lo' : 'mind'] ?? null, error: null }));
     useEffect(() => {
         let alive = true;
-        requestMind().then((value) => { if (alive) setState({ value, error: null }); }, (error) => { if (alive) setState({ value: null, error }); });
+        requestMind(light).then((value) => { if (alive) setState({ value, error: null }); }, (error) => { if (alive) setState({ value: null, error }); });
         return () => { alive = false; };
-    }, []);
+    }, [light]);
     if (state.error) throw state.error;
     return state.value;
 }

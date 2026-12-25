@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seededRandom } from '../../lib/geo';
+import { frameRatio } from '../../lib/frame';
 
 /**
  * Звёздное небо, каким его видит камера в космосе.
@@ -41,7 +42,6 @@ const GALAXY = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.05, 0.2, 0.
 
 export default function StarField({ radius = 60, count = 9000, brightness = 1, spin = 0.0015 }) {
     const ref = useRef();
-    const pixel = useThree((s) => s.viewport.dpr);
 
     const geometry = useMemo(() => {
         const rand = seededRandom(0x5f1a);
@@ -82,8 +82,8 @@ export default function StarField({ radius = 60, count = 9000, brightness = 1, s
 
     const uniforms = useMemo(() => ({ uPixel: { value: 1 }, uBright: { value: brightness } }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useFrame((_, delta) => {
-        uniforms.uPixel.value = pixel;
+    useFrame(({ gl }, delta) => {
+        uniforms.uPixel.value = frameRatio(gl);
         uniforms.uBright.value += (brightness - uniforms.uBright.value) * Math.min(1, delta * 1.5);
         if (ref.current) ref.current.rotation.y += delta * spin;
     });

@@ -14,6 +14,7 @@ import {
     quadVertex,
 } from '../../lib/shaders/lens';
 import { HUD_LAYER, optics } from '../../lib/optics';
+import { closeGate, frame, passGate } from '../../lib/frame';
 
 const METER = 64;
 
@@ -84,7 +85,7 @@ function createCamera(gl) {
     const film = makePass(filmFragment, {
         tMap: v(null), tExposure: v(null), uVignette: v(0.44), uAberration: v(0), uGrain: v(0), uTime: v(0),
         uSize: v(new THREE.Vector2(1, 1)), toneMappingExposure: v(1),
-        ...depth, uHeat: v(0), uHorizonAt: v(0.5),
+        ...depth, uHeat: v(0), uHorizonAt: v(0.5), uSharp: v(0), uSmooth: v(0), uTexel: v(new THREE.Vector2(1, 1)),
     });
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
 
@@ -113,6 +114,7 @@ function createCamera(gl) {
             half.value.set(1 / hw, 1 / hh);
             bloom.setSize(w, h);
             film.u.uSize.value.set(w, h);
+            film.u.uTexel.value.set(1 / w, 1 / h);
             focus.u.uTexelY.value = 1 / h;
             focus.u.uAspect.value = w / h;
         },
@@ -181,6 +183,8 @@ function Lens({
     shadeRadius = 1.5,
     aperture = 0,
     exposure = [1, 1],
+    // Доля разрешения: её ведёт лестница качества (lib/pace.js)
+    scale = 1,
 }) {
     const gl = useThree((s) => s.gl);
     const scene = useThree((s) => s.scene);
@@ -190,6 +194,8 @@ function Lens({
 
     const rig = useMemo(() => createCamera(gl), [gl]);
     useEffect(() => () => rig.dispose(), [rig]);
+    // Холст только что создан: первый слой тоже ждёт свои шейдеры
+    useEffect(() => { closeGate(); }, [rig]);
 
     useEffect(() => {
         rig.bloom.strength = bloomStrength;
@@ -206,14 +212,17 @@ function Lens({
     }, [rig, gl]);
 
     useEffect(() => {
-        const k = Math.min(dpr, 2);
+        // Меньше точки буфера на точку экрана подписи уже не читаются; на
+        // обычном мониторе запас меньше, но и точка там крупнее
+        frame.scale = Math.max(scale, Math.min(1, (dpr >= 1.5 ? 1 : 0.72) / dpr));
+        const k = Math.min(dpr, 2) * frame.scale;
         rig.setSize(Math.max(1, Math.floor(size.width * k)), Math.max(1, Math.floor(size.height * k)));
         [[rig.scene, samples], [rig.sharp, samples]].forEach(([target, count]) => {
             if (target.samples === count) return;
             target.samples = count;
             target.dispose();
         });
-    }, [rig, size, dpr, samples]);
+    }, [rig, size, dpr, samples, scale]);
 
     // priority > 0 отключает собственный рендер R3F — кадр идёт через камеру
     useFrame((state, delta) => {
@@ -224,6 +233,19 @@ function Lens({
         // Свет виден на обоих слоях: иначе набор источников менялся бы дважды
         // за кадр, и three заново подбирал шейдер каждому материалу
         if (lens) scene.traverse(lightsOnBoth);
+
+        // Слой ещё собирается: на экране остаётся прошлый кадр (вуаль), а
+        // шейдеры тем временем строит драйвер, не останавливая страницу
+        const open = passGate({
+            compile: () => {
+                gl.setRenderTarget(rig.scene);
+                const materials = gl.compile(scene, camera);
+                gl.setRenderTarget(null);
+                return materials;
+            },
+            ready: (m) => gl.properties.get(m).currentProgram?.isReady() ?? true,
+        });
+        if (!open) return;
 
         // ─── Сцена ──────────────────────────────────────────────────────
         if (lens) camera.layers.disable(HUD_LAYER);
@@ -315,6 +337,9 @@ function Lens({
             u.uHorizonAt.value = 0.5 - (POINT.y / Math.max(0.05, Math.hypot(POINT.x, POINT.z))) / (2 * tan);
         }
         u.uTime.value = state.clock.elapsedTime;
+        // Без MSAA края ведёт сам проход, и чёткость им только повредит
+        u.uSmooth.value = samples > 0 ? 0 : 1;
+        u.uSharp.value = samples > 0 && frame.scale < 0.99 ? 0.55 : 0;
         u.uGrain.value = 0.016 * filmAmount;
         u.uAberration.value = 0.0016 * filmAmount;
         // Виньетку ведём плавно: на светлом слое затемнение по краям

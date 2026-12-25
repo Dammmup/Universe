@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import { useStore } from '../store';
 import { CELL_FACTORS, CELL_FAULTS } from '../data/cellPlan';
 import { useCell } from '../lib/cellAssets';
+import { frameHeight } from '../lib/frame';
 import { pulseAt } from '../lib/cellPulse';
 import { makeCellUniforms } from '../lib/shaders/cell';
 import FactorMarker from './effects/FactorMarker';
+import Loading from './effects/Loading';
 import PartLabels from './effects/PartLabels';
 import { Assembly, Cargo } from './cell/Assembly';
 import { CellBody, Medium } from './cell/CellBody';
@@ -38,9 +39,9 @@ const LABEL_LOOK = { color: '#e6f2ff', line: '#a9c4dc', outline: '#06101c' };
  * синапс → сосед. Каждый фактор ломает своё звено, и путь обрывается там.
  */
 export default function MicroCosmos() {
-    const cell = useCell();
     const rev = useStore((s) => s.reversedFactors);
     const low = useStore((s) => s.quality) === 'low';
+    const cell = useCell(low);
     const calm = useStore((s) => s.calm);
     const uniforms = useMemo(() => makeCellUniforms(), []);
     useEffect(() => () => uniforms.uGrain.value.dispose(), [uniforms]);
@@ -51,7 +52,7 @@ export default function MicroCosmos() {
     useFrame((state, delta) => {
         const t = state.clock.elapsedTime; const dt = tick(delta); const u = uniforms;
         u.uTime.value = t;
-        u.uHeight.value = gl.domElement.height;
+        u.uHeight.value = frameHeight(gl);
         Object.entries(CELL_FAULTS).forEach(([k, id]) => { u[k].value = damp(u[k].value, rev[id] ? 1 : 0, 1.4, dt); });
         const beat = pulseAt(t, { bare: !!rev.myelin, torn: !!rev.synapse });
         u.uPulse.value = beat.run; u.uPower.value = beat.power; u.uRelease.value = beat.release;
@@ -59,7 +60,7 @@ export default function MicroCosmos() {
         if (root.current && !calm) { root.current.rotation.y = Math.sin(t * 0.13) * 0.09; root.current.rotation.x = Math.sin(t * 0.1 + 1) * 0.025; }
     });
 
-    if (!cell) return <Html center><p className="whitespace-nowrap tracking-[0.2em] uppercase text-xs text-white/70 animate-pulse">Загрузка материи...</p></Html>;
+    if (!cell) return <Loading />;
     return (
         <>
             <Medium uniforms={uniforms} far={low ? null : cell.far} />

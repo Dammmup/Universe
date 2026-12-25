@@ -26,7 +26,7 @@ import {
     tuftGeometry,
 } from '../../lib/alpineForms';
 import { gableGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -348,7 +348,7 @@ export function Mountains() {
             />
 
             <group ref={shaken}>
-                <mesh geometry={land.geometry} material={material} receiveShadow raycast={() => null} />
+                <mesh geometry={land.geometry} material={material} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
                 {tufts.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={plant} items={life.grass[i]} hidden={scree} castShadow={false} speed={0.7} />)}
                 <InstancedSet geometry={flower} material={plant} items={life.blooms} hidden={scree || bare} castShadow={false} speed={0.7} />
                 {stones.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={rock} items={life.always[i]} />)}

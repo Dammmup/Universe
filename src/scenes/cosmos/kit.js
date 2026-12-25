@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { frameRatio } from '../../lib/frame';
 import { grainTexture } from '../../lib/grain';
 
 /** Общие для всех шейдеров сцены величины: где Солнце и сколько от него света. */
@@ -45,4 +46,4 @@ export const ADD = { transparent: true, depthWrite: false, blending: THREE.Addit
 export const off = () => null;
 
 /** Пикселей на единицу размера на единичной дистанции. */
-export const pointScale = (state) => (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(state.camera.fov) / 2));
+export const pointScale = (state) => (state.size.height * frameRatio(state.gl)) / (2 * Math.tan(THREE.MathUtils.degToRad(state.camera.fov) / 2));

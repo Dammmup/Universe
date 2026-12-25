@@ -222,6 +222,9 @@ uniform float uTime;
 uniform vec2 uSize;
 uniform float uHeat;
 uniform float uHorizonAt; // где в кадре горизонт
+uniform float uSmooth; // буфер без сглаживания: ведём края сами
+uniform float uSharp; // кадр меньше холста: возвращаем краям чёткость
+uniform vec2 uTexel;
 ${DEPTH}
 #include <tonemapping_pars_fragment>
 
@@ -229,6 +232,29 @@ float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+}
+
+// Яркое сжимаем, чтобы блик не перевесил соседей, и потом возвращаем
+vec3 tame(vec2 at) { vec3 c = texture2D(tMap, at).rgb; return c / (1.0 + max(c.r, max(c.g, c.b))); }
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+/** Сглаживание по яркости (FXAA): вдоль края, а не поперёк. */
+vec3 smoothEdges(vec2 at) {
+    vec3 m = tame(at);
+    float nw = lum(tame(at + vec2(-uTexel.x, uTexel.y))); float ne = lum(tame(at + uTexel));
+    float sw = lum(tame(at - uTexel)); float se = lum(tame(at + vec2(uTexel.x, -uTexel.y))); float mid = lum(m);
+    float low = min(mid, min(min(nw, ne), min(sw, se))); float high = max(mid, max(max(nw, ne), max(sw, se)));
+    if (high - low > max(0.03, high * 0.15)) {
+        // Поперёк края яркость меняется, вдоль — нет: туда и смотрим
+        vec2 dir = vec2((sw + se) - (nw + ne), (ne + se) - (nw + sw));
+        float ease = max((nw + ne + sw + se) * 0.03125, 0.0078);
+        dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + ease), -6.0, 6.0) * uTexel;
+        vec3 a = 0.5 * (tame(at - dir * 0.1667) + tame(at + dir * 0.1667));
+        vec3 b = a * 0.5 + 0.25 * (tame(at - dir * 0.5) + tame(at + dir * 0.5));
+        float l = lum(b);
+        m = l < low || l > high ? a : b;
+    }
+    return m / max(1e-3, 1.0 - max(m.r, max(m.g, m.b)));
 }
 
 void main() {
@@ -246,11 +272,17 @@ void main() {
         float b = sin(q.y * 83.0 - up * 23.0 + sin(q.x * 57.0 - up * 13.0) * 1.7);
         at += vec2(a * 0.0009 + b * 0.0012, b * 0.0011) * low * far * uHeat;
     }
-    vec3 c = vec3(
+    vec3 c = uSmooth > 0.5 ? smoothEdges(at) : vec3(
         texture2D(tMap, at + shift).r,
         texture2D(tMap, at).g,
         texture2D(tMap, at - shift).b
     );
+    if (uSharp > 0.0) {
+        vec3 n = texture2D(tMap, at + vec2(0.0, uTexel.y)).rgb; vec3 s = texture2D(tMap, at - vec2(0.0, uTexel.y)).rgb;
+        vec3 e = texture2D(tMap, at + vec2(uTexel.x, 0.0)).rgb; vec3 w = texture2D(tMap, at - vec2(uTexel.x, 0.0)).rgb;
+        // Не дальше соседей по яркости: иначе у краёв растут светлые каёмки
+        c = clamp(c + (c - (n + s + e + w) * 0.25) * uSharp, min(c, min(min(n, s), min(e, w))), max(c, max(max(n, s), max(e, w))));
+    }
     c *= texture2D(tExposure, vec2(0.5)).r;
     c *= 1.0 - uVignette * smoothstep(0.18, 0.75, r2);
     c = ACESFilmicToneMapping(c);

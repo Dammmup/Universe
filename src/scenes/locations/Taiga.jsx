@@ -30,7 +30,7 @@ import {
 } from '../../lib/borealForms';
 import { boulderGeometry, tuftGeometry } from '../../lib/alpineForms';
 import { gableGeometry, hullGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -395,7 +395,7 @@ export function Taiga() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={ground} material={materials.ground} receiveShadow raycast={() => null} />
+            <mesh geometry={ground} material={materials.ground} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
             <Lake low={low} sky={sky} env={BOREAL} clouds={CLOUDS} fragment={borealLake} size={LAKE_SIZE} center={LAKE_CENTER} />
 
             {shapes.near.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.near[i]} {...shadow} />)}

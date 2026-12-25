@@ -6,13 +6,23 @@ import { useStore } from '../../store';
 import { veilFragment, veilVertex } from '../../lib/shaders/veil';
 import { veilPreset } from '../../lib/veilPresets';
 import { HUD_LAYER } from '../../lib/optics';
+import { GATE_LIMIT, closeGate, frame } from '../../lib/frame';
 
 const FORWARD = new THREE.Vector3();
+
+// Кадр длиннее полсекунды gsap засчитывает за 33 мс, и там, где все кадры
+// такие, вуаль висела бы полминуты. 120 мс: рывок не проглотит анимацию, а
+// медленная машина откроет слой за десяток кадров
+gsap.ticker.lagSmoothing(500, 120);
 
 /**
  * Полноэкранная вуаль. Плоскость не висит в сцене, а каждый кадр
  * переставляется вплотную к камере: так она накрывает кадр при любом ракурсе,
  * а depthTest = false держит её поверх всей геометрии.
+ *
+ * Снимается она не по часам, а когда новый слой готов: модели приехали и
+ * шейдеры собраны (lib/frame.js). Пока ждём, стоят все анимации сразу — вуаль
+ * и въезд камеры идут по одним часам, и въезд не проходит вслепую.
  */
 export default function SceneVeil() {
     const shift = useStore((s) => s.shift);
@@ -20,6 +30,7 @@ export default function SceneVeil() {
     const endShift = useStore((s) => s.endShift);
     const calm = useStore((s) => s.calm);
     const meshRef = useRef();
+    const held = useRef(0);
     const { camera, invalidate } = useThree();
 
     const uniforms = useMemo(() => ({
@@ -48,8 +59,15 @@ export default function SceneVeil() {
             ease: preset.coverEase,
             onUpdate: invalidate,
         });
+        // Кадр со сплошной заливкой должен дойти до экрана: пока ждём, виден он
+        tl.to({}, { duration: 0.06 });
         // Подмена содержимого кадра происходит под непрозрачной заливкой
-        tl.call(() => commitShift());
+        tl.call(() => {
+            closeGate();
+            commitShift();
+            held.current = performance.now();
+            gsap.globalTimeline.pause();
+        });
         tl.to(uniforms.uProgress, {
             value: 0,
             duration: preset.reveal,
@@ -61,10 +79,17 @@ export default function SceneVeil() {
 
         return () => {
             tl.kill();
+            held.current = 0;
+            gsap.globalTimeline.resume();
         };
     }, [shift, calm, uniforms, commitShift, endShift, invalidate]);
 
     useFrame((state) => {
+        // Первый кадр слоя грузит на видеокарту текстуры — пропускаем и его
+        if (held.current && ((!frame.gate && frame.drawn > 1) || performance.now() - held.current > GATE_LIMIT + 1500)) {
+            held.current = 0;
+            gsap.globalTimeline.resume();
+        }
         const mesh = meshRef.current;
         if (!mesh) return;
 

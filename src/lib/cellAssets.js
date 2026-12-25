@@ -63,26 +63,32 @@ function dress(buffer) {
     };
 }
 
-let pending = null; let ready = null;
+const pending = {}; const ready = {};
 
-/** Загружает клетку. Повторные вызовы получают то же самое. */
-export function requestCell() {
-    pending ??= fetch('/models/cell.bin').then((r) => { if (!r.ok) throw new Error(`Клетка не загрузилась — ответ ${r.status}`); return r.arrayBuffer(); })
-        // Зерно считается здесь же: к приходу зрителя готово и оно
-        .then((buffer) => { grainTexture(); ready = dress(buffer); return ready; })
-        // Сеть могла оборваться: следующий приход попробует снова
-        .catch((error) => { pending = null; throw error; });
-    return pending;
+/**
+ * Загружает клетку. Повторные вызовы получают то же самое. light — облегчённая
+ * копия (scripts/lighten.mjs): для лёгкого режима и миров «Итога».
+ */
+export function requestCell(light = false) {
+    const file = light ? 'cell-lo' : 'cell';
+    if (!pending[file]) {
+        pending[file] = fetch(`/models/${file}.bin`).then((r) => { if (!r.ok) throw new Error(`Клетка не загрузилась — ответ ${r.status}`); return r.arrayBuffer(); })
+            // Зерно считается здесь же: к приходу зрителя готово и оно
+            .then((buffer) => { grainTexture(); ready[file] = dress(buffer); return ready[file]; })
+            // Сеть могла оборваться: следующий приход попробует снова
+            .catch((error) => { delete pending[file]; throw error; });
+    }
+    return pending[file];
 }
 
-/** Клетка или null, пока она грузится; ошибку ловит SceneBoundary. */
-export function useCell() {
-    const [state, setState] = useState(() => ({ value: ready, error: null }));
+/** Клетка или null, пока грузится; ошибку ловит SceneBoundary. */
+export function useCell(light = false) {
+    const [state, setState] = useState(() => ({ value: ready[light ? 'cell-lo' : 'cell'] ?? null, error: null }));
     useEffect(() => {
         let alive = true;
-        requestCell().then((value) => { if (alive) setState({ value, error: null }); }, (error) => { if (alive) setState({ value: null, error }); });
+        requestCell(light).then((value) => { if (alive) setState({ value, error: null }); }, (error) => { if (alive) setState({ value: null, error }); });
         return () => { alive = false; };
-    }, []);
+    }, [light]);
     if (state.error) throw state.error;
     return state.value;
 }

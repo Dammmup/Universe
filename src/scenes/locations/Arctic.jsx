@@ -28,7 +28,7 @@ import {
     seaFragment,
     seaVertex,
 } from '../../lib/shaders/frost';
-import { Atmosphere, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -470,7 +470,7 @@ export function Arctic() {
                 steps={low ? 32 : 64}
             />
 
-            <mesh geometry={land} material={materials.land} receiveShadow raycast={() => null} />
+            <mesh geometry={land} material={materials.land} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
             <Glacier material={materials.glacier} low={low} />
             <Sea mirror={!low} sky={sky} />
             <group ref={afloat}>

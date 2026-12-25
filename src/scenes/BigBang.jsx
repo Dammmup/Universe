@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { useStore } from '../store';
+import { frameRatio } from '../lib/frame';
 import { circleSprite } from '../lib/sprites';
 
 const PARTICLES = 32000;
@@ -274,7 +275,7 @@ export default function BigBang() {
 
         const fov = THREE.MathUtils.degToRad(camera.fov ?? 50);
         particleUniforms.uTime.value = since;
-        particleUniforms.uScale.value = (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(fov / 2));
+        particleUniforms.uScale.value = (state.size.height * frameRatio(state.gl)) / (2 * Math.tan(fov / 2));
         // Ближе к концу облако тускнеет, чтобы вспышка перехода не была
         // наложением двух ярких кадров
         particleUniforms.uFade.value = 1 - THREE.MathUtils.smoothstep(since, 2.4, 3.6) * 0.5;
