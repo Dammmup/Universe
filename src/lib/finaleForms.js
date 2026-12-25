@@ -60,7 +60,7 @@ export function threadGeometry(ring, low = false) {
 
 /** Дуги сюжетов над кольцом; tone(kind) — цвет вида. */
 export function arcsGeometry(links, ring, tone) {
-    const steps = 40;
+    const steps = 96;
     const lines = links.map(({ kind, from, to }, i) => {
         const a = onRing(angleOf(from), ring); const b = onRing(angleOf(to), ring); const c = new THREE.Color(tone(kind)); const seed = (i * 0.618) % 1;
         let curve;

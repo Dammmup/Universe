@@ -30,7 +30,7 @@ export function layoutFor(w, h) {
     const fit = (unit) => {
         const depth = (z) => 1 / (1 - (z * unit) / (pixelsAt(h, EYE.distance) * EYE.distance));
         // Шире всего кольцо чуть ближе своей середины: там шары уже крупнее
-        const wide = (ring) => Math.max(...[0, 0.15, 0.3, 0.45, 0.6].map((a) => (ring * Math.cos(a) + 1.1) * depth(ring * Math.sin(a) * 0.8)));
+        const wide = (ring) => Math.max(...[0, 0.15, 0.3, 0.45, 0.6].map((a) => (ring * Math.cos(a) + 1.17) * depth(ring * Math.sin(a) * 0.8)));
         let ring = Math.min(4.4, free.w / (2 * unit) - 1.2); while (ring > 1.5 && wide(ring) * 2 * unit > free.w) ring -= 0.04;
         let rise = Math.min(0.84 * ring, 3.1); let span;
         for (;;) {

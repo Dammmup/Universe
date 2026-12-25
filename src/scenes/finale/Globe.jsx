@@ -42,7 +42,7 @@ export function Globe({ index, world, on, rig, low, onPick, children }) {
 
     useFrame(({ camera }, delta) => {
         const g = root.current; const dt = Math.min(delta, 0.1); if (!g) return;
-        if (!here) { wait.current -= dt; if (wait.current < 0) arrive(true); }
+        if (!here) { wait.current -= delta; if (wait.current < 0) arrive(true); }
         const size = rig.size[index]; g.visible = size > 0.004; g.position.copy(rig.at[index]); g.scale.setScalar(Math.max(size, 1e-4));
         const pull = rig.pull[index];
         beat.uHit.value = rig.hit[index]; beat.uShown.value = Math.min(1, rig.born[index] * 1.6); beat.uHeld.value = pull;
