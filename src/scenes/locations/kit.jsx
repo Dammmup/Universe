@@ -6,6 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useStore } from '../../store';
 import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
+import { locationById } from '../../data/locations';
+import { createSieve, mirror } from '../../lib/inView';
 import { circleSprite } from '../../lib/sprites';
 import { seededRandom } from '../../lib/geo';
 import { setSun } from '../../lib/optics';
@@ -35,6 +37,12 @@ const smooth = (a, b, v) => {
  */
 export const useReversed = (id) => useStore((s) => isEffectivelyReversed(s.reversedFactors, id));
 
+/** Сообщает наборам, где зеркало: что видно в отражении, отсеивать нельзя. */
+export function useMirror(mesh, on) {
+    useFrame(() => { mirror.y = on && mesh.visible ? mesh.position.y : null; });
+    useEffect(() => () => { mirror.y = null; }, []);
+}
+
 /**
  * Туман сцены. Ставится прямо на scene: fog внутри группы R3F повесил бы на
  * группу, где его никто не читает. Цвет и плотность меняются в кадре —
@@ -53,11 +61,20 @@ export function useSceneFog(color, near, far) {
 
 // ─── Небо ───────────────────────────────────────────────────────────────────
 
+/**
+ * Порядок рисования: сначала предметы от ближних к дальним, за ними земля и
+ * последним небо. Так видеокарта не считает то, что всё равно закроют: раньше
+ * небо и земля рисовались первыми и пропадали под листвой.
+ */
+export const ORDER = { ground: 8, sky: 20 };
+
 const skyVertex = /* glsl */ `
 varying vec3 vDir;
 void main() {
     vDir = normalize(position);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // Небо дальше всего на свете, как бы далеко ни стояли горы
+    gl_Position.z = gl_Position.w * 0.999999;
 }
 `;
 
@@ -226,7 +243,8 @@ export function SkyDome({
     });
 
     return (
-        <mesh frustumCulled={false} renderOrder={-10} raycast={() => null}>
+        <group renderOrder={ORDER.sky}>
+        <mesh frustumCulled={false} raycast={() => null}>
             <sphereGeometry args={[520, 48, 24]} />
             <shaderMaterial
                 ref={matRef}
@@ -238,6 +256,7 @@ export function SkyDome({
                 fog={false}
             />
         </mesh>
+        </group>
     );
 }
 
@@ -251,9 +270,9 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
     const gl = useThree((s) => s.gl);
     const scene = useThree((s) => s.scene);
     const key = `${top}|${horizon}|${bottom}|${sunColor}|${sunDir.join(',')}`;
+    const kept = useRef(null);
     useEffect(() => {
-        let target = null;
-        const timer = setTimeout(() => {
+        const paint = () => {
             const envScene = new THREE.Scene();
             const material = new THREE.ShaderMaterial({
                 vertexShader: skyVertex,
@@ -275,23 +294,30 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
             const dome = new THREE.SphereGeometry(10, 32, 16);
             envScene.add(new THREE.Mesh(dome, material));
             const pmrem = new THREE.PMREMGenerator(gl);
-            target = pmrem.fromScene(envScene, 0.02);
+            const target = pmrem.fromScene(envScene, 0.02);
             scene.environment = target.texture;
             scene.environmentIntensity = 0.55;
+            // Прежняя карта служит, пока не готова новая: без карты вовсе three
+            // собрал бы всем материалам сцены вторые шейдеры
+            kept.current?.dispose();
+            kept.current = target;
             pmrem.dispose();
             dome.dispose();
             material.dispose();
-        }, 900);
-        return () => {
-            clearTimeout(timer);
-            if (target) {
-                if (scene.environment === target.texture) scene.environment = null;
-                target.dispose();
-            }
         };
+        // Первая карта нужна сразу, до сборки шейдеров
+        if (!kept.current) { paint(); return undefined; }
+        const timer = setTimeout(paint, 900);
+        return () => clearTimeout(timer);
         // Пересобираем только когда меняются цвета неба
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, gl, scene]);
+    useEffect(() => () => {
+        if (!kept.current) return;
+        if (scene.environment === kept.current.texture) scene.environment = null;
+        kept.current.dispose();
+        kept.current = null;
+    }, [scene]);
     return null;
 }
 
@@ -355,6 +381,17 @@ function toColor(value, fallback) {
     return new THREE.Color(value);
 }
 
+const away = (p, eye) => Math.hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]);
+/** Ближние — первыми: они закрывают дальних, и те не считаются зря. */
+function nearFirst(list, eye) {
+    return eye ? list.sort((a, b) => away(a.p, eye) - away(b.p, eye)) : list;
+}
+/** Очередь набора — по среднему расстоянию; прозрачные стоят в своей. */
+function turnOf(list, eye, material) {
+    if (!eye || !list.length || material.transparent) return 0;
+    return Math.min(1, list.reduce((s, it) => s + away(it.p, eye), 0) / list.length / 1000);
+}
+
 /**
  * Набор одинаковых объектов одним draw call.
  *
@@ -377,7 +414,8 @@ export function InstancedSet({
     onClick,
 }) {
     const ref = useRef();
-    const prepared = useMemo(() => items.map((it) => {
+    const eye = useStore((s) => locationById(s.location)?.shot.pos);
+    const prepared = useMemo(() => nearFirst(items.map((it) => {
         const c = toColor(it.c);
         return {
             p: it.p,
@@ -391,17 +429,24 @@ export function InstancedSet({
             d: it.d ?? 0,
             hideable: hideFilter ? hideFilter(it) : true,
         };
-    }), [items]); // eslint-disable-line react-hooks/exhaustive-deps
+    }), eye), [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const progress = useRef({ b: blend, h: hidden ? 1 : 0, dirty: true });
+    // Что за краем кадра и не бросает тени, не нужно никому (lib/inView.js)
+    const shadows = useStore((s) => s.quality !== 'low') && castShadow;
+    const sieve = useMemo(() => (shadows || onClick ? null : createSieve(prepared.length)), [prepared, shadows]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const write = () => {
         const mesh = ref.current;
         if (!mesh) return;
+        // Краски заводим сразу и спрятанному набору: появись они потом, three
+        // собрал бы материалу второй шейдер посреди показа
+        mesh.instanceColor ??= new THREE.InstancedBufferAttribute(new Float32Array(prepared.length * 3).fill(1), 3);
         const { b, h } = progress.current;
         // Спрятанный целиком набор не рисуем: вершины нулевого размера тоже стоят времени
         mesh.visible = h < 1 || prepared.some((it) => !it.hideable);
         if (!mesh.visible) return;
+        if (sieve && !geometry.boundingSphere) geometry.computeBoundingSphere();
         for (let i = 0; i < prepared.length; i += 1) {
             const it = prepared[i];
             const bi = smooth(it.d * 0.55, it.d * 0.55 + 0.45, b);
@@ -419,10 +464,22 @@ export function InstancedSet({
                 (it.s[2] + (it.s2[2] - it.s[2]) * bi) * Math.max(vis, 0.0001),
             );
             M4.compose(P, Q, S);
-            mesh.setMatrixAt(i, M4);
             C.copy(it.c).lerp(it.c2, bi);
+            if (sieve) {
+                M4.toArray(sieve.matrices, i * 16);
+                C.toArray(sieve.colors, i * 3);
+                const { center, radius } = geometry.boundingSphere;
+                const size = Math.max(S.x, S.y, S.z);
+                // Листву качает ветер: шар берём с запасом
+                P.copy(center).applyMatrix4(M4).toArray(sieve.balls, i * 4);
+                sieve.balls[i * 4 + 3] = size * radius * 1.15;
+                continue;
+            }
+            mesh.setMatrixAt(i, M4);
             mesh.setColorAt(i, C);
         }
+        if (sieve) { sieve.dirty = true; return; }
+        mesh.count = prepared.length;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -431,9 +488,9 @@ export function InstancedSet({
     useLayoutEffect(() => {
         progress.current.dirty = true;
         write();
-    }, [prepared]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [prepared, sieve]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useFrame((_, delta) => {
+    useFrame(({ camera }, delta) => {
         const dt = Math.min(delta, 0.1);
         const pr = progress.current;
         const gone = hidden ? 1 : 0;
@@ -446,12 +503,18 @@ export function InstancedSet({
             pr.dirty = false;
             write();
         }
+        const mesh = ref.current;
+        if (!sieve || !mesh?.visible || !sieve.stale(camera, mesh.matrixWorld)) return;
+        mesh.count = sieve.sift(camera, mesh.matrixWorld, mesh.instanceMatrix.array, mesh.instanceColor.array);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.instanceColor.needsUpdate = true;
     });
 
     return (
         <instancedMesh
             ref={ref}
             args={[geometry, material, prepared.length]}
+            renderOrder={turnOf(prepared, eye, material)}
             castShadow={castShadow}
             receiveShadow={receiveShadow}
             customDepthMaterial={depthMaterial}

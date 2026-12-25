@@ -34,7 +34,7 @@ import {
     towerGeometry,
 } from '../../lib/duneForms';
 import { boulderGeometry, tuftGeometry } from '../../lib/alpineForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, Particles, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -318,7 +318,7 @@ export function Desert() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={ground} material={materials.sand} receiveShadow raycast={() => null} />
+            <mesh geometry={ground} material={materials.sand} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
             <Lake low={low} sky={sky} env={DUNES} clouds={CLOUDS} fragment={oasisLake} size={POOL_SIZE} center={POOL_CENTER} />
 
             {shapes.towers.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.rock} items={TOWER_ITEMS[i]} hidden={dusty} castShadow={false} receiveShadow={false} />)}

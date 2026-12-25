@@ -4,6 +4,7 @@ import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { useEpoch } from '../../lib/epoch';
 import { along, buildings, fallen } from '../../lib/epochPlan';
+import { frameRatio } from '../../lib/frame';
 import { latLonToVec3, seededRandom } from '../../lib/geo';
 import { SKY_TEXTURE_PATHS } from '../../lib/quality';
 import { moonVertex } from '../../lib/shaders/planets';
@@ -92,7 +93,7 @@ export function Falling({ radius }) {
     useFrame(({ clock, camera, size, gl }) => {
         const { run, year } = useEpoch.getState(); if (!run || !root.current) return;
         const u = material.uniforms; u.uTime.value = clock.elapsedTime; u.uPower.value = fallen(run.states, year);
-        u.uPixel.value = (0.7 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (size.height * gl.getPixelRatio()) * 2;
+        u.uPixel.value = (0.7 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (size.height * frameRatio(gl)) * 2;
         root.current.visible = u.uPower.value > 0.01;
     });
     return <mesh ref={root} visible={false} geometry={geometry} material={material} scale={radius} frustumCulled={false} raycast={off} renderOrder={4} />;

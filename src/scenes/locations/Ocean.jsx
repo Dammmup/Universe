@@ -27,7 +27,7 @@ import {
     waveHeight,
 } from '../../lib/oceanForms';
 import { hullGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, InstancedSet, Marker, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, InstancedSet, Marker, ORDER, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -153,6 +153,7 @@ function Surface({ low, sky }) {
         }
         mesh.position.y = OCEAN.uSea.value;
     });
+    useMirror(mesh, !low);
     return <primitive object={mesh} />;
 }
 
@@ -361,7 +362,7 @@ export function Ocean() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={bed} material={materials.bed} receiveShadow raycast={() => null} />
+            <mesh geometry={bed} material={materials.bed} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
             <Surface low={low} sky={sky} />
 
             {corals.map((g, i) => (

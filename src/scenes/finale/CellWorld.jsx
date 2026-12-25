@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useCell } from '../../lib/cellAssets';
 import { pulseAt } from '../../lib/cellPulse';
 import { CELL_FAULTS } from '../../data/cellPlan';
+import { frameHeight } from '../../lib/frame';
 import { makeCellUniforms } from '../../lib/shaders/cell';
 import { CellBody } from '../cell/CellBody';
 import { Sparks, Swarm } from '../cell/Swarm';
@@ -15,14 +16,14 @@ const SCALE = 0.19;
 
 /** Клетка под стеклом: тело нейрона в разрезе, аксон уходит за край шара. */
 export default function CellWorld({ rev, rig, index, low, calm }) {
-    const cell = useCell(); const root = useRef(); const fine = useRef();
+    const cell = useCell(true); const root = useRef(); const fine = useRef();
     const gl = useThree((s) => s.gl);
     const uniforms = useMemo(() => makeCellUniforms(), []);
     useEffect(() => () => uniforms.uGrain.value.dispose(), [uniforms]);
     useMini(root, rig, index, SCALE, cell);
     useFrame((state, delta) => {
         const t = state.clock.elapsedTime; const dt = tick(delta); const u = uniforms;
-        u.uTime.value = t; u.uHeight.value = gl.domElement.height;
+        u.uTime.value = t; u.uHeight.value = frameHeight(gl);
         Object.entries(CELL_FAULTS).forEach(([k, id]) => { u[k].value = damp(u[k].value, rev[id] ? 1 : 0, 1.4, dt); });
         const beat = pulseAt(t, { bare: !!rev.myelin, torn: !!rev.synapse });
         u.uPulse.value = beat.run; u.uPower.value = beat.power; u.uRelease.value = beat.release;

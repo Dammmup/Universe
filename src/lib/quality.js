@@ -82,7 +82,7 @@ if (import.meta.env.DEV) {
 
 // ─── Режим качества рендера ─────────────────────────────────────────────────
 // Отдельно от набора текстур: текстуры выбираются один раз по железу, а режим
-// может упасть на ходу (PerformanceMonitor) или смениться кнопкой.
+// может упасть на ходу (effects/Governor) или смениться кнопкой.
 //
 // Ручной выбор помнится между визитами (localStorage). Автоматическое падение —
 // только до конца сессии (sessionStorage): разовая просадка при загрузке не
@@ -110,13 +110,60 @@ function safeSet(storage, value) {
 export const QUALITY_FORCED = typeof window !== 'undefined'
     && ['low', 'high'].includes(new URLSearchParams(window.location.search).get('quality'));
 
+/**
+ * Сила видеокарты по её имени: 0 — слабая, 1 — средняя, 2 — сильная или
+ * неизвестная. Слабые телефоны раньше начинали с полного качества и первые
+ * полминуты спотыкались, пока лёгкий режим не включался сам.
+ */
+export function gpuTier(name = '') {
+    const n = name.toLowerCase();
+    if (/swiftshader|llvmpipe|softpipe|basic render/.test(n)) return 0;
+    const adreno = Number(/adreno[^0-9]*(\d{3})/.exec(n)?.[1] ?? 0);
+    if (adreno) return adreno < 640 ? 0 : adreno < 730 ? 1 : 2;
+    const mali = /mali-([gt])(\d+)/.exec(n);
+    if (mali) {
+        const [kind, model] = [mali[1], Number(mali[2])];
+        if (kind === 't') return 0;
+        // Двузначные до G68 и G310 — доступные телефоны; G7x — средние; G710 и дальше — сильные
+        return model < 70 || (model >= 300 && model < 600) ? 0 : model < 100 || model < 700 ? 1 : 2;
+    }
+    if (/powervr/.test(n)) return 0;
+    if (/intel/.test(n)) return /iris|arc|xe/.test(n) ? 1 : /uhd/.test(n) ? 1 : 0;
+    return 2;
+}
+
+/** Имя видеокарты; пустая строка, если браузер его не говорит. */
+function gpuName() {
+    try {
+        const gl = document.createElement('canvas').getContext('webgl');
+        if (!gl) return '';
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+        // Пробный контекст отдаём сразу: на телефоне их всего несколько
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return name;
+    } catch {
+        return '';
+    }
+}
+
+const TIER = QUALITY_FORCED || typeof document === 'undefined' ? 2 : gpuTier(gpuName());
+const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
+/** С какой ступени начинать полный режим: телефон и средняя карта — без оптики. */
+export const START_RUNG = !QUALITY_FORCED && (TOUCH || TIER < 2) ? 1 : 0;
+
 export function initialQuality() {
     if (typeof window === 'undefined') return 'high';
     const forced = new URLSearchParams(window.location.search).get('quality');
     if (forced === 'low' || forced === 'high') return forced;
     const chosen = safeGet(window.localStorage) ?? safeGet(window.sessionStorage);
-    return chosen === 'low' ? 'low' : 'high';
+    if (chosen === 'low' || chosen === 'high') return chosen;
+    return TIER === 0 ? 'low' : 'high';
 }
+
+/** Зритель сам выбрал полное качество: автоматика не уводит его в лёгкое. */
+export const qualityPinned = () => typeof window !== 'undefined' && safeGet(window.localStorage) === 'high';
 
 /** manual — выбор зрителя кнопкой; иначе это падение по просадке кадров. */
 export function rememberQuality(quality, manual) {

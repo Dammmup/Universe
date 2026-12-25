@@ -1,11 +1,11 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import { useStore } from '../store';
 import { withEchoes } from '../data/consequences';
 import { visibleNeurons } from '../data/mind';
 import { MODES, modeFor } from '../data/mindModes';
 import { useMindModel } from '../lib/mindAssets';
+import Loading from './effects/Loading';
 import { Brain, Space } from './mind/Brain';
 import { Axons, Neurons } from './mind/Cells';
 import { Glow } from './mind/Glow';
@@ -31,7 +31,6 @@ import { useNetwork } from './mind/useNetwork';
  * Масштаб условный: настоящий нейрон в тысячи раз мельче, и их 86 миллиардов.
  */
 export default function Mind() {
-    const model = useMindModel();
     const setActiveFactor = useStore((s) => s.setActiveFactor);
     const setMindFocus = useStore((s) => s.setMindFocus);
     const rawReversed = useStore((s) => s.reversedFactors);
@@ -39,6 +38,7 @@ export default function Mind() {
     // «Меньше движения»: кадр не трясётся ни в гневе, ни в стрессе
     const calm = useStore((s) => s.calm);
     const low = useStore((s) => s.quality) === 'low';
+    const model = useMindModel(low);
     const tall = useThree((s) => s.size.height > s.size.width);
 
     // Режим живёт дольше карточки: закрыли окно — сеть остаётся в состоянии
@@ -64,7 +64,7 @@ export default function Mind() {
         g.rotation.y = (calm ? 0 : Math.sin(t * 0.07) * 0.2) + P.split * 0.72;
     });
 
-    if (!model) return <Html center><p className="whitespace-nowrap tracking-[0.2em] uppercase text-xs text-white/70 animate-pulse">Загрузка материи...</p></Html>;
+    if (!model) return <Loading />;
     const pick = (id) => { setActiveFactor(id); setMindFocus(id); };
     return (
         <>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { MODES } from '../../data/mindModes';
+import { frameHeight } from '../../lib/frame';
 import { buildNetwork } from '../../lib/mindNet';
 import { createMind } from '../../lib/mindSim';
 import { makeMindUniforms } from '../../lib/shaders/mind';
@@ -25,7 +26,7 @@ export function useNetwork(mode, focusId, calm) {
         const acts = u.uActs.value.image.data;
         for (let i = 0; i < net.nodes.length; i += 1) { acts[i * 4] = sim.glow[i]; acts[i * 4 + 1] = sim.health[i]; acts[i * 4 + 2] = i === focus ? 1 : 0; }
         u.uActs.value.needsUpdate = true;
-        u.uTime.value = t; u.uHeight.value = gl.domElement.height;
+        u.uTime.value = t; u.uHeight.value = frameHeight(gl);
         u.uTint.value.copy(sim.color); u.uDeep.value.copy(sim.bg);
         u.uSplit.value = P.split; u.uSqueeze.value = sim.pulse; u.uSag.value = P.sag; u.uDim.value = P.dim; u.uBreathe.value = sim.breathe;
         u.uFlow.value = 1 - P.still * 0.8;

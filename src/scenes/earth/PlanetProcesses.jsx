@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { latLonToVec3, seededRandom } from '../../lib/geo';
 import { focusStep, isFocused } from '../../lib/focus';
+import { frameRatio } from '../../lib/frame';
 import { circleSprite } from '../../lib/sprites';
 import SurfaceRibbons from './SurfaceRibbons';
 
@@ -66,7 +67,7 @@ void main() {
 
 function pointScale(state) {
     const fov = THREE.MathUtils.degToRad(state.camera.fov ?? 50);
-    return (state.size.height * state.gl.getPixelRatio()) / (2 * Math.tan(fov / 2));
+    return (state.size.height * frameRatio(state.gl)) / (2 * Math.tan(fov / 2));
 }
 
 /** Облако поднимающихся частиц над списком точек поверхности. */

@@ -1,8 +1,10 @@
-import React, { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
+import { frame } from '../../lib/frame';
 import { toHud } from '../../lib/optics';
+import { Waiting } from '../effects/Loading';
 import { TICKS, ballVertex, bezelFragment, bezelVertex, glassFragment, wallFragment } from '../../lib/shaders/finale';
 import { ADD, off, useGeometry, useShader } from '../cosmos/kit';
 
@@ -25,8 +27,10 @@ const tapped = (e) => e.delta < 8;
  */
 export function Globe({ index, world, on, rig, low, onPick, children }) {
     const root = useRef(); const inner = useRef(); const bezel = useRef(); const label = useRef(); const count = useRef(0);
-    // Миры собираются по одному: иначе вход в «Итог» замирал бы на лепке всех сразу
+    // Миры собираются по одному: иначе вход в «Итог» замирал бы на лепке всех сразу.
+    // Вуаль ждёт последнего (frame.waiting) — под ней они встают чаще
     const [here, arrive] = useState(false); const wait = useRef(0.15 + index * 0.34); const hud = useRef();
+    useEffect(() => { if (here) return undefined; frame.waiting += 1; return () => { frame.waiting -= 1; }; }, [here]);
     const tone = useMemo(() => new THREE.Color(world.tone), [world]);
     const [high, deep, mist, stars] = AIR[world.id];
     const ball = useGeometry(() => new THREE.SphereGeometry(1, low ? 48 : 96, low ? 32 : 64), [low]);
@@ -42,7 +46,7 @@ export function Globe({ index, world, on, rig, low, onPick, children }) {
 
     useFrame(({ camera }, delta) => {
         const g = root.current; const dt = Math.min(delta, 0.1); if (!g) return;
-        if (!here) { wait.current -= delta; if (wait.current < 0) arrive(true); }
+        if (!here) { wait.current -= frame.gate ? 0.2 : delta; if (wait.current < 0) arrive(true); }
         const size = rig.size[index]; g.visible = size > 0.004; g.position.copy(rig.at[index]); g.scale.setScalar(Math.max(size, 1e-4));
         const pull = rig.pull[index];
         beat.uHit.value = rig.hit[index]; beat.uShown.value = Math.min(1, rig.born[index] * 1.6); beat.uHeld.value = pull;
@@ -65,7 +69,7 @@ export function Globe({ index, world, on, rig, low, onPick, children }) {
     return (
         <group ref={root}>
             <mesh geometry={ball} material={wall} raycast={off} />
-            <group ref={inner}><Suspense fallback={null}>{here && children}</Suspense></group>
+            <group ref={inner}><Suspense fallback={<Waiting />}>{here && children}</Suspense></group>
             <mesh
                 geometry={ball}
                 material={glass}

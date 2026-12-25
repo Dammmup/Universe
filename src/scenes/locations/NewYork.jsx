@@ -52,7 +52,7 @@ import {
     trimGeometry,
     wireGeometry,
 } from '../../lib/newyorkForms';
-import { Atmosphere, Flock, InstancedSet, Marker, seededRandom, useReversed } from './kit';
+import { Atmosphere, Flock, InstancedSet, Marker, ORDER, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -409,7 +409,7 @@ export function NewYork() {
             />
 
             <MirrorFloor low={low} fragment={riverFragment} uniforms={NYC} size={[700, 900]} position={[QUAY - 350, WATER, -250]} />
-            <mesh geometry={shapes.ground} material={materials.ground} receiveShadow raycast={() => null} />
+            <mesh geometry={shapes.ground} material={materials.ground} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
             <mesh geometry={town.houses} material={materials.town} receiveShadow raycast={() => null} />
             <mesh geometry={town.trim} material={materials.trim} castShadow receiveShadow raycast={() => null} />
             <mesh geometry={shapes.bridge} material={materials.bridge} raycast={() => null} />

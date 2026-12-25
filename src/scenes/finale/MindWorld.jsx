@@ -14,7 +14,7 @@ const NOBODY = new Set();
 
 /** Разум под стеклом: тот же мозг-препарат, сеть живёт в выбранном режиме. */
 export default function MindWorld({ rev, rig, index, low, calm }) {
-    const model = useMindModel(); const root = useRef();
+    const model = useMindModel(true); const root = useRef();
     // Сеть ведёт первый перевёрнутый фактор: гнев, ставший кротостью, виден и здесь
     const lead = useMemo(() => FACTOR_NEURONS.find((f) => rev[f.id])?.id ?? null, [rev]);
     const { net, mind, uniforms, focus } = useNetwork(lead ? modeFor(lead, true) : MODES.idle, lead, calm);

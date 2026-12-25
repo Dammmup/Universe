@@ -159,7 +159,7 @@ export const CELL_FACTORS = [
     { id: 'proteinSynthesis', label: 'БЕЛОК', reverse: 'ДЕФЕКТ', color: '#ffb0ea', reverseColor: '#c79a6a', pos: [-2.4, -2.3, 1.2], side: -1, tall: [-1.7, -2.2, 1.2] },
     { id: 'mitochondria', label: 'АТФ', reverse: 'ПРОВАЛ', color: '#ffcf6b', reverseColor: '#9c9488', pos: [1.85, 2.75, 1.0], side: 1 },
     { id: 'myelin', label: 'МИЕЛИН', reverse: 'РАЗОБЩЕНИЕ', color: '#f2fbff', reverseColor: '#b3a58c', pos: [5.35, 2.35, 0.6], side: 1, tall: [4.75, 3.45, 0.6] },
-    { id: 'neurotransmitter', label: 'МЕДИАТОР', reverse: 'ШУМ', color: '#fff2a0', reverseColor: '#c9ff6b', pos: [4.75, -3.35, 1.0], side: 1, tall: [4.95, -2.45, 1.0] },
+    { id: 'neurotransmitter', label: 'МЕДИАТОР', reverse: 'ШУМ', color: '#fff2a0', reverseColor: '#c9ff6b', pos: [3.5, -0.95, 1.0], side: 0, tall: [4.95, -2.45, 1.0] },
     { id: 'synapse', label: 'СИНАПС', reverse: 'РАЗРЫВ', color: '#a9c4ff', reverseColor: '#ff9a6b', pos: [2.25, -1.45, 1.1], side: -1 },
 ];
 

@@ -239,8 +239,8 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
             .replace('#include <begin_vertex>', `#include <begin_vertex>
                 vGlow = aGlow;
                 ${car ? 'vPaint = aPaint;' : ''}
-                ${form === 'carp' ? `transformed.z += sin(uTime * 2.4 + position.x * 2.2 + float(gl_InstanceID) * 1.7) * 0.16 * -position.x;
-                transformed.y += (sin(uTime * 1.7 + position.x * 1.6 + float(gl_InstanceID)) * 0.10 - 0.09) * -position.x;` : ''}
+                ${form === 'carp' ? `transformed.z += sin(uTime * 2.4 + position.x * 2.2 + instanceMatrix[3].x * 1.7) * 0.16 * -position.x;
+                transformed.y += (sin(uTime * 1.7 + position.x * 1.6 + instanceMatrix[3].x) * 0.10 - 0.09) * -position.x;` : ''}
                 ${people ? `{
                     // aLook: цвет зонта и фаза шага; w < 0 — стоит
                     vLook = aLook.rgb;

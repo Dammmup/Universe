@@ -65,8 +65,8 @@ export function Medium({ uniforms, far }) {
                 // В жидкости свет рассеян: тень не бывает глухой
                 shadow-intensity={0.72}
             />
-            <directionalLight position={[6, 3.5, -7]} intensity={3.4} color="#7fc8ff" />
-            <directionalLight position={[-7, -2, -5]} intensity={1.5} color="#c78bff" />
+            <directionalLight position={[6, 3.5, -7]} intensity={2.1} color="#7fc8ff" />
+            <directionalLight position={[-7, -2, -5]} intensity={1.05} color="#c78bff" />
         </>
     );
 }

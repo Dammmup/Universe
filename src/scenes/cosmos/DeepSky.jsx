@@ -1,22 +1,23 @@
 import React, { useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { Billboard } from '@react-three/drei';
 import * as THREE from 'three';
 import { FAR } from '../../data/skyPlan';
+import { frameRatio } from '../../lib/frame';
 import { deepField, seeds, starPoints } from '../../lib/skyAssets';
 import * as S from '../../lib/shaders/deepSky';
 import { planetVertex } from '../../lib/shaders/planets';
 import { ADD, glide, off, pick, pointScale, useGeometry, useShader } from './kit';
 
 export function Heavens({ map, turn, scattered, low }) {
-    const root = useRef(); const pixel = useThree((s) => s.viewport.dpr);
+    const root = useRef();
     const stars = useGeometry(() => starPoints(low ? 9000 : 32000, turn), [low, turn]);
     const milk = useShader(() => ({ side: THREE.BackSide, depthWrite: false, vertexShader: S.galaxyVertex, fragmentShader: S.galaxyFragment, uniforms: { uMap: { value: map }, uPower: { value: 1.25 } } }), [map]);
     const dots = useShader(() => ({ ...ADD, vertexShader: S.starVertex, fragmentShader: S.starFragment, uniforms: { uPixel: { value: 1 } } }), []);
-    useFrame(({ camera }, delta) => {
+    useFrame(({ camera, gl }, delta) => {
         // Небо бесконечно далеко: едет вместе с камерой
         root.current?.position.copy(camera.position);
-        dots.uniforms.uPixel.value = pixel;
+        dots.uniforms.uPixel.value = frameRatio(gl);
         dots.uniforms.uFlip.value = glide(milk.uniforms.uFlip, scattered ? 1 : 0, delta, 0.6);
     });
     return (

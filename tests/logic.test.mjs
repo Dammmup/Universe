@@ -1612,3 +1612,102 @@ test('Тысяча лет: часы не уходят раньше начала 
     epoch.start(['sun']); epoch.advance(-1.7); assert.equal(useEpoch.getState().year, 0); assert.ok(Number.isFinite(currentState().temp));
     epoch.advance(YEARS * 2); assert.equal(useEpoch.getState().year, YEARS); assert.ok(useEpoch.getState().finished); epoch.stop();
 });
+
+/** Кормит лестницу кадрами: rate(ступень, режим) — длина кадра в мс. */
+function ride(createPace, options, rate, seconds) {
+    const pace = createPace(options); const path = [pace.state.rung]; let spent = 0;
+    while (spent < seconds * 1000) {
+        const ms = rate(pace.state.rung, path.length); spent += ms;
+        const verdict = pace.feed(ms);
+        if (verdict) path.push(verdict.quality ?? verdict.rung);
+        if (verdict?.quality) break;
+    }
+    return path;
+}
+
+test('Лестница качества: спускается по ступени и встаёт, где кадров хватает', async () => {
+    const { createPace, LADDER } = await lib('lib/pace');
+    // Цена кадра падает вместе с числом точек
+    const heavy = (k) => (rung) => 4 + k * LADDER.high[rung].scale ** 2 * (LADDER.high[rung].optics ? 1.25 : 1);
+    assert.deepEqual(ride(createPace, {}, heavy(10), 60), [0], 'быстрой машине незачем спускаться');
+    assert.deepEqual(ride(createPace, {}, heavy(26), 20), [0, 1, 2], 'средняя останавливается посередине');
+    assert.equal(ride(createPace, {}, heavy(120), 60).at(-1), 'low', 'слабая не дошла до лёгкого режима');
+    assert.ok(!ride(createPace, { pinned: true }, heavy(120), 60).includes('low'), 'выбор зрителя перебит');
+    assert.ok(!ride(createPace, { quality: 'low' }, () => 60, 60).includes('low'));
+});
+
+test('Лестница качества: рывок загрузки и сон вкладки — не слабая машина', async () => {
+    const { createPace } = await lib('lib/pace');
+    const pace = createPace(); const verdicts = [];
+    for (let i = 0; i < 900; i += 1) verdicts.push(pace.feed(i % 70 === 0 ? 900 : 16.7));
+    assert.ok(verdicts.every((v) => v === null));
+    // А три кадра в секунду подряд — уже слабая
+    assert.equal(ride(createPace, {}, () => 340, 60).at(-1), 'low');
+});
+
+test('Лестница качества: экран на 30 кадрах от энергосбережения не мутнеет', async () => {
+    const { createPace } = await lib('lib/pace');
+    const path = ride(createPace, {}, () => 33.3, 60);
+    assert.equal(path.at(-1), 0, `резкость не вернулась: ${path}`); assert.ok(path.length <= 4, `дёргается: ${path}`);
+});
+
+test('Лестница качества: поднимается с запасом и не прыгает туда-обратно', async () => {
+    const { createPace } = await lib('lib/pace');
+    assert.equal(ride(createPace, { rung: 3 }, () => 16.7, 60).at(-1), 0);
+    // На нулевой ступени тесно, на первой — свободно: одна проба, и хватит
+    const path = ride(createPace, { rung: 1 }, (rung) => (rung === 0 ? 31 : 16.7), 120);
+    assert.deepEqual(path, [1, 0, 1]);
+});
+
+test('Ворота слоя: ждут моделей и шейдеров, но не вечно', async () => {
+    const { GATE_LIMIT, closeGate, frame, passGate } = await lib('lib/frame');
+    const built = new Set(); let compiled = 0; const gate = (now) => passGate({ compile: () => { compiled += 1; return ['a', 'b']; }, ready: (m) => built.has(m), now });
+    assert.ok(gate(0), 'открытые ворота не держат');
+    closeGate(0); frame.waiting = 1; for (let i = 1; i < 9; i += 1) assert.ok(!gate(i)); assert.equal(compiled, 0, 'шейдеры собраны без модели');
+    frame.waiting = 0; assert.ok(!gate(10)); assert.equal(compiled, 1); built.add('a'); assert.ok(!gate(11)); built.add('b'); assert.ok(gate(12)); assert.equal(compiled, 1);
+    closeGate(100); frame.waiting = 1; assert.ok(!gate(200)); assert.ok(gate(101 + GATE_LIMIT), 'сеть пропала — показываем что есть'); frame.waiting = 0;
+});
+
+test('Видеокарта: по имени узнаём слабую, незнакомую не обижаем', async () => {
+    const { gpuTier } = await lib('lib/quality');
+    const tiers = { 'Adreno (TM) 610': 0, 'Adreno (TM) 650': 1, 'Adreno (TM) 740': 2, 'Mali-G52': 0, 'Mali-G57 MC2': 0, 'Mali-G78': 1, 'Mali-G610 MC6': 1, 'Mali-G715': 2, 'Mali-T830': 0, 'Apple GPU': 2, 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)': 1, 'ANGLE (Intel, Intel(R) HD Graphics 4000)': 0, 'ANGLE (NVIDIA GeForce RTX 3060)': 2, 'Google SwiftShader': 0, '': 2 };
+    Object.entries(tiers).forEach(([name, tier]) => assert.equal(gpuTier(name), tier, name));
+});
+
+test('Отбор видимого: ничего из кадра не пропадает, даже пока камера в пределах запаса', async () => {
+    const { createSieve, mirror } = await lib('lib/inView'); const THREE = await import('three'); const { seededRandom } = await lib('lib/geo');
+    const rand = seededRandom(7); const n = 600; const sieve = createSieve(n); const M = new THREE.Matrix4();
+    for (let i = 0; i < n; i += 1) { M.makeTranslation((rand() - 0.5) * 120, rand() * 14, (rand() - 0.5) * 120).toArray(sieve.matrices, i * 16); sieve.balls.set([...sieve.matrices.slice(i * 16 + 12, i * 16 + 15), 0.4 + rand() * 2], i * 4); sieve.colors[i * 3] = i; }
+    const camera = new THREE.PerspectiveCamera(52, 0.46, 0.1, 1400); const out = new Float32Array(n * 16); const colors = new Float32Array(n * 3); let seen = 0;
+    // Набор стоит в сдвинутой и уменьшенной группе, а с шестого круга под ним зеркало
+    const world = new THREE.Matrix4().compose(new THREE.Vector3(6, 1, -4), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.6, 0)), new THREE.Vector3(0.8, 0.8, 0.8));
+    for (let k = 0; k < 12; k += 1) {
+        mirror.y = k > 5 ? 0.5 : null;
+        const turn = k * 0.7; camera.position.set(Math.sin(turn) * 34, 4, Math.cos(turn) * 34); camera.lookAt(0, 4, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+        assert.ok(sieve.stale(camera, world)); const shown = sieve.sift(camera, world, out, colors); const kept = new Set(Array.from({ length: shown }, (_, i) => colors[i * 3])); seen += shown;
+        // Камера чуть сдвинулась, буфер прежний: всё видимое в нём уже есть
+        camera.position.x += 0.4; camera.rotateY(0.03); camera.updateMatrixWorld(); assert.ok(!sieve.stale(camera, world));
+        const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        for (let i = 0; i < n; i += 1) {
+            const ball = new THREE.Sphere(new THREE.Vector3(...sieve.balls.slice(i * 4, i * 4 + 3)), sieve.balls[i * 4 + 3]).applyMatrix4(world); const below = ball.clone(); below.center.y = 2 * mirror.y - below.center.y;
+            if (view.intersectsSphere(ball) || (mirror.y !== null && view.intersectsSphere(below))) assert.ok(kept.has(i), `предмет ${i} пропал из кадра`);
+        }
+    }
+    mirror.y = null; assert.ok(seen / 12 < n * 0.5, `отбор почти ничего не отсеял: ${seen / 12}`);
+});
+
+test('Лёгкие модели: те же части, вполовину легче, слои ткани на месте', async () => {
+    const { readSolids } = await lib('lib/solids');
+    const read = (name) => { const f = readFileSync(`public/models/${name}`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
+    const weight = (parts) => parts.reduce((s, p) => s + p.index.length / 3, 0);
+    for (const [name, most] of [['cell', 0.45], ['mind', 0.62]]) {
+        const full = read(`${name}.bin`); const lite = read(`${name}-lo.bin`);
+        assert.deepEqual(lite.map((p) => [p.name, p.kind]), full.map((p) => [p.name, p.kind])); assert.ok(weight(lite) < weight(full) * most, `${name}: ${weight(lite)} из ${weight(full)}`);
+        lite.forEach((p, i) => {
+            assert.ok(p.index.every((v) => v < p.position.length / 3), `${name}/${p.name}: битый индекс`);
+            const reach = (list, c) => { let lo = 1e9; let hi = -1e9; for (let k = c; k < list.length; k += 3) { lo = Math.min(lo, list[k]); hi = Math.max(hi, list[k]); } return [lo, hi]; };
+            for (let c = 0; c < 3; c += 1) reach(p.position, c).forEach((v, e) => assert.ok(Math.abs(v - reach(full[i].position, c)[e]) < 0.09, `${name}/${p.name}: усохла`));
+            if (full[i].paint) assert.ok(Math.abs(Math.max(...p.paint) - full[i].paint.reduce((a, v) => Math.max(a, v), 0)) < 0.06, `${name}/${p.name}: пропал слой`);
+        });
+    }
+});
