@@ -31,7 +31,8 @@ export const useEpoch = create((set, get) => ({
     advance: (years) => {
         const { year, run } = get();
         if (!run) return null;
-        const next = Math.min(YEARS, year + years);
+        // Время идёт только вперёд: года «−1» в истории нет
+        const next = Math.min(YEARS, year + Math.max(0, years));
         const hit = run.events.filter((e) => e.year > year && e.year <= next).pop() ?? null;
         set(next >= YEARS ? { year: YEARS, playing: false, finished: true } : { year: next });
         return hit;

@@ -169,12 +169,12 @@ export function influences(ids, states = simulate(ids)) {
 function chronicleOf(ids, states) {
     const events = [];
     DAWN.filter((d) => ids.includes(d.id)).forEach((d) => {
-        events.push({ year: d.year, kind: d.kind, title: d.title, text: d.text, factor: d.id });
+        events.push({ year: d.year, kind: d.kind, title: d.title, text: d.text, factor: d.id, at: d.at });
     });
     CHRONICLE.forEach((rule) => {
         for (let y = 1; y <= YEARS; y += 1) {
             if (rule.when(states[y], states, y)) {
-                events.push({ year: y, kind: rule.kind, title: rule.title, text: rule.text });
+                events.push({ year: y, kind: rule.kind, title: rule.title, text: rule.text, at: rule.at });
                 return;
             }
         }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { factsFor } from '../data/levels';
+import { isMapStage } from '../lib/stages';
 
 /**
  * «Знаешь ли ты»: научный факт о том, что сейчас в кадре.
@@ -61,8 +62,8 @@ export default function FactTicker({ light = false, hidden = false, touch = fals
             className={`absolute z-[60] pointer-events-auto animate-fade-in ${touch
                 ? 'top-[5.4rem] inset-x-4'
                 // Ниже 1280 пикселей нижняя панель доходит до правого края —
-                // карточка встаёт над ней
-                : 'bottom-[8.5rem] xl:bottom-6 right-5 w-64 xl:w-80'}`}
+                // карточка встаёт над ней. На карте там стоят окна мест: уступаем
+                : `${isMapStage(stage) && !location ? 'hidden xl:block' : ''} bottom-[8.5rem] xl:bottom-6 right-5 w-64 xl:w-80`}`}
         >
             <div className={`rounded-2xl border px-4 py-3 backdrop-blur-md ${panel}`}>
                 <div className="flex items-center justify-between gap-3 mb-1">

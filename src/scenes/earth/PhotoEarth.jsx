@@ -36,6 +36,7 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
             uStorms: { value: 1 },
             uStormTime: { value: 0 },
             uHeat: { value: 0 },
+            uMoon: { value: 1 },
         };
         return {
             shared,
@@ -76,6 +77,7 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
         shared.uStorms.value = s.storms;
         shared.uStormTime.value = state.clock.elapsedTime;
         shared.uHeat.value = s.heat;
+        shared.uMoon.value = s.moon;
         surface.uTime.value = state.clock.elapsedTime;
         surface.uTemp.value = s.temp;
         surface.uIce.value = s.ice;

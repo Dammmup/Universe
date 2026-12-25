@@ -8,6 +8,7 @@ import { FACTORS_DATA } from '../data/factors';
 import { BEYOND } from '../data/effects';
 import { ENDING_COUNT } from '../data/chronicle';
 import { CHALLENGES, challengeById } from '../data/challenges';
+import EpochStripes from './EpochStripes';
 import MillenniumCharts, { MillenniumTable } from './MillenniumCharts';
 
 /** Лет в секунду при обычной скорости: тысячелетие — чуть больше полуминуты. */
@@ -28,10 +29,12 @@ function useClock(shifting) {
     useEffect(() => {
         if (!playing || shifting) return undefined;
         let frame = 0;
-        let last = performance.now();
+        // Отсчёт — от первого кадра: метка кадра старше performance.now(), и на
+        // медленной машине первый шаг уводил год ниже нуля
+        let last = null;
         let reading = 0;
         const tick = (now) => {
-            const dt = Math.min(0.1, (now - last) / 1000);
+            const dt = Math.min(0.1, Math.max(0, now - (last ?? now)) / 1000);
             last = now;
             const { speed, advance } = useEpoch.getState();
             reading = Math.max(0, reading - dt * speed);
@@ -46,41 +49,6 @@ function useClock(shifting) {
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
     }, [playing, shifting]);
-}
-
-/** Шкала тысячелетия с засечками событий. */
-function Timeline({ run, year, finished }) {
-    const seek = useEpoch((s) => s.seek);
-    return (
-        <div className="relative h-6">
-            <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-white/15">
-                <div className="h-full rounded-full bg-white/80" style={{ width: `${(year / YEARS) * 100}%` }} />
-            </div>
-            {run.events.filter((e) => finished || e.year <= year).map((e) => (
-                <span
-                    key={`${e.year}${e.title}`}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 h-3 w-[2px] -translate-x-1/2 -translate-y-1/2 rounded-full"
-                    style={{ left: `${(e.year / YEARS) * 100}%`, background: KINDS[e.kind].color }}
-                />
-            ))}
-            <span
-                className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-black bg-white shadow-[0_0_14px_rgba(200,220,255,0.7)]"
-                style={{ left: `${(year / YEARS) * 100}%` }}
-            />
-            <input
-                type="range"
-                min="0"
-                max={YEARS}
-                step="1"
-                value={Math.round(year)}
-                onChange={(e) => seek(Number(e.target.value))}
-                aria-label="Год собранного мира"
-                aria-valuetext={`Год ${Math.round(year)}`}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            />
-        </div>
-    );
 }
 
 function Chronicle({ run, year, finished }) {
@@ -275,7 +243,7 @@ export default function MillenniumPanel({ shifting }) {
             {/* Звёзды просвечивали сквозь мелкий текст: колонки стоят на тени */}
             <div className="absolute inset-y-0 left-0 hidden w-80 bg-gradient-to-r from-black/85 via-black/60 to-transparent lg:block" />
             <div className="absolute inset-y-0 right-0 hidden w-80 bg-gradient-to-l from-black/85 via-black/60 to-transparent lg:block" />
-            <div className="absolute inset-x-0 bottom-0 hidden h-36 bg-gradient-to-t from-black/90 to-transparent lg:block" />
+            <div className="absolute inset-x-0 bottom-0 hidden h-44 bg-gradient-to-t from-black/90 to-transparent lg:block" />
 
             {/* Концовка — титром над планетой */}
             {atEnd && (
@@ -286,7 +254,7 @@ export default function MillenniumPanel({ shifting }) {
             )}
 
             {/* Десктоп: летопись слева, графики справа */}
-            <div className="pointer-events-auto absolute bottom-32 left-5 top-[19.5rem] hidden w-64 flex-col gap-3 overflow-y-auto pr-1 lg:flex [@media(max-height:760px)]:top-56">
+            <div className="pointer-events-auto absolute bottom-[10.5rem] left-5 top-[19.5rem] hidden w-64 flex-col gap-3 overflow-y-auto pr-1 pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)] lg:flex [@media(max-height:760px)]:top-56">
                 {finished && <Finish run={run} />}
                 <Chronicle run={run} year={year} finished={finished} />
                 {finished && <MillenniumTable states={run.states} />}
@@ -330,7 +298,7 @@ export default function MillenniumPanel({ shifting }) {
                         К итогу
                     </button>
                 </div>
-                <Timeline run={run} year={year} finished={finished} />
+                <EpochStripes run={run} year={year} finished={finished} kinds={KINDS} />
                 <p className="hidden text-center text-[10px] text-white/35 lg:block">Игровая модель, не прогноз: климат считается по реальным зависимостям, общество — условно</p>
 
                 {/* Телефон: графики и летопись под шкалой, с прокруткой */}

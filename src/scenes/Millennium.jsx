@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../store';
@@ -9,6 +9,8 @@ import { seededRandom } from '../lib/geo';
 import { circleSprite } from '../lib/sprites';
 import PhotoEarth from './earth/PhotoEarth';
 import StarField from './effects/StarField';
+import { WarFires } from './earth/MapLife';
+import { Colony, Echo, Falling, Ring } from './epoch/Works';
 
 const R = 2;
 const SHIPS = 420;
@@ -58,7 +60,7 @@ function Orbiters() {
                 <pointsMaterial
                     map={tex}
                     color="#ffe2ad"
-                    size={0.045}
+                    size={0.026}
                     sizeAttenuation
                     transparent
                     depthWrite={false}
@@ -70,6 +72,10 @@ function Orbiters() {
     ));
 }
 
+/** Сколько секунд взгляд держится на месте события и насколько оно левее середины — к свету. */
+const GAZE = 4.5;
+const LEAN = 0.35;
+
 /**
  * Машина времени: одна планета, проживающая тысячу лет собранного мира.
  * Каждый кадр состояние года из симуляции раскладывается по планете.
@@ -80,8 +86,25 @@ export default function Millennium() {
     const planet = useRef({ ...EARTH_TODAY });
     const sunDir = useMemo(() => new THREE.Vector3(-0.84, 0.28, 0.46).normalize(), []);
 
+    // Планета поворачивается к месту события: иначе волна уходила бы за горизонт
+    const aim = useRef({ to: 0, left: 0, speed: 0 });
+    const face = useCallback((at) => {
+        // Пока взгляд едет к прошлому событию, новое его не дёргает
+        if (calm || aim.current.left > 1.5) return;
+        aim.current.to = -Math.PI / 2 - LEAN - THREE.MathUtils.degToRad(at[1]); aim.current.left = GAZE;
+    }, [calm]);
+
     const read = useCallback((_, delta) => {
-        if (spin.current) spin.current.rotation.y += delta * (calm ? 0.01 : 0.028);
+        if (spin.current) {
+            const a = aim.current; const dt = Math.min(delta, 0.1); let want = calm ? 0.01 : 0.028;
+            if (a.left > 0) {
+                a.left -= dt;
+                const way = THREE.MathUtils.euclideanModulo(a.to - spin.current.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
+                want = THREE.MathUtils.clamp(way * 1.7, -1.5, 1.5);
+            }
+            a.speed = THREE.MathUtils.damp(a.speed, want, 3.2, dt);
+            spin.current.rotation.y += a.speed * dt;
+        }
         const p = planet.current;
         const s = currentState();
         if (!s) return p;
@@ -104,12 +127,20 @@ export default function Millennium() {
         return p;
     }, [calm]);
 
+    // Чем слабее порядок и чем больше людей, тем больше огня на карте
+    const strife = useCallback(() => { const s = currentState(); return s ? clamp01((0.42 - s.order) * 4) * clamp01(s.pop) : 0; }, []);
+
     return (
         <group>
             <StarField />
+            <Suspense fallback={null}><Colony sunDir={sunDir} /></Suspense>
             <group rotation={[0.3, 0, 0.12]}>
                 <group ref={spin} rotation={[0, 3.6, 0]}>
                     <PhotoEarth radius={R} sunDir={sunDir} read={read} />
+                    <WarFires radius={R} sunDir={sunDir} read={strife} />
+                    <Ring radius={R} sunDir={sunDir} />
+                    <Echo radius={R} onEvent={face} />
+                    <Falling radius={R} />
                 </group>
                 <Orbiters />
             </group>

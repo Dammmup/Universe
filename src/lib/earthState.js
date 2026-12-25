@@ -2,7 +2,7 @@
 export const EARTH_TODAY = {
     temp: 1.3, ice: 1, sea: 0, veg: 1, desert: 0, ocean: 1, lights: 1,
     sunlight: 1, fire: 0, wind: 1, clouds: 0.95, air: 1, dust: 0,
-    storms: 1, heat: 0,
+    storms: 1, heat: 0, moon: 1,
 };
 
 /**
@@ -26,5 +26,7 @@ export function earthOf(r, { smoke = false, smog = false } = {}) {
         wind: r.waves ? 0 : 1,
         storms: r.pressure ? 0 : 1,
         heat: r.pressure ? 1 : 0,
+        // Без лунного света ночная сторона совсем темна
+        moon: r.moonPhase ? 0 : 1,
     };
 }

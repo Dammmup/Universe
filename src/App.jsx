@@ -4,8 +4,8 @@ import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from './store';
 import { locationById } from './data/locations';
-import { STAGE, STAGE_TITLES, isEarthStage } from './lib/stages';
-import { SHOTS, earthWorld } from './lib/journey';
+import { STAGE, STAGE_TITLES, isEarthStage, isMapStage } from './lib/stages';
+import { SHOTS, earthWorld, fovForAspect } from './lib/journey';
 import { BODY_OVERVIEW } from './data/bodyLayers';
 import Onboarding from './components/Onboarding';
 import FactorModal from './components/FactorModal';
@@ -23,6 +23,7 @@ import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
 import MesoPanel from './components/MesoPanel';
+import MapLenses from './components/MapLenses';
 import { HumanPanel, MindPanel } from './components/HumanPanel';
 import { ScenarioJournal, ScenarioModal } from './components/Scenarios';
 import SceneVeil from './scenes/effects/SceneVeil';
@@ -217,28 +218,9 @@ const STAGE_ENTRIES = {
     [FINALE_STAGE]: [0, 2.4, 21],
 };
 
-/**
- * Кадры сняты под широкий экран. На вертикальном телефоне тот же угол по
- * вертикали даёт втрое меньший охват по горизонтали: планета, подписи слоёв и
- * фигура целиком уходили за края. Поле зрения расширяется так, чтобы
- * горизонтальный охват остался прежним, с потолком против рыбьего глаза.
- */
-const DESIGN_ASPECT = 1.6;
-const MAX_FOV = 84;
-
 /** Угол кадра на этом экране: широкие кадры расширяются, вертикальные — нет. */
 function fovForShot(shot, aspect) {
     return shot.fixedFov ? shot.fov : fovForAspect(shot.fov, aspect);
-}
-
-function fovForAspect(fov, aspect) {
-    if (!aspect || aspect >= DESIGN_ASPECT) return fov;
-    const half = THREE.MathUtils.degToRad(fov * 0.5);
-    // Компенсируем не всю разницу, а её корень. Полная компенсация сохраняет
-    // горизонтальный охват буквально — и раздувает угол так, что фигура
-    // съёживается в точку посреди пустого вертикального кадра.
-    const widened = Math.atan(Math.tan(half) * Math.sqrt(DESIGN_ASPECT / aspect));
-    return Math.min(MAX_FOV, THREE.MathUtils.radToDeg(widened) * 2);
 }
 
 /**
@@ -760,8 +742,9 @@ export default function App() {
         };
 
         const onTouchStart = (e) => {
-            // Второй палец: жест становится облётом, ограничения снимаются
-            if (e.touches.length !== 1 || e.target?.closest?.('button, input, summary') || inScrollable(e.target)) {
+            // Второй палец: жест становится облётом, ограничения снимаются.
+            // Окна мест на карте крупные — путь листается и свайпом с окна
+            if (e.touches.length !== 1 || e.target?.closest?.('button:not([data-swipe]), input, summary') || inScrollable(e.target)) {
                 release();
                 touch = null;
                 return;
@@ -1040,7 +1023,9 @@ export default function App() {
             <AchievementToasts />
 
             {/* Подложка под нижней панелью: на песке, снегу и небе без неё текст теряется */}
-            <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/85 via-black/45 to-transparent transition-opacity duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />
+            <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-[23rem] bg-gradient-to-t from-black/85 via-black/50 to-transparent transition-opacity sm:h-64 sm:via-black/45 duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />
+
+            {isMapStage(stage) && !approachingEarth && !location && <MapLenses key={stage} stage={stage} />}
 
             {/* UI Overlay */}
             <div className={`absolute bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-10 w-full px-4 text-center pointer-events-none data-ui transition-opacity duration-500 ${shifting ? 'opacity-0' : 'opacity-100'}`}>

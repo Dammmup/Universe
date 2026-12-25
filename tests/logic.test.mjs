@@ -1567,3 +1567,47 @@ test('Итог: в городе семь районов, дома не стоя�
     seen.forEach((n, k) => assert.ok(n > 25, `${TOWNS[k]}: домов ${n}`));
     const p = landmarkGeometry().getAttribute('position'); for (let i = 0; i < p.count; i += 1) assert.ok(Math.hypot(p.getX(i), p.getY(i) + GROUND, p.getZ(i)) < 1, 'силуэт проткнул стекло');
 });
+
+test('Карты: окна мест не налезают друг на друга и помещаются на любом экране', async () => {
+    const { lensImage, lensLayout } = await lib('data/lensPlan'); const { locationsForStage } = await lib('data/locations'); const { STAGE } = await lib('lib/stages');
+    const screens = [[1920, 1080], [1440, 900], [1280, 720], [1000, 640], [844, 390], [740, 360], [1024, 1366], [768, 1024], [430, 932], [390, 844], [360, 640]];
+    [['nature', STAGE.NATURE], ['society', STAGE.SOCIETY]].forEach(([kind, stage]) => screens.forEach(([w, h]) => {
+        const { size, slots } = lensLayout(kind, w, h); const name = `${kind} ${w}×${h}`; const places = locationsForStage(stage);
+        assert.ok(size >= 40, `${name}: окно ${size}`);
+        const spots = places.map((p) => { const s = slots[p.id]; assert.ok(s, `${name}: нет окна для ${p.id}`); return s; });
+        spots.forEach((a, i) => {
+            assert.ok(a.x - size / 2 >= 0 && a.x + size / 2 <= w && a.y - size / 2 >= 0 && a.y + size / 2 <= h, `${name}: ${places[i].id} за краем`);
+            spots.slice(i + 1).forEach((b, k) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= size + 4, `${name}: ${places[i].id} и ${places[i + 1 + k].id} слиплись`));
+        });
+    }));
+    Object.values(STAGE).flatMap((s) => locationsForStage(s) ?? []).forEach((p) => assert.ok(readFileSync(new URL(`../public${lensImage(p.id)}`, import.meta.url)).length > 5000, `${p.id}: нет снимка`));
+});
+
+test('Карты: окно показывает изменённые факторы по кругу', async () => {
+    const { lensFrame } = await lib('data/lensPlan'); const four = ['a', 'b', 'c', 'd'];
+    assert.equal(lensFrame(four, {}, 5), 0); assert.equal(lensFrame(four, { c: true }, 7), 3);
+    assert.deepEqual([0, 1, 2].map((beat) => lensFrame(four, { a: true, d: true }, beat)), [1, 4, 1]);
+});
+
+test('Тысяча лет: кольцо не разбирают, без людей оно гаснет и осыпается', async () => {
+    const { buildings, fallen, stripeColor, STRIPE_ZERO } = await lib('lib/epochPlan'); const { simulate, YEARS } = await lib('lib/simulation');
+    const good = simulate(['war', 'emissions', 'inequality', 'ecology', 'stress']); const up = buildings(good);
+    assert.ok(up.ring[YEARS] > 0.95 && up.moon[YEARS] > 0.9 && up.ruin[YEARS] === 0, 'звёздный век без кольца'); assert.equal(up.ring[0], 0);
+    for (let y = 1; y <= YEARS; y += 1) assert.ok(up.ring[y] >= up.ring[y - 1]);
+    const dark = simulate(['sun']); const down = buildings(dark);
+    assert.ok(down.live[YEARS] < 0.01 && down.moon[YEARS] < 0.01, 'огни горят без людей');
+    assert.ok(Math.max(...dark.map((_, y) => fallen(dark, y))) > 0.2, 'спутники не падают в упадок'); assert.ok(Math.max(...good.map((_, y) => fallen(good, y))) < 0.05, 'спутники падают в расцвет');
+    const [cold, mid, hot] = [STRIPE_ZERO - 6, STRIPE_ZERO, STRIPE_ZERO + 6].map(stripeColor);
+    assert.ok(cold[2] > cold[0] && hot[0] > hot[2] && Math.max(...mid) - Math.min(...mid) < 6, 'цвета полос перепутаны');
+});
+
+test('Тысяча лет: у события есть место на Земле, если оно где-то случилось', async () => {
+    const { runWorld } = await lib('lib/simulation'); const { events } = runWorld(['war', 'glaciers', 'photosynthesis']);
+    events.filter((e) => e.factor).forEach((e) => assert.ok(e.at && Math.abs(e.at[0]) <= 90 && Math.abs(e.at[1]) <= 180, `${e.title}: нет места`));
+});
+
+test('Тысяча лет: часы не уходят раньше начала и дальше конца', async () => {
+    const { currentState, useEpoch } = await lib('lib/epoch'); const { YEARS } = await lib('lib/simulation'); const epoch = useEpoch.getState();
+    epoch.start(['sun']); epoch.advance(-1.7); assert.equal(useEpoch.getState().year, 0); assert.ok(Number.isFinite(currentState().temp));
+    epoch.advance(YEARS * 2); assert.equal(useEpoch.getState().year, YEARS); assert.ok(useEpoch.getState().finished); epoch.stop();
+});

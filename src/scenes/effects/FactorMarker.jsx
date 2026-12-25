@@ -8,6 +8,31 @@ import { focusOn, releaseFocus, toHud } from '../../lib/optics';
 import { dropHoveredFactor, setHoveredFactor } from '../../lib/focus';
 
 const AT = new THREE.Vector3();
+const SIZE = new THREE.Vector3();
+/** Поле у края экрана и самая мелкая подпись в диораме, точки экрана. */
+const EDGE = 9; const SMALLEST = 10;
+
+/**
+ * Держит подпись в кадре: на узком экране она сдвигается от края внутрь, а
+ * слишком мелкая подрастает. Метка ушла за край — подпись уходит вместе с ней.
+ */
+function fitLabel(text, root, { camera, size }, base, font, grow) {
+    const box = text?.textRenderInfo?.blockBounds;
+    if (!box || !root) return;
+    const k = SIZE.setFromMatrixScale(root.matrixWorld).x;
+    AT.setFromMatrixPosition(root.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    const high = -AT.z * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); const wide = high * camera.aspect;
+    let big = 1; let slide = 0;
+    if (high > 0.01 && k > 0 && Math.abs(AT.x) < wide) {
+        if (grow) big = THREE.MathUtils.clamp(SMALLEST / ((font * k * size.height) / (2 * high)), 1, 1.6);
+        const limit = wide * (1 - (2 * EDGE) / size.width);
+        const left = AT.x + (base + box[0] * big) * k; const right = AT.x + (base + box[2] * big) * k;
+        if (right > limit) slide = limit - right;
+        if (left + slide < -limit) slide = -limit - left;
+        slide /= k;
+    }
+    text.position.x = base + slide; text.scale.setScalar(big);
+}
 
 /**
  * Метка фактора.
@@ -48,6 +73,7 @@ export default function FactorMarker({
     const outerRingRef = useRef();
     const coreRef = useRef();
     const rootRef = useRef();
+    const textRef = useRef();
 
     const tex = useMemo(() => circleSprite(), []);
     const tone = reversed ? reverseColor : color;
@@ -58,6 +84,7 @@ export default function FactorMarker({
     const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
     const depthTest = !onTop;
     const order = onTop ? 20 : 0;
+    const font = (light ? 0.5 : 0.3) * scale;
 
     useFrame((state, delta) => {
         const t = state.clock.elapsedTime;
@@ -67,6 +94,8 @@ export default function FactorMarker({
             const far = state.camera.position.distanceTo(rootRef.current.getWorldPosition(AT));
             rootRef.current.scale.setScalar(THREE.MathUtils.clamp(far / fit, 0.12, 1));
         }
+
+        fitLabel(textRef.current, rootRef.current, state, side * 0.6 * scale, font, onTop);
 
         if (haloRef.current) {
             const s = (1.15 + pulse * 0.22) * scale * target;
@@ -185,8 +214,9 @@ export default function FactorMarker({
                 дальнем полушарии читались бы зеркально */}
             <Billboard position={side ? [0, 0, 0] : [0, labelOffset * scale, 0]}>
                 <Text
+                    ref={textRef}
                     font="/Roboto-Regular.ttf"
-                    fontSize={(theme === 'light' ? 0.5 : 0.3) * scale}
+                    fontSize={font}
                     letterSpacing={0.14}
                     /* На светлом теле подпись выходила пикселей в восемь и
                        сглаживанием размывалась в серый: крупнее, почти чёрная
@@ -195,7 +225,6 @@ export default function FactorMarker({
                     fillOpacity={hovered || theme === 'light' ? 1 : 0.82}
                     anchorX={side ? (side > 0 ? 'left' : 'right') : 'center'}
                     anchorY={side ? 'middle' : 'top'}
-                    position={[side * 0.6 * scale, 0, 0]}
                     /* Раньше контура: с контуром у текста два материала, и
                        свойство попадало в массив, а не в них — на лёгком
                        качестве сцена заслоняла буквы */
