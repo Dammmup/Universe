@@ -56,6 +56,8 @@ async function step(name, action, { flashAt, settle }) {
     const mid = await state();
     await page.screenshot({ path: `${OUT}/${name}-flash.png` });
     await page.waitForTimeout(settle);
+    // Вуаль снимается по готовности слоя, а не по часам (lib/frame.js)
+    await page.waitForFunction(() => !window.realityStore.getState().shift, null, { timeout: 12000 });
     const done = await state();
     await page.screenshot({ path: `${OUT}/${name}-scene.png` });
     const rate = await fps();
