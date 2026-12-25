@@ -10,13 +10,15 @@ import { Sparks, Swarm } from '../cell/Swarm';
 import { Strand } from '../cell/Strand';
 import { Synapse } from '../cell/Synapse';
 import { damp, tick } from '../cell/kit';
+import { useClose } from './useClose';
 import { useMini } from './useMini';
 
 const SCALE = 0.19;
 
 /** Клетка под стеклом: тело нейрона в разрезе, аксон уходит за край шара. */
 export default function CellWorld({ rev, rig, index, low, calm }) {
-    const cell = useCell(true); const root = useRef(); const fine = useRef();
+    const small = useCell('mini'); const whole = useCell('lo', { spare: true }); const close = useClose(rig, index);
+    const cell = (close && whole) || small; const root = useRef(); const fine = useRef();
     const gl = useThree((s) => s.gl);
     const uniforms = useMemo(() => makeCellUniforms(), []);
     useEffect(() => () => uniforms.uGrain.value.dispose(), [uniforms]);
@@ -38,10 +40,10 @@ export default function CellWorld({ rev, rig, index, low, calm }) {
                 <CellBody cell={cell} uniforms={uniforms} low={low} />
                 <Synapse uniforms={uniforms} low={low} />
                 <group ref={fine} visible={false}>
-                    <Swarm cell={cell} uniforms={uniforms} low={low} />
-                    <Strand cell={cell} uniforms={uniforms} rev={rev} low={low} />
+                    <Swarm cell={whole ?? cell} uniforms={uniforms} low={low} />
+                    <Strand cell={whole ?? cell} uniforms={uniforms} rev={rev} low={low} />
                 </group>
-                <Sparks cell={cell} uniforms={uniforms} low={low} />
+                <Sparks cell={small} uniforms={uniforms} low={low} />
             </group>
         </group>
     );

@@ -556,9 +556,9 @@ export function DetailedSet({ geometry, lite, items, ...rest }) {
     );
 }
 
-/** Земля места плитками: что за спиной и за краем кадра, не рисуется — и в зеркале тоже. */
-export function Ground({ geometry, material, tiles = 4, ...rest }) {
-    const parts = useMemo(() => tilesOf(geometry, tiles), [geometry, tiles]);
+/** Земля места плитками: что за спиной и за краем кадра, не рисуется — и в зеркале тоже. lift — атрибут, на который шейдер умеет её поднять. */
+export function Ground({ geometry, material, tiles = 4, lift, ...rest }) {
+    const parts = useMemo(() => tilesOf(geometry, { n: tiles, lift }), [geometry, tiles, lift]);
     useEffect(() => () => parts.forEach((g) => g.dispose()), [parts]);
     return parts.map((g) => <mesh key={g.uuid} geometry={g} material={material} renderOrder={ORDER.ground} raycast={() => null} {...rest} />);
 }

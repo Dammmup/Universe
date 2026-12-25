@@ -6,6 +6,7 @@ import { FATES, bowlFragment, bowlVertex, landFragment, landVertex, plantFragmen
 import { glide, off, useGeometry, useShader } from '../cosmos/kit';
 import { Puff } from './Puff';
 import { lean } from './lean';
+import { isClose } from './useClose';
 
 const FORM = ['spruce', 'crown', 'palm', 'berg', 'bush'];
 const num = (v) => v.toFixed(4);
@@ -40,7 +41,7 @@ export default function NatureWorld({ rev, rig, index, low, calm }) {
     const water = useShader(() => ({ transparent: true, depthWrite: false, vertexShader: seaVertex, fragmentShader: seaFragment, uniforms: fates }), [fates]);
     const strata = useShader(() => ({ side: THREE.DoubleSide, vertexShader: bowlVertex, fragmentShader: bowlFragment, defines: PLACES, uniforms: fates }), [fates]);
     useFrame(({ clock, camera }, delta) => {
-        const t = clock.elapsedTime; close.current = rig.pull[index] > 0.02 || rig.lay.unit > 190; parts.current.forEach((m, i) => { m.geometry = crust[close.current || low ? i : i + 3]; });
+        const t = clock.elapsedTime; close.current = isClose(rig, index); parts.current.forEach((m, i) => { m.geometry = crust[close.current || low ? i : i + 3]; });
         Object.entries(fatesOf(rev)).forEach(([k, v]) => glide(fates[k], v ? 1 : 0, delta, 0.9));
         [ground, water, strata].forEach((m) => { m.uniforms.uTime.value = t; });
         if (!calm) root.current.rotation.y -= Math.min(delta, 0.1) * 0.055;

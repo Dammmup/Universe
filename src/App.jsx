@@ -631,15 +631,16 @@ export default function App() {
     const nearCell = stage >= HUMAN_STAGE && stage <= CELL_STAGE;
     useEffect(() => {
         if (!nearCell) return;
-        import('./lib/mindAssets').then(({ requestMind }) => requestMind(lowQuality)).catch(() => {});
-        import('./lib/cellAssets').then(({ requestCell }) => requestCell(lowQuality)).catch(() => {});
+        import('./lib/mindAssets').then(({ requestMind }) => requestMind(lowQuality ? 'lo' : 'full')).catch(() => {});
+        import('./lib/cellAssets').then(({ requestCell }) => requestCell(lowQuality ? 'lo' : 'full')).catch(() => {});
     }, [nearCell, lowQuality]);
-    // Миры «Итога» величиной с ладонь — им хватает облегчённых копий
+    // Миры «Итога» величиной с ладонь — им хватает миниатюр; следом едут
+    // облегчённые копии: их показывает шар, взятый в руки
     const nearFinale = stage === CELL_STAGE || stage === FINALE_STAGE;
     useEffect(() => {
         if (!nearFinale) return;
-        import('./lib/mindAssets').then(({ requestMind }) => requestMind(true)).catch(() => {});
-        import('./lib/cellAssets').then(({ requestCell }) => requestCell(true)).catch(() => {});
+        import('./lib/mindAssets').then(({ requestMind }) => requestMind('mini').then(() => requestMind('lo'))).catch(() => {});
+        import('./lib/cellAssets').then(({ requestCell }) => requestCell('mini').then(() => requestCell('lo'))).catch(() => {});
     }, [nearFinale]);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо

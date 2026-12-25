@@ -364,7 +364,7 @@ export function Cairo() {
             />
             <Climate fall={fall} babel={babel} dry={dry} sand={sand} />
 
-            <Ground geometry={shapes.land} material={materials.land} position={[0, GROUND, 0]} frustumCulled={false} />
+            <Ground geometry={shapes.land} material={materials.land} position={[0, GROUND, 0]} lift="aRise" />
             <Nile />
             <mesh geometry={shapes.pyramids} material={materials.stone} raycast={() => null} />
             <mesh geometry={shapes.sphinx} material={materials.stone} position={[SPHINX.x, PLATEAU - 1, SPHINX.z]} scale={1.4} rotation={[0, -Math.PI / 2 - 0.12, 0]} raycast={() => null} />

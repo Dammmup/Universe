@@ -174,12 +174,14 @@ function lump(detail, rough, seed, squash = 1) {
 function join(parts) {
     const pos = []; const nor = []; const cloth = [];
     parts.forEach(([g, kind]) => { const f = g.index ? g.toNonIndexed() : g; pos.push(...f.getAttribute('position').array); nor.push(...f.getAttribute('normal').array); for (let i = 0; i < f.getAttribute('position').count; i += 1) cloth.push(kind); if (f !== g) f.dispose(); g.dispose(); });
-    return mesh({ position: [pos, 3], normal: [nor, 3], aCloth: [cloth, 1] }, Array.from({ length: pos.length / 3 }, (_, i) => i));
+    // Общие вершины соседних граней считаются один раз
+    return mergeVertices(mesh({ position: [pos, 3], normal: [nor, 3], aCloth: [cloth, 1] }, Array.from({ length: pos.length / 3 }, (_, i) => i)));
 }
 const cone = (r, h, y, sides) => new THREE.ConeGeometry(r, h, sides, 1, true).translate(0, y + h / 2, 0);
+/** far — для шара в кольце: дерево там в несколько точек высотой. */
 const FORMS = {
-    spruce: () => join([[cone(0.36, 0.52, 0.12, 8), 0], [cone(0.28, 0.44, 0.38, 8), 0], [cone(0.18, 0.40, 0.62, 7), 0], [new THREE.CylinderGeometry(0.05, 0.06, 0.2, 5, 1, true).translate(0, 0.08, 0), 1]]),
-    crown: (far) => join([[lump(far ? 1 : 2, 0.75, 3, 0.66).scale(0.5, 0.5, 0.5).translate(0, 0.62, 0), 0], [new THREE.CylinderGeometry(0.045, 0.07, 0.5, 5, 1, true).translate(0, 0.25, 0), 1]]),
+    spruce: (far) => join([[cone(0.36, 0.52, 0.12, far ? 5 : 8), 0], [cone(0.28, 0.44, 0.38, far ? 5 : 8), 0], [cone(0.18, 0.40, 0.62, far ? 5 : 7), 0], [new THREE.CylinderGeometry(0.05, 0.06, 0.2, far ? 3 : 5, 1, true).translate(0, 0.08, 0), 1]]),
+    crown: (far) => join([[lump(far ? 0 : 2, 0.75, 3, 0.66).scale(0.5, 0.5, 0.5).translate(0, 0.62, 0), 0], [new THREE.CylinderGeometry(0.045, 0.07, 0.5, far ? 3 : 5, 1, true).translate(0, 0.25, 0), 1]]),
     palm: () => {
         const parts = [[new THREE.CylinderGeometry(0.025, 0.045, 0.8, 5, 3, true).translate(0, 0.4, 0), 1]];
         for (let k = 0; k < 8; k += 1) {
@@ -190,7 +192,7 @@ const FORMS = {
         return join(parts);
     },
     berg: () => { const g = lump(1, 0.7, 8, 0.8).toNonIndexed(); g.computeVertexNormals(); return join([[g.translate(0, 0.25, 0), 0]]); },
-    bush: () => join([[lump(1, 0.5, 5, 0.7).scale(0.5, 0.5, 0.5).translate(0, 0.2, 0), 0]]),
+    bush: (far) => join([[lump(far ? 0 : 1, 0.5, 5, 0.7).scale(0.5, 0.5, 0.5).translate(0, 0.2, 0), 0]]),
 };
 
 /** Где что растёт: [форма, край, сколько, рост, условие]. */

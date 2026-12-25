@@ -27,8 +27,9 @@ function flexOf(position) {
 let human = null;
 const file = () => { human ??= load('human.bin'); return human; };
 
-async function skin() {
-    const h = buildHuman(await file());
+/** Кожа с шортами и волосами; levels = 0 — миниатюра для шара «Итога». */
+function dressed(buffer, levels) {
+    const h = buildHuman(buffer, levels);
     h.body.flex = flexOf(h.body.position);
     // Треугольники, из которых растут волосы
     const p = h.body.position; const idx = h.body.index; const hair = [];
@@ -38,10 +39,14 @@ async function skin() {
     return { body: h.body, shorts: h.shorts, lashes: h.lashes, eye: h.eye, hair: Uint32Array.from(hair) };
 }
 
+async function skin() {
+    const buffer = await file();
+    return { ...dressed(buffer, 1), mini: dressed(buffer, 0) };
+}
+
 async function deep() {
     const [body, heights, bones, organs, threads] = await Promise.all([file(), load('muscles.bin'), load('skeleton.bin'), load('organs.bin'), load('threads.json', 'json')]);
-    const muscle = buildMuscles(body, new Uint8Array(heights));
-    muscle.flex = flexOf(muscle.position);
+    const [muscle, muscleMini] = [1, 0].map((levels) => { const m = buildMuscles(body, new Uint8Array(heights), levels); m.flex = flexOf(m.position); return m; });
     const B = readSolids(bones);
     const trunk = /^(skull|vertebra|rib|sternum|pelvis|sacrum|scapula|clavicle)/;
     const leg = /^(tibia|fibula)$/; const broken = /^(tibia|fibula) /;
@@ -49,7 +54,7 @@ async function deep() {
     const O = readSolids(organs).map((p) => ({ ...p, tissue: TISSUE_NAMES.indexOf(p.tissue), part: PARTS.indexOf(p.part) }));
     const inner = ['tissue', 'part'];
     return {
-        muscle,
+        muscle, muscleMini,
         bones: {
             trunk: mergeParts(of('bone').filter((p) => trunk.test(p.name))),
             limbs: mergeParts(of('bone').filter((p) => !trunk.test(p.name) && !broken.test(p.name)), { skip: (p, side) => side > 0 && (p.shin || leg.test(p.name)) }),

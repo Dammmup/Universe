@@ -65,16 +65,16 @@ export default function CosmosWorld({ rev, rig, index, low, calm }) {
         haze.uniforms.uDim.value = glide(star.uniforms.uDim, rev.sun ? 1 : 0, delta, 0.9);
         disc.current.rotation.set(0.5, calm ? 0 : t * 0.02, 0.10);
     });
-    const body = (id, factor) => ({ sky: still, flipped: !!rev[factor], active: null, low, zoom: MODEL[id].r / bodyById(id).radius * rig.k });
+    const body = (id, factor) => ({ sky: still, flipped: !!rev[factor], active: null, low, fine: 0.5, zoom: MODEL[id].r / bodyById(id).radius * rig.k });
 
     return (
         <>
             <group ref={disc}>
-                <mesh material={star} scale={SUN} raycast={off}><sphereGeometry args={[1, 64, 48]} /></mesh>
+                <mesh material={star} scale={SUN} raycast={off}><sphereGeometry args={[1, 40, 26]} /></mesh>
                 {Object.keys(MODEL).map((id) => <Orbit key={id} id={id} still={still} line={line} />)}
                 <Place id="mercury" still={still}><Mercury map={maps.mercury} {...body('mercury', 'heating')} /></Place>
                 <Place id="venus" still={still}><Venus map={maps.venus} ground={maps.venusGround} {...body('venus', 'venusHeat')} /></Place>
-                <Place id="earth" still={still}><mesh material={earth} scale={bodyById('earth').radius} raycast={off}><sphereGeometry args={[1, 32, 24]} /></mesh></Place>
+                <Place id="earth" still={still}><mesh material={earth} scale={bodyById('earth').radius} raycast={off}><sphereGeometry args={[1, 24, 16]} /></mesh></Place>
                 <Place id="mars" still={still}><Mars map={maps.mars} {...body('mars', 'freezing')} /></Place>
                 <Place id="jupiter" still={still}><Jupiter map={maps.jupiter} {...body('jupiter', 'jupiterStorm')} /></Place>
                 <Place id="saturn" still={still}><Saturn map={maps.saturn} ring={maps.ring} {...body('saturn', 'saturnRings')} /></Place>

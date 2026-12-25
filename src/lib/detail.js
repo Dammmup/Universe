@@ -16,11 +16,11 @@ const bandOf = (edges, v) => { let k = 0; while (k < edges.length && v >= edges[
 
 /**
  * Режет землю на n × n плиток. Вершины у плиток общие, свой только список
- * треугольников, поэтому швов нет и память почти не растёт. pad — запас шара,
- * если вершины двигает шейдер.
+ * треугольников, поэтому швов нет и память почти не растёт. pad — запас шара;
+ * lift — атрибут с высотой, на которую шейдер может поднять вершину.
  */
-export function tilesOf(geometry, n = 4, pad = 0.5) {
-    const pos = geometry.attributes.position;
+export function tilesOf(geometry, { n = 4, pad = 0.5, lift } = {}) {
+    const pos = geometry.attributes.position; const rise = geometry.attributes[lift];
     const index = geometry.index?.array ?? Uint32Array.from({ length: pos.count }, (_, i) => i);
     const count = index.length / 3;
     const mid = (f, c) => (pos.array[index[f * 3] * 3 + c] + pos.array[index[f * 3 + 1] * 3 + c] + pos.array[index[f * 3 + 2] * 3 + c]) / 3;
@@ -41,7 +41,7 @@ export function tilesOf(geometry, n = 4, pad = 0.5) {
         Object.entries(geometry.attributes).forEach(([name, a]) => tile.setAttribute(name, a));
         tile.setIndex(new THREE.BufferAttribute(list, 1));
         const box = new THREE.Box3();
-        list.forEach((v) => box.expandByPoint(P.fromBufferAttribute(pos, v)));
+        list.forEach((v) => { box.expandByPoint(P.fromBufferAttribute(pos, v)); if (rise) { P.y += rise.getX(v); box.expandByPoint(P); } });
         tile.boundingBox = box;
         tile.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
         tile.boundingSphere.radius += pad;

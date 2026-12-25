@@ -41,7 +41,7 @@ const LABEL_LOOK = { color: '#e6f2ff', line: '#a9c4dc', outline: '#06101c' };
 export default function MicroCosmos() {
     const rev = useStore((s) => s.reversedFactors);
     const low = useStore((s) => s.quality) === 'low';
-    const cell = useCell(low);
+    const cell = useCell(low ? 'lo' : 'full');
     const calm = useStore((s) => s.calm);
     const uniforms = useMemo(() => makeCellUniforms(), []);
     useEffect(() => () => uniforms.uGrain.value.dispose(), [uniforms]);

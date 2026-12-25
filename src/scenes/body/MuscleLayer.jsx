@@ -35,7 +35,7 @@ export function useFlex(rev) {
     return uniforms;
 }
 
-export function MuscleLayer({ deep, human, rev, clip, cover, flex }) {
+export function MuscleLayer({ deep, human, rev, clip, cover, flex, mini = false }) {
     const uniforms = useMemo(() => ({ ...Object.fromEntries(['uOssify', 'uCramp', 'uFatigue', 'uWaste', 'uTight', 'uLimp'].map((k) => [k, { value: 0 }])), uPower: { value: 1 }, ...flex }), [flex]);
     const material = useOwned(useMemo(() => createMuscleMaterial(uniforms, { map: deep.map, normalMap: deep.normalMap, clippingPlanes: [clip.plane] }), [uniforms, deep, clip.plane]));
     const ref = useRef();
@@ -54,7 +54,7 @@ export function MuscleLayer({ deep, human, rev, clip, cover, flex }) {
     });
     return (
         <>
-            <mesh ref={ref} geometry={deep.muscle} material={material} castShadow receiveShadow raycast={() => null} />
+            <mesh ref={ref} geometry={mini ? deep.muscleMini : deep.muscle} material={material} castShadow receiveShadow raycast={() => null} />
             <Eyes eye={human.eye} clip={clip} cover={cover} />
         </>
     );
