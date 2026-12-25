@@ -13,6 +13,7 @@
         "verify": "npm run lint && npm run check:data && npm run test:logic && npm run build",
         "preview": "vite preview",
         "textures": "node scripts/textures.mjs",
+        "sun": "node scripts/build-sun.mjs",
         "icons": "node scripts/icons.mjs"
     },
     "dependencies": {

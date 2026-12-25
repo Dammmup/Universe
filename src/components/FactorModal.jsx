@@ -26,6 +26,7 @@ export default function FactorModal() {
     const reversedAll = useStore((s) => s.reversedFactors);
     // В «Разуме» карточка по центру высоты: сеть нейронов занимает весь кадр
     const docked = useStore((s) => s.stage === STAGE.MIND);
+    const lowered = useStore((s) => s.stage === STAGE.COSMOS);
     const goToFactor = useStore((s) => s.goToFactor);
     const challenge = challengeById(useStore((s) => s.challenge));
     const toggleRef = useRef(null);
@@ -64,9 +65,10 @@ export default function FactorModal() {
             /* На десктопе карточка всегда сбоку, в правом нижнем углу: по
                центру она закрывала ровно то, что меняет переключатель, —
                перевернул фактор и не видишь, что стало с миром. На телефоне
-               места сбоку нет: по центру, с прокруткой */
+               места сбоку нет: по центру, с прокруткой. В «Космосе» — у нижнего
+               края: камера подлетает к телу, и ему нужен верх экрана */
             className={`absolute z-[100] w-[calc(100vw-2rem)] pointer-events-auto animate-fade-in overflow-y-auto max-h-[80dvh]
-                top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-w-lg
+                ${lowered ? 'bottom-4' : 'top-1/2 -translate-y-1/2'} left-1/2 -translate-x-1/2 max-w-lg
                 sm:left-auto sm:right-5 sm:translate-x-0 sm:max-w-sm
                 ${docked
                     ? 'sm:top-1/2 sm:-translate-y-1/2'

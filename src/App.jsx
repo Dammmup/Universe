@@ -186,7 +186,7 @@ const TALL_QUERY = `(max-aspect-ratio: ${TALL_ASPECT * 10}/10)`;
 const isStacked = () => window.innerWidth < 1024;
 
 const TALL_SHOTS = {
-    [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
+    [STAGE.COSMOS]: SHOTS.cosmosTall,
     [HUMAN_STAGE]: { pos: [0, -1.2, 14.6], look: [0, -1.3, 0], fov: 50, fixedFov: true },
     [CELL_STAGE]: { pos: [0.3, -0.8, 14.8], look: [0.3, -2.2, 0], fov: 78, fixedFov: true },
     [MIND_STAGE]: { pos: [15.2, 0.4, 14.2], look: [0, -2.5, 0], fov: 57, fixedFov: true },
@@ -209,7 +209,7 @@ const shotFor = (stage, tall) => (tall && TALL_SHOTS[stage]) || STAGE_SHOTS[stag
  */
 const STAGE_ENTRIES = {
     [STAGE.SINGULARITY]: [0, 0, 16],
-    [STAGE.COSMOS]: [0, 34, 120],
+    [STAGE.COSMOS]: [0, 46, 165],
     [HUMAN_STAGE]: [0, 1.4, 24],
     [CELL_STAGE]: [0, 3.4, 30],
     [MIND_STAGE]: [2.4, 1.2, 2.2],
@@ -371,8 +371,12 @@ function JourneyCamera({ tall }) {
         // Пролёт к живой Земле, пока ещё видна Солнечная система
         if (approaching && !wasApproaching) {
             const earth = earthWorld.clone();
-            const dir = earth.clone().normalize();
-            const end = earth.clone().add(dir.multiplyScalar(3.4)).add(new THREE.Vector3(0, 1.15, 0));
+            // Подлёт сбоку от Солнца: точно «из-за Земли» зритель упирался в
+            // ночную сторону, а так видит рассвет. Из двух боков — ближний.
+            const up = new THREE.Vector3(0, 1, 0);
+            const end = [1.75, -1.75]
+                .map((turn) => earth.clone().normalize().applyAxisAngle(up, turn).multiplyScalar(2.9).add(earth).addScaledVector(up, 0.8))
+                .sort((a, b) => a.distanceTo(camera.position) - b.distanceTo(camera.position))[0];
             gsap.killTweensOf(camera.position);
             gsap.killTweensOf(look.current);
             gsap.killTweensOf(camera);
@@ -939,8 +943,8 @@ export default function App() {
                             enableZoom
                             enablePan={false}
                             zoomSpeed={stage === CELL_STAGE ? 1.05 : (isEarthStage(stage) ? 0.75 : 0.6)}
-                            minDistance={isEarthStage(stage) ? 18 : stage === CELL_STAGE ? 1.4 : (stage === HUMAN_STAGE ? 1.6 : (stage === MIND_STAGE ? 3 : 5))}
-                            maxDistance={isEarthStage(stage) ? 90 : stage === CELL_STAGE ? 80 : (stage === HUMAN_STAGE ? 26 : (stage === MIND_STAGE ? 40 : 200))}
+                            minDistance={isEarthStage(stage) ? 18 : stage === CELL_STAGE ? 1.4 : (stage === HUMAN_STAGE ? 1.6 : (stage === MIND_STAGE ? 3 : stage === STAGE.COSMOS ? 9 : 5))}
+                            maxDistance={isEarthStage(stage) ? 90 : stage === CELL_STAGE ? 80 : (stage === HUMAN_STAGE ? 26 : (stage === MIND_STAGE ? 40 : stage === STAGE.COSMOS ? 170 : 200))}
                             /* Один палец: вбок — облёт, вверх-вниз — путь
                                (жесты разводит обработчик касаний) */
                             touches={isTouch
@@ -948,7 +952,7 @@ export default function App() {
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
                             dampingFactor={0.08}
                             enableDamping
-                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || stage === MIND_STAGE || stage === CELL_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
+                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || stage === MIND_STAGE || stage === CELL_STAGE || stage === STAGE.COSMOS || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
                             makeDefault
                         />
                     )}

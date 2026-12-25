@@ -61,7 +61,20 @@ export const EARTH_TEXTURE_PATHS = {
     height: texturePath('earth_height'),
 };
 
-export const MOON_TEXTURE = texturePath('moon');
+/** Соседи по системе; sun печёт scripts/build-sun.mjs. */
+export const SKY_TEXTURE_PATHS = {
+    sun: texturePath('sun'),
+    mercury: texturePath('mercury'),
+    venus: texturePath('venus_clouds'),
+    venusGround: texturePath('venus_ground'),
+    mars: texturePath('mars'),
+    jupiter: texturePath('jupiter'),
+    saturn: texturePath('saturn'),
+    ring: texturePath('saturn_ring'),
+    neptune: texturePath('neptune'),
+    moon: texturePath('moon'),
+    galaxy: texturePath('milky_way'),
+};
 
 if (import.meta.env.DEV) {
     console.info(`[textures] набор: ${TEXTURE_TIER}`);

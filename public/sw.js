@@ -9,7 +9,7 @@
  * Аудио не кэшируется: браузер запрашивает его кусками (Range), и кэш целого
  * файла отдавал бы неверные ответы. Без сети нейрон просто звучит процедурно.
  */
-const VERSION = 'reality-v2';
+const VERSION = 'reality-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
 const IMMUTABLE = /^\/(assets|textures|models|icons)\/|\/Roboto-Regular\.ttf$/;
 
