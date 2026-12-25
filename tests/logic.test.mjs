@@ -1520,3 +1520,50 @@ test('Космос: Марс затапливает низины, пятна С�
     const rocks = beltRocks(3000); const gap = (g) => rocks.filter((r) => Math.abs(r.a - g) < 0.3).length;
     BELT.gaps.forEach((g) => assert.ok(gap(g) * 2.5 < gap(g + 0.9), 'щель Кирквуда не видна'));
 });
+
+test('Итог: кольцо миров помещается целиком на любом экране', async () => {
+    const { EYE, WORLDS, besideCard, cardWidth, layoutFor, pixelsAt, placeOf } = await lib('data/finalePlan');
+    assert.equal(WORLDS.length, 7);
+    [[1440, 900], [1920, 1080], [2560, 1440], [1024, 768], [768, 1024], [390, 844], [360, 640], [844, 390]].forEach(([w, h]) => {
+        const lay = layoutFor(w, h); assert.equal(lay.beside, besideCard(w, h));
+        const scale = lay.unit / pixelsAt(h, EYE.distance);
+        for (let spin = 0; spin < 6.3; spin += 0.19) WORLDS.forEach((world, i) => {
+            const [x, y, z] = placeOf(i, lay, spin).map((v) => v * scale); const px = pixelsAt(h, EYE.distance - z);
+            const [sx, sy, r] = [w / 2 + x * px - lay.shift[0], h / 2 - y * px - lay.shift[1], scale * px];
+            const right = lay.beside ? w - cardWidth(w) : w; const bottom = lay.beside ? h : h * 0.5;
+            assert.ok(sx - r > -12 && sx + r < right + 12 && sy - r > -12 && sy + r < bottom + 12, `${w}×${h}: ${world.id} вышел за край (${sx.toFixed(0)}, ${sy.toFixed(0)}, r ${r.toFixed(0)})`);
+        });
+        assert.ok(lay.held * 2 < Math.min(lay.free.w, lay.free.h), `${w}×${h}: поднятый мир не помещается`);
+    });
+});
+
+test('Итог: импульс идёт от большого к малому и возвращается, сюжеты связывают свои масштабы', async () => {
+    const { BELT, LOOP, MODEL, linksOf, modelAngle, pulseOf, WORLDS } = await lib('data/finalePlan');
+    let last = -1; for (let t = 0; t < LOOP.run; t += 0.25) { const { s } = pulseOf(t); assert.ok(s >= last, 'импульс пошёл назад'); last = s; }
+    assert.ok(last > WORLDS.length, 'импульс не дошёл до ядра'); assert.ok(pulseOf(LOOP.run + 0.5).flash >= 0, 'ядро не отозвалось');
+    const { SCENARIOS } = await lib('data/scenarios'); const links = linksOf(SCENARIOS);
+    links.forEach((l) => assert.ok(l.from >= 0 && l.to < WORLDS.length && l.from <= l.to)); assert.ok(new Set(links.map((l) => l.id.split(':')[0])).size > 35, 'сюжеты потеряли свои миры');
+    // Законы в ладони прежние: дальше орбита — медленнее ход, планеты не задевают друг друга
+    const ids = Object.keys(MODEL); const pace = (id) => modelAngle(id, 1) - modelAngle(id, 0);
+    ids.slice(1).forEach((id, i) => { const [a, b] = [MODEL[ids[i]], MODEL[id]]; const wide = (key) => MODEL[key].r * (key === 'saturn' ? 2.3 : 1); assert.ok(b.a - wide(id) > a.a + wide(ids[i]), `${id} задевает ${ids[i]}`); assert.ok(pace(id) < pace(ids[i])); });
+    assert.ok(BELT.a - BELT.half > MODEL.mars.a + MODEL.mars.r && BELT.a + BELT.half < MODEL.jupiter.a - MODEL.jupiter.r, 'пояс задевает планеты');
+});
+
+test('Итог: остров — шесть краёв, река течёт вниз, лес не растёт в воде', async () => {
+    const { BIOMES, EDGE, GROUND, RIVER, VOLCANO, biomesAt, buildIsland, islandGeometry, plantIsland } = await lib('lib/dioramaForms');
+    const island = buildIsland(120); const area = new Float32Array(6); let top = 0;
+    for (let x = -0.9; x <= 0.9; x += 0.03) for (let z = -0.9; z <= 0.9; z += 0.03) { if (Math.hypot(x, z) > EDGE - 0.02) continue; const b = biomesAt(x, z); assert.ok(Math.abs(b.reduce((s, v) => s + v, 0) - 1) < 1e-4); area[b.indexOf(Math.max(...b))] += 1; const y = island.height(x, z); top = Math.max(top, y); assert.ok(Math.hypot(x, z, y + GROUND) < 1, 'земля проткнула стекло'); }
+    const all = area.reduce((s, v) => s + v, 0); area.forEach((v, i) => assert.ok(v / all > 0.08, `${BIOMES[i]}: ${(100 * v / all).toFixed(0)} % острова`));
+    assert.ok(top > 0.24, `горы ниже холмов: ${top}`); assert.ok(island.height(...VOLCANO.at) < VOLCANO.h, 'у вулкана нет кратера'); RIVER.slice(1).forEach(([x, z]) => assert.ok(island.height(x, z) < 0.006, 'река пересохла'));
+    islandGeometry(island, true).forEach((g) => { assert.ok(g.getAttribute('position').array.every(Number.isFinite)); });
+    plantIsland(island, true).forEach(({ form, matrices, count }) => { assert.equal(matrices.length, count * 16); for (let i = 0; i < count; i += 1) { const [x, y, z] = matrices.slice(i * 16 + 12, i * 16 + 15); assert.ok(form === 'berg' || y > -0.005, `${form} в воде`); assert.ok(Math.hypot(x, z) < EDGE); } });
+});
+
+test('Итог: в городе семь районов, дома не стоят на улицах, в воде и на памятниках', async () => {
+    const { EDGE, GROUND, RINGS, TOWNS, landmarkGeometry, plotHouses } = await lib('lib/metropolisForms'); const { locationById } = await lib('data/locations');
+    TOWNS.forEach((id) => assert.ok(locationById(id)?.factors.length, `${id}: нет такого города`));
+    const seen = new Float32Array(7);
+    plotHouses(true).forEach(({ form, geometry, matrices, count }) => { const lot = geometry.getAttribute('aLot').array; for (let i = 0; i < count; i += 1) { const [x, y, z] = matrices.slice(i * 16 + 12, i * 16 + 15); const r = Math.hypot(x, z); seen[lot[i * 4]] += 1; assert.ok(r < EDGE); if (form !== 'tree') RINGS.forEach((c) => assert.ok(Math.abs(r - c) > 0.012, 'дом на кольцевой')); const tall = Math.hypot(...matrices.slice(i * 16 + 4, i * 16 + 7)); assert.ok(Math.hypot(r, y + tall + GROUND) < 1, 'башня проткнула стекло'); } });
+    seen.forEach((n, k) => assert.ok(n > 25, `${TOWNS[k]}: домов ${n}`));
+    const p = landmarkGeometry().getAttribute('position'); for (let i = 0; i < p.count; i += 1) assert.ok(Math.hypot(p.getX(i), p.getY(i) + GROUND, p.getZ(i)) < 1, 'силуэт проткнул стекло');
+});

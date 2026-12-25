@@ -51,6 +51,7 @@ const enterStage = (stage, state, extra = {}) => ({
     bodyLayer: 0,
     mindFocus: null,
     mindSystem: DEFAULT_MIND_SYSTEM,
+    finaleFocus: null,
     approachingEarth: false,
     // На Земле сначала киношный кадр, облёт включается, когда камера доехала.
     // Между слоями самой Земли камера не едет — крутится глобус, — и включить
@@ -148,6 +149,10 @@ export const useStore = create((set, get) => ({
     // Уведомления об эхе на других слоях (data/consequences.js)
     echoes: [],
     dismissEcho: (key) => set((state) => ({ echoes: state.echoes.filter((e) => e.key !== key) })),
+
+    // Мир, поднятый к зрителю на итоге пути (id масштаба)
+    finaleFocus: null,
+    setFinaleFocus: (id) => set({ finaleFocus: id }),
 
     // ─── Сценарии мира (data/scenarios.js) ───────────────────────────────────
     discoveredScenarios: {},

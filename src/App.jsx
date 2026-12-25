@@ -18,6 +18,7 @@ import AchievementToasts from './components/AchievementToasts';
 import SceneBoundary from './components/SceneBoundary';
 import { lazyWithRetry } from './lib/lazyRetry';
 import { LEVELS, scaleLabel } from './data/levels';
+import { EYE } from './data/finalePlan';
 import { bindDeepLink } from './lib/deeplink';
 import FinaleSummary from './components/FinaleSummary';
 import { SoundController } from './components/Sound';
@@ -168,8 +169,8 @@ const STAGE_SHOTS = {
     // Точка взгляда опущена ниже центра клетки: так она сидит выше в кадре,
     // и нижние подписи не наезжают на строку интерфейса
     [CELL_STAGE]: { pos: [0, 0.6, 12.4], look: [0, -1.45, 0], fov: 58 },
-    // Финал: вся нить масштабов целиком в кадре
-    [FINALE_STAGE]: { pos: [0, -0.6, 9.6], look: [0, -0.4, 0], fov: 46 },
+    // Финал: кольцо миров само раскладывается под размер экрана (data/finalePlan.js)
+    [FINALE_STAGE]: { pos: [0, 0, EYE.distance], look: [0, 0, 0], fov: EYE.fov, fixedFov: true },
 };
 
 /**
@@ -213,7 +214,7 @@ const STAGE_ENTRIES = {
     [HUMAN_STAGE]: [0, 1.4, 24],
     [CELL_STAGE]: [0, 3.4, 30],
     [MIND_STAGE]: [2.4, 1.2, 2.2],
-    [FINALE_STAGE]: [0, 1.2, 26],
+    [FINALE_STAGE]: [0, 2.4, 21],
 };
 
 /**
@@ -614,6 +615,7 @@ export default function App() {
     const onPointerMissed = useCallback(() => {
         const state = useStore.getState();
         if (state.activeFactorId) state.clearFactor();
+        if (state.finaleFocus) state.setFinaleFocus(null);
     }, []);
 
     // Метка под курсором размонтируется вместе со сценой (клик по локации,
@@ -943,8 +945,8 @@ export default function App() {
                             enableZoom
                             enablePan={false}
                             zoomSpeed={stage === CELL_STAGE ? 1.05 : (isEarthStage(stage) ? 0.75 : 0.6)}
-                            minDistance={isEarthStage(stage) ? 18 : stage === CELL_STAGE ? 1.4 : (stage === HUMAN_STAGE ? 1.6 : (stage === MIND_STAGE ? 3 : stage === STAGE.COSMOS ? 9 : 5))}
-                            maxDistance={isEarthStage(stage) ? 90 : stage === CELL_STAGE ? 80 : (stage === HUMAN_STAGE ? 26 : (stage === MIND_STAGE ? 40 : stage === STAGE.COSMOS ? 170 : 200))}
+                            minDistance={isEarthStage(stage) ? 18 : stage === CELL_STAGE ? 1.4 : (stage === HUMAN_STAGE ? 1.6 : (stage === MIND_STAGE ? 3 : stage === STAGE.COSMOS ? 9 : stage === FINALE_STAGE && !millennium ? 8.5 : 5))}
+                            maxDistance={isEarthStage(stage) ? 90 : stage === CELL_STAGE ? 80 : (stage === HUMAN_STAGE ? 26 : (stage === MIND_STAGE ? 40 : stage === STAGE.COSMOS ? 170 : stage === FINALE_STAGE && !millennium ? 24 : 200))}
                             /* Один палец: вбок — облёт, вверх-вниз — путь
                                (жесты разводит обработчик касаний) */
                             touches={isTouch

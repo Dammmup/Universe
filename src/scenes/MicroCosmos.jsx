@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { useStore } from '../store';
-import { CELL_FACTORS } from '../data/cellPlan';
+import { CELL_FACTORS, CELL_FAULTS } from '../data/cellPlan';
 import { useCell } from '../lib/cellAssets';
 import { pulseAt } from '../lib/cellPulse';
 import { makeCellUniforms } from '../lib/shaders/cell';
@@ -33,9 +33,6 @@ const LABELS = {
 };
 const LABEL_LOOK = { color: '#e6f2ff', line: '#a9c4dc', outline: '#06101c' };
 
-/** Какая поломка какой uniform ведёт. */
-const FAULTS = { uLeak: 'cellMembrane', uTired: 'mitochondria', uFrost: 'mutation', uBroken: 'dnaRepair', uClump: 'proteinSynthesis', uBare: 'myelin', uRift: 'synapse', uNoisy: 'neurotransmitter' };
-
 /**
  * Клетка — нейрон в разрезе. По нему идёт импульс: дендриты → тело → аксон →
  * синапс → сосед. Каждый фактор ломает своё звено, и путь обрывается там.
@@ -55,7 +52,7 @@ export default function MicroCosmos() {
         const t = state.clock.elapsedTime; const dt = tick(delta); const u = uniforms;
         u.uTime.value = t;
         u.uHeight.value = gl.domElement.height;
-        Object.entries(FAULTS).forEach(([k, id]) => { u[k].value = damp(u[k].value, rev[id] ? 1 : 0, 1.4, dt); });
+        Object.entries(CELL_FAULTS).forEach(([k, id]) => { u[k].value = damp(u[k].value, rev[id] ? 1 : 0, 1.4, dt); });
         const beat = pulseAt(t, { bare: !!rev.myelin, torn: !!rev.synapse });
         u.uPulse.value = beat.run; u.uPower.value = beat.power; u.uRelease.value = beat.release;
         // Клетка чуть покачивается в жидкости: видно, что она объёмная
