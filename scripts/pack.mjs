@@ -52,7 +52,7 @@ async function cook(solid) {
  */
 export async function cookAll(url, solids) {
     if (!isMainThread) {
-        parentPort.on('message', async (i) => { if (i < 0) process.exit(0); parentPort.postMessage({ i, mesh: await cook(solids[i]) }); });
+        parentPort.on('message', async (i) => { if (i < 0) process.exit(0); const from = Date.now(); const mesh = await cook(solids[i]); parentPort.postMessage({ i, mesh, spent: Date.now() - from }); });
         parentPort.postMessage(null);
         await new Promise(() => {});
     }
@@ -62,7 +62,7 @@ export async function cookAll(url, solids) {
     await Promise.all(Array.from({ length: Math.max(1, os.cpus().length - 1) }, () => new Promise((done, fail) => {
         const w = new Worker(new URL(url));
         w.on('error', fail); w.on('exit', done);
-        w.on('message', (m) => { if (m) made[m.i] = m.mesh; w.postMessage(queue.length ? queue.shift() : -1); });
+        w.on('message', (m) => { if (m) { made[m.i] = m.mesh; if (m.spent > 8000) console.log(`  ${solids[m.i].name}: ${Math.round(m.spent / 1000)} с`); } w.postMessage(queue.length ? queue.shift() : -1); });
     })));
     const empty = solids.filter((_, i) => !made[i]).map((s) => s.name);
     if (empty.length) throw new Error(`Пустые тела: ${empty}`);
@@ -97,11 +97,15 @@ export function shade(parts, { rays = 28, reach = 0.7 } = {}) {
     });
 }
 
-/** Пишет файл: длина заголовка, заголовок JSON, затем массивы по смещениям. */
-export function writeSolids(file, parts, keys = []) {
+/**
+ * Пишет файл: длина заголовка, заголовок JSON, затем массивы по смещениям.
+ * range — до какой координаты достаёт модель; bytes — поля частей, где на
+ * каждую вершину по байту (слой мембраны, время импульса).
+ */
+export function writeSolids(file, parts, keys = [], { range = 4.2, bytes = [] } = {}) {
     const chunks = []; let offset = 0;
     const push = (typed) => { const b = Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength); const pad = (4 - (b.length % 4)) % 4; const at = offset; chunks.push(b, Buffer.alloc(pad)); offset += b.length + pad; return at; };
-    const scale = 4.2 / 32767;
+    const scale = range / 32767;
     const header = {
         scale,
         parts: parts.map((p) => {
@@ -109,7 +113,7 @@ export function writeSolids(file, parts, keys = []) {
             const ns = new Uint8Array(count * 4); const signed = new Int8Array(ns.buffer);
             for (let i = 0; i < count; i += 1) { for (let c = 0; c < 3; c += 1) signed[i * 4 + c] = Math.round(p.normal[i * 3 + c] * 127); ns[i * 4 + 3] = p.sky[i]; }
             const extra = Object.fromEntries(keys.filter((k) => p[k] !== undefined && p[k] !== false).map((k) => [k, p[k]]));
-            return { name: p.name, ...extra, vertices: count, indices: p.index.length, position: push(Int16Array.from(p.position, (v) => Math.round(v / scale))), index: push(Uint16Array.from(p.index)), normal: push(ns) };
+            return { name: p.name, ...extra, vertices: count, indices: p.index.length, position: push(Int16Array.from(p.position, (v) => Math.round(v / scale))), index: push(count > 65535 ? Uint32Array.from(p.index) : Uint16Array.from(p.index)), normal: push(ns), ...Object.fromEntries(bytes.filter((k) => p[k]).map((k) => [k, push(p[k])])) };
         }),
     };
     let json = Buffer.from(JSON.stringify(header)); json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 32)]);

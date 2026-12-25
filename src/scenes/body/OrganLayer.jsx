@@ -1,9 +1,9 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Billboard, Text } from '@react-three/drei';
-import * as THREE from 'three';
 import { PARTS } from '../../data/tissues';
 import { toHud } from '../../lib/optics';
+import PartLabels from '../effects/PartLabels';
 import { createOrganMaterial, createThreadMaterial, makeOrganUniforms, makeThreadUniforms } from '../../lib/shaders/anatomy';
 import { damp, dampAll, tick, useOwned, useShown } from './peel';
 
@@ -24,46 +24,9 @@ const LABELS = [
     ['ТОЛСТАЯ КИШКА', [0.44, 0.85, 0.1], [0.98, 0.9, 0.3]], ['ТОНКАЯ КИШКА', [-0.2, 0.68, 0.28], [-0.9, 0.6, 0.4]], ['МОЧЕВОЙ ПУЗЫРЬ', [0, 0.32, 0.2], [0.68, 0.18, 0.4]],
 ];
 function OrganLabels({ present, flip }) {
-    const ref = useRef();
-    const level = useRef(0);
     // Органы отразились — подписи переходят на другую сторону вместе с ними
     const labels = useMemo(() => LABELS.map(([name, ...ends]) => [name, ...ends.map(([x, y, z]) => [flip ? -x : x, y, z])]), [flip]);
-    const lines = useMemo(() => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(labels.flatMap(([, a, b]) => [...a, ...b]), 3));
-        return g;
-    }, [labels]);
-    useLayoutEffect(() => { toHud(ref.current); return () => lines.dispose(); }, [lines]);
-    useFrame(({ camera }, delta) => {
-        const g = ref.current;
-        if (!g) return;
-        const far = camera.position.distanceTo(g.position.set(0, 1.6, 0));
-        g.position.set(0, 0, 0);
-        level.current = damp(level.current, present && far < 9.5 ? 1 : 0, 5, tick(delta));
-        g.visible = level.current > 0.02;
-        if (!g.visible) return;
-        const size = THREE.MathUtils.clamp(far * 0.135, 0.3, 1);
-        g.children.forEach((c) => {
-            if (c.isLineSegments) { c.material.opacity = level.current * 0.5; return; }
-            c.scale.setScalar(size);
-            const text = c.children[0];
-            text.fillOpacity = level.current; text.outlineOpacity = level.current * 0.9;
-        });
-    });
-    return (
-        <group ref={ref} visible={false}>
-            <lineSegments geometry={lines} raycast={still} renderOrder={18}>
-                <lineBasicMaterial color="#243043" transparent opacity={0} depthTest={false} depthWrite={false} />
-            </lineSegments>
-            {labels.map(([name, , at]) => (
-                <Billboard key={name} position={at}>
-                    <Text material-depthTest={false} font="/Roboto-Regular.ttf" fontSize={0.1} letterSpacing={0.08} color="#1c2738" anchorX={at[0] > 0 ? 'left' : 'right'} anchorY="middle" outlineColor="#ffffff" outlineWidth={0.012} renderOrder={19}>
-                        {at[0] > 0 ? ` ${name}` : `${name} `}
-                    </Text>
-                </Billboard>
-            ))}
-        </group>
-    );
+    return <PartLabels labels={labels} center={[0, 1.6, 0]} near={9.5} present={present} />;
 }
 
 /** Органы, большие сосуды и сосудистые деревья рук, ног и головы. */
