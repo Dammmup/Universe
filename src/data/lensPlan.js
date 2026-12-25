@@ -40,6 +40,9 @@ export function discOf(w, h) {
     return { x: w / 2, y: h / 2 + Math.tan(down) * focal, r: Math.tan(Math.asin(GLOBE / far)) * focal };
 }
 
+/** Место кнопок в правом верхнем углу, точки. */
+export const BUTTONS = { w: 312, h: 54 };
+
 /** Вертикальный экран: по бокам от планеты места нет. */
 const isTall = (w, h) => w / h < 1.05;
 
@@ -103,7 +106,10 @@ export function lensLayout(kind, w, h) {
         const squeeze = side.length < most ? 0.84 : 1;
         const a = (-up + ((up + down) * k) / Math.max(1, side.length - 1)) * squeeze;
         const far = Math.cos(a) * ring + (k % 2 ? out : 0);
-        slots[id] = { x: Math.round(disc.x + (i ? 1 : -1) * far), y: Math.round(disc.y + Math.sin(a) * ring), out: a < -0.4 && !low ? -1 : 1 };
+        const x = Math.round(disc.x + (i ? 1 : -1) * far); const y = Math.round(disc.y + Math.sin(a) * ring);
+        // Справа вверху кнопки: где подпись над окном попала бы под них, она внизу
+        const busy = x + 75 > w - BUTTONS.w && y - size / 2 - caption < BUTTONS.h;
+        slots[id] = { x, y, out: a < -0.4 && !low && !busy ? -1 : 1 };
     }));
     return { disc, size, room: 180, brief, slots };
 }

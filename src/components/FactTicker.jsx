@@ -63,7 +63,7 @@ export default function FactTicker({ light = false, hidden = false, touch = fals
                 ? 'top-[5.4rem] inset-x-4'
                 // Ниже 1280 пикселей нижняя панель доходит до правого края —
                 // карточка встаёт над ней. На карте там стоят окна мест: уступаем
-                : `${isMapStage(stage) && !location ? 'hidden xl:block' : ''} bottom-[8.5rem] xl:bottom-6 right-5 w-64 xl:w-80`}`}
+                : `${isMapStage(stage) && !location ? 'hidden [@media(min-width:1400px)_and_(min-aspect-ratio:8/5)]:block' : ''} bottom-[8.5rem] xl:bottom-6 right-5 w-64 xl:w-80`}`}
         >
             <div className={`rounded-2xl border px-4 py-3 backdrop-blur-md ${panel}`}>
                 <div className="flex items-center justify-between gap-3 mb-1">

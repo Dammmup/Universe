@@ -1569,13 +1569,14 @@ test('Итог: в городе семь районов, дома не стоя�
 });
 
 test('Карты: окна мест не налезают друг на друга и помещаются на любом экране', async () => {
-    const { lensImage, lensLayout } = await lib('data/lensPlan'); const { locationsForStage } = await lib('data/locations'); const { STAGE } = await lib('lib/stages');
-    const screens = [[1920, 1080], [1440, 900], [1280, 720], [1000, 640], [844, 390], [740, 360], [1024, 1366], [768, 1024], [430, 932], [390, 844], [360, 640]];
+    const { BUTTONS, lensImage, lensLayout } = await lib('data/lensPlan'); const { locationsForStage } = await lib('data/locations'); const { STAGE } = await lib('lib/stages');
+    const screens = [[1920, 1080], [1440, 900], [1280, 720], [1024, 768], [1000, 640], [844, 390], [740, 360], [1024, 1366], [768, 1024], [430, 932], [390, 844], [360, 640]];
     [['nature', STAGE.NATURE], ['society', STAGE.SOCIETY]].forEach(([kind, stage]) => screens.forEach(([w, h]) => {
         const { size, slots } = lensLayout(kind, w, h); const name = `${kind} ${w}×${h}`; const places = locationsForStage(stage);
         assert.ok(size >= 40, `${name}: окно ${size}`);
         const spots = places.map((p) => { const s = slots[p.id]; assert.ok(s, `${name}: нет окна для ${p.id}`); return s; });
         spots.forEach((a, i) => {
+            if (w > h && a.out < 0) assert.ok(a.x + 60 <= w - BUTTONS.w || a.y - size / 2 - 40 >= BUTTONS.h - 8, `${name}: подпись ${places[i].id} под кнопками`);
             assert.ok(a.x - size / 2 >= 0 && a.x + size / 2 <= w && a.y - size / 2 >= 0 && a.y + size / 2 <= h, `${name}: ${places[i].id} за краем`);
             spots.slice(i + 1).forEach((b, k) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= size + 4, `${name}: ${places[i].id} и ${places[i + 1 + k].id} слиплись`));
         });
