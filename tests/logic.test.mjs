@@ -1441,3 +1441,82 @@ test('Разум: модель на месте, проводящие пути ц
         boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) > (a.wide + b.wide) / 2 || Math.abs(a.y - b.y) > 0.5, `${a.id} налезает на ${b.id}`)));
     });
 });
+
+test('Космос: орбиты по Кеплеру — ближние бегут быстрее, у Солнца быстрее, пути не пересекаются', async () => {
+    const { BELT, BODIES, COMET, MOON, SUN_RADIUS, anomaly, bodyById, onOrbit, period, placeAt } = await lib('data/skyPlan');
+    assert.deepEqual(BODIES.map((b) => b.id), ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
+    // Уравнение Кеплера решено, и у вытянутой орбиты кометы тоже
+    [0, 0.21, 0.79, 0.95].forEach((e) => [0.1, 1.4, 3.1, 5.9].forEach((m) => { const E = anomaly(m, e); assert.ok(Math.abs(E - e * Math.sin(E) - m) < 1e-6, `e=${e}, M=${m}`); }));
+    // Третий закон: квадрат года к кубу полуоси один для всех
+    const law = BODIES.map((b) => period(b) ** 2 / b.a ** 3); law.forEach((k) => assert.ok(Math.abs(k / law[0] - 1) < 1e-9));
+    // Между соседними орбитами проходят обе планеты целиком, пояс — между Марсом и Юпитером
+    BODIES.forEach((b, i) => { const next = BODIES[i + 1]; if (next) assert.ok(next.a * (1 - next.e) - b.a * (1 + b.e) > next.radius + b.radius, `${b.id} задевает ${next.id}`); });
+    assert.ok(bodyById('mars').a * 1.093 + 1 < BELT.from && BELT.to + 1 < bodyById('jupiter').a * 0.952 - bodyById('jupiter').radius);
+    assert.ok(MOON.orbit > bodyById('earth').radius + MOON.radius + 1 && COMET.a * (1 - COMET.e) > SUN_RADIUS * 1.3);
+    // Против часовой стрелки, если смотреть с севера, и быстрее всего — у Солнца
+    const speed = (b, t) => { const p = placeAt(b, t, []); const q = placeAt(b, t + 0.05, []); assert.ok(p[2] * q[0] - p[0] * q[2] > 0, `${b.id} идёт вспять`); return Math.hypot(...p.map((v, k) => v - q[k])); };
+    const run = Array.from({ length: 200 }, (_, i) => { const t = (i / 200) * period(COMET); return [Math.hypot(...placeAt(COMET, t, [])), speed(COMET, t)]; }).sort((a, b) => a[0] - b[0]);
+    assert.ok(run[0][1] > run.at(-1)[1] * 5, 'комета у Солнца не разгоняется');
+    BODIES.forEach((b) => { speed(b, 7); assert.ok(Math.abs(Math.hypot(...onOrbit(b, 0)) - b.a * (1 - b.e)) < 1e-6, `${b.id}: Солнце не в фокусе`); });
+});
+
+test('Космос: без тяготения тела расходятся, а с ним возвращаются на орбиты', async () => {
+    const { createOrrery } = await lib('lib/orrery'); const { BODIES, placeAt } = await lib('data/skyPlan');
+    const sky = createOrrery(); const go = (s, how) => { for (let i = 0; i < s * 20; i += 1) sky.step(0.05, how); };
+    const off = () => BODIES.map((b) => Math.hypot(...placeAt(b, sky.time, []).map((v, k) => v - sky.pos[b.id].getComponent(k))));
+    go(3); assert.ok(off().every((d) => d < 1e-6)); const day = sky.time;
+    go(12, { loose: true }); assert.ok(off().every((d) => d > 5), 'кто-то остался на орбите'); assert.ok(sky.pos.moon.distanceTo(sky.pos.earth) > 10, 'Луна не ушла');
+    go(12); assert.ok(off().every((d) => d < 1e-6), 'не вернулись'); assert.ok(sky.time > day);
+    // Открыт фактор — время почти стоит; комету можно замедлить отдельно; подлёт к Земле держит всё
+    const slow = sky.time; go(10, { pace: 0.1 }); assert.ok(sky.time - slow < 2);
+    const [t, c] = [sky.time, sky.cometTime]; go(8, { cometPace: 0.2 }); assert.ok((sky.cometTime - c) * 3 < sky.time - t);
+    const still = sky.pos.earth.toArray(); go(3, { held: true }); assert.deepEqual(sky.pos.earth.toArray(), still);
+});
+
+test('Космос: подписи не налезают друг на друга, у каждого фактора есть своя', async () => {
+    const { LABELS, arrange, onScreen, pinned, wallsOf, wordsOf } = await lib('lib/skyLabels'); const { createOrrery } = await lib('lib/orrery'); const { SHOTS } = await lib('lib/journey'); const { farPlaces } = await lib('lib/skyAssets'); const { BODIES } = await lib('data/skyPlan'); const THREE = await import('three');
+    const { FACTOR_IDS } = { FACTOR_IDS: mods.scales.SCALES?.find?.((s) => s.factors?.includes('galaxy'))?.factors ?? [] };
+    assert.equal(FACTOR_IDS.length, 15); FACTOR_IDS.forEach((id) => assert.ok(LABELS.some((l) => l.factor === id), `нет подписи у ${id}`));
+    [[900, 560], [1280, 720], [1920, 1080], [390, 844]].forEach(([width, height]) => {
+        const narrow = width < 640; const shot = narrow ? SHOTS.cosmosTall : SHOTS.cosmos; const aspect = width / height;
+        const camera = new THREE.PerspectiveCamera(shot.fov, aspect, 0.1, 2000); camera.position.set(...shot.pos); camera.lookAt(...shot.look); camera.updateMatrixWorld();
+        const far = farPlaces(shot, aspect, narrow); const sky = createOrrery(); const seen = {}; const blank = {}; const longest = {}; let keep = {}; const px = height / (2 * Math.tan((shot.fov * Math.PI) / 360)); const times = 90;
+        // При входе все планеты целиком в кадре: дальние обходят круг четверть часа, ждать их некому
+        BODIES.forEach((b) => { const v = sky.pos[b.id].clone(); const wide = (b.radius * (b.id === 'saturn' ? 2.34 : 1) * px * 2) / width / v.distanceTo(camera.position); v.project(camera); assert.ok(Math.abs(v.x) + wide < 1 && Math.abs(v.y) < 0.9, `${width}: ${b.id} обрезан краем`); });
+        // Стрелка у края зовёт наружу — и к тому, что справа, и к тому, что за спиной
+        [[60, 0, 0, 1], [-60, 0, 0, -1], [30, 20, shot.pos[2] + 25, 1], [-30, 20, shot.pos[2] + 25, -1]].forEach(([a, b, c, sign]) => { const at = onScreen(new THREE.Vector3(a * 2, b, c).project(camera), width, height); assert.ok(at.out, 'тело за кадром сочтено видимым'); const { x } = arrange([{ id: 'comet', ...at, r: 1, w: 80, h: 30, rank: 1, pin: true }], { width, height }).comet; assert.ok(sign * (at.x - x) > 0 && sign * (x - width / 2) > 0, `${width}: стрелка смотрит не туда`); });
+        for (let n = 0; n < times; n += 1) {
+            const items = [];
+            LABELS.filter((l) => !l.near && l.id !== 'galaxy').forEach((l) => {
+                const p = (sky.pos[l.at ?? l.id] ?? far[l.id]).clone(); const away = p.distanceTo(camera.position); const { x, y, out } = onScreen(p.project(camera), width, height); const pin = pinned(l); if (out && !pin) return;
+                const w = wordsOf(l, { narrow }); items.push({ id: l.id, x, y, r: (l.r / away) * px, w: w.w, h: w.h, rank: l.rank, prefer: l.prefer, reach: l.reach, pin, out, bright: l.id === 'sun' });
+            });
+            const walls = wallsOf(width, height, narrow, false); const plan = arrange(items, { width, height, walls, keep }); keep = Object.fromEntries(Object.entries(plan).map(([id, v]) => [id, v.side]));
+            const boxes = items.filter((i) => plan[i.id]).map((i) => { seen[i.id] = (seen[i.id] ?? 0) + 1; const edge = plan[i.id].side === 'edge'; return { id: i.id, x: (edge ? 0 : i.x) + plan[i.id].x, y: (edge ? 0 : i.y) + plan[i.id].y, w: i.w, h: i.h }; });
+            LABELS.forEach((l) => { blank[l.id] = plan[l.id] ? 0 : (blank[l.id] ?? 0) + 1; longest[l.id] = Math.max(longest[l.id] ?? 0, blank[l.id]); });
+            boxes.forEach((a, i) => {
+                assert.ok(a.x - a.w / 2 >= 5 && a.x + a.w / 2 <= width - 5 && a.y - a.h / 2 >= 5 && a.y + a.h / 2 <= height - 5, `${a.id} вылезла за экран`);
+                boxes.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2, `${width}: ${a.id} налезает на ${b.id}`));
+            });
+            for (let k = 0; k < 40; k += 1) sky.step(0.1);
+        }
+        ['sun', 'earth', 'symbiosis', 'void', 'infinity'].forEach((id) => assert.ok((seen[id] ?? 0) > times * 0.85, `${width}: ${id} подписан лишь ${seen[id] ?? 0} раз из ${times}`));
+        // Тело с фактором ушло из кадра — его имя осталось у края: до Сатурна можно добраться всегда
+        ['jupiter', 'saturn', 'comet'].forEach((id) => assert.ok(longest[id] * 4 <= 16, `${width}: ${id} без подписи ${longest[id] * 4} с подряд`));
+        // Внутренние всегда в кадре, но у самого Солнца тесно: там подпись ждёт
+        ['mars', 'venus', 'mercury', 'wind'].forEach((id) => assert.ok((seen[id] ?? 0) > times * 0.4, `${width}: ${id} подписан лишь ${seen[id] ?? 0} раз из ${times}`));
+    });
+});
+
+test('Космос: Марс затапливает низины, пятна Солнца стоят поясами, кольца сходятся с картой', async () => {
+    const { MARS_LOWS, PROMINENCES, RINGS, SPOTS, STREAMERS, beltRocks, marsDepth, BELT } = await lib('data/skyPlan');
+    assert.ok(marsDepth(75, 40) > 0.6 && marsDepth(-42, 70) > 1 && marsDepth(18, 226) < 0.45, 'море легло не туда'); assert.ok(MARS_LOWS.length > 6);
+    SPOTS.forEach((s) => { const lat = Math.asin(s.plus[1]) * 57.3; assert.ok(Math.abs(lat) > 4 && Math.abs(lat) < 38 && Math.sign(lat) === Math.sign(s.lat)); [s.plus, s.minus].forEach((p) => assert.ok(Math.abs(Math.hypot(...p) - 1) < 1e-9)); });
+    PROMINENCES.forEach((p) => p.path.forEach((q) => assert.ok(q.every(Number.isFinite)))); assert.equal(STREAMERS.length, 7);
+    // Щель Кассини — на 1,95–2,02 радиуса: на карте там почти нет льда, а по сторонам он густ
+    const sharp = (await import('sharp')).default; const { data, info } = await sharp('public/textures/planets/saturn_ring.webp').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const dense = (r) => data[Math.round(((r - RINGS.from) / (RINGS.to - RINGS.from)) * info.width) * 4 + 3];
+    assert.ok(dense(1.985) < dense(1.8) * 0.55 && dense(1.985) < dense(2.1) * 0.7, `Кассини: ${dense(1.8)} ${dense(1.985)} ${dense(2.1)}`);
+    const rocks = beltRocks(3000); const gap = (g) => rocks.filter((r) => Math.abs(r.a - g) < 0.3).length;
+    BELT.gaps.forEach((g) => assert.ok(gap(g) * 2.5 < gap(g + 0.9), 'щель Кирквуда не видна'));
+});
