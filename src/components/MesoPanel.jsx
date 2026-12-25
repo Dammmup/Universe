@@ -43,7 +43,8 @@ export default function MesoPanel({ stage, touch }) {
                     <span className="text-white/40 text-xs sm:text-sm tracking-[0.1em] normal-case"> · {current.place}</span>
                 </p>
             )}
-            <p className="text-[11px] sm:text-xs text-white/40 mb-3">{hint}</p>
+            {/* Шире нельзя: справа внизу стоит карточка «Знаешь ли ты» */}
+            <p className="text-[11px] sm:text-xs text-white/40 mb-3 max-w-[37rem] mx-auto text-balance">{hint}</p>
 
             <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1.5">
                 {current && (

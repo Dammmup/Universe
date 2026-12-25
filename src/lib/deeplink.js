@@ -112,7 +112,10 @@ export function bindDeepLink() {
             if (store.stage !== target.stage) store.jumpTo(target.stage);
             else store.enterLocation(target.location);
         } else {
-            store.jumpTo(target.stage);
+            // Подуровень тела — тоже часть адреса: #human без него — кожа
+            const bodyLayer = target.bodyLayer ?? 0;
+            if (target.stage === STAGE.HUMAN && store.stage === STAGE.HUMAN) store.setBodyLayer(bodyLayer);
+            else store.jumpTo(target.stage, { bodyLayer });
         }
     };
     window.addEventListener('hashchange', onHash);

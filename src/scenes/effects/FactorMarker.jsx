@@ -7,6 +7,8 @@ import { circleSprite } from '../../lib/sprites';
 import { focusOn, releaseFocus, toHud } from '../../lib/optics';
 import { dropHoveredFactor, setHoveredFactor } from '../../lib/focus';
 
+const AT = new THREE.Vector3();
+
 /**
  * Метка фактора.
  *
@@ -30,6 +32,12 @@ export default function FactorMarker({
     // В диорамах метку заслоняют деревья и башни: рисуем её поверх сцены и
     // с плотным контуром, чтобы подпись читалась и на небе, и на фасадах
     onTop = false,
+    // Подпись сбоку от метки, наружу от фигуры: -1 — слева, 1 — справа,
+    // 0 — под меткой
+    side = 0,
+    // Расстояние, с которого снят общий план. Ближе него метка не растёт на
+    // экране: подойдя к органу вплотную, видишь орган, а не подпись
+    fit = 0,
 }) {
     const reversed = useStore((s) => !!s.reversedFactors[factorId]);
     const setActiveFactor = useStore((s) => s.setActiveFactor);
@@ -39,6 +47,7 @@ export default function FactorMarker({
     const ringRef = useRef();
     const outerRingRef = useRef();
     const coreRef = useRef();
+    const rootRef = useRef();
 
     const tex = useMemo(() => circleSprite(), []);
     const tone = reversed ? reverseColor : color;
@@ -54,6 +63,10 @@ export default function FactorMarker({
         const t = state.clock.elapsedTime;
         const pulse = 0.5 + Math.sin(t * 1.6 + seed) * 0.5;
         const target = hovered ? 1.35 : 1;
+        if (fit && rootRef.current) {
+            const far = state.camera.position.distanceTo(rootRef.current.getWorldPosition(AT));
+            rootRef.current.scale.setScalar(THREE.MathUtils.clamp(far / fit, 0.12, 1));
+        }
 
         if (haloRef.current) {
             const s = (1.15 + pulse * 0.22) * scale * target;
@@ -78,7 +91,6 @@ export default function FactorMarker({
     useEffect(() => () => dropHoveredFactor(factorId), [factorId]);
 
     // Метки диорам рисуются после фокуса: подпись всегда резкая
-    const rootRef = useRef();
     useLayoutEffect(() => { if (onTop) toHud(rootRef.current); }, [onTop]);
 
     // Открытый фактор забирает резкость на себя
@@ -171,7 +183,7 @@ export default function FactorMarker({
 
             {/* Планета вращается вместе с метками: без Billboard подписи на
                 дальнем полушарии читались бы зеркально */}
-            <Billboard position={[0, labelOffset * scale, 0]}>
+            <Billboard position={side ? [0, 0, 0] : [0, labelOffset * scale, 0]}>
                 <Text
                     font="/Roboto-Regular.ttf"
                     fontSize={(theme === 'light' ? 0.5 : 0.3) * scale}
@@ -181,13 +193,17 @@ export default function FactorMarker({
                        и без прозрачности */
                     color={theme === 'light' ? '#0b1220' : tone}
                     fillOpacity={hovered || theme === 'light' ? 1 : 0.82}
-                    anchorX="center"
-                    anchorY="top"
+                    anchorX={side ? (side > 0 ? 'left' : 'right') : 'center'}
+                    anchorY={side ? 'middle' : 'top'}
+                    position={[side * 0.6 * scale, 0, 0]}
+                    /* Раньше контура: с контуром у текста два материала, и
+                       свойство попадало в массив, а не в них — на лёгком
+                       качестве сцена заслоняла буквы */
+                    material-depthTest={depthTest}
                     outlineColor={theme === 'light' ? '#ffffff' : '#000000'}
                     outlineWidth={(onTop ? 0.045 : 0.014) * scale}
                     outlineOpacity={onTop ? 0.85 : 0.6}
                     renderOrder={order + 1}
-                    material-depthTest={depthTest}
                     raycast={() => null}
                 >
                     {reversed ? (reverseLabel || label) : label}

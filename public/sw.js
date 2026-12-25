@@ -2,7 +2,7 @@
  * Работа без сети.
  *
  * Страница — сначала из сети (чтобы новый деплой приходил сразу), при обрыве —
- * из кэша. Всё неизменяемое — чанки с хэшем в имени, текстуры планет, шрифт,
+ * из кэша. Всё неизменяемое — чанки с хэшем в имени, текстуры, модели тела, шрифт,
  * иконки — из кэша, а сеть дополняет его при первом запросе. Пройдя путь один
  * раз онлайн, его можно пройти снова без интернета.
  *
@@ -11,7 +11,7 @@
  */
 const VERSION = 'reality-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
-const IMMUTABLE = /^\/(assets|textures|icons)\/|\/Roboto-Regular\.ttf$/;
+const IMMUTABLE = /^\/(assets|textures|models|icons)\/|\/Roboto-Regular\.ttf$/;
 
 self.addEventListener('install', (event) => {
     event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

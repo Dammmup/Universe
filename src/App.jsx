@@ -185,7 +185,7 @@ const isStacked = () => window.innerWidth < 1024;
 
 const TALL_SHOTS = {
     [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
-    [HUMAN_STAGE]: { pos: [0, -1.8, 14.6], look: [0, -1.9, 0], fov: 50, fixedFov: true },
+    [HUMAN_STAGE]: { pos: [0, -1.2, 14.6], look: [0, -1.3, 0], fov: 50, fixedFov: true },
     [CELL_STAGE]: { pos: [0, 0.5, 12.4], look: [0, -0.9, 0], fov: 78, fixedFov: true },
 };
 
@@ -624,6 +624,13 @@ export default function App() {
     // переписывает адрес — перезагрузка больше не отбрасывает к взрыву
     useEffect(() => bindDeepLink(), []);
 
+    // Модели тела весят несколько мегабайт: качаем их, когда зритель уже на
+    // планете, — к антропо-уровню тело собрано, а первый экран не ждёт
+    const nearHuman = stage >= STAGE.PLANET && stage <= HUMAN_STAGE;
+    useEffect(() => {
+        if (nearHuman) import('./lib/humanAssets').then(({ requestHuman }) => requestHuman());
+    }, [nearHuman]);
+
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.
     useEffect(() => {
@@ -634,11 +641,6 @@ export default function App() {
             loadMicroCosmos();
             loadHumanBody();
             loadMind();
-            // Тело строится в фоновом потоке заранее — к антропо-уровню оно готово
-            import('./lib/bodyMesh').then(({ requestBodyMesh }) => {
-                requestBodyMesh('skin');
-                requestBodyMesh('muscle');
-            });
             loadFinale();
             loadLocation();
             loadMillennium();
@@ -944,9 +946,9 @@ export default function App() {
                     <SceneBoundary resetKey={`${stage}:${location ?? ''}:${millennium}`}>
                     <Suspense fallback={
                         <Html center>
-                            <div className="flex flex-col items-center justify-center text-white">
+                            <div className={`flex flex-col items-center justify-center whitespace-nowrap ${shifting ? 'invisible' : ''} ${stage === HUMAN_STAGE ? 'text-slate-600' : 'text-white/70'}`}>
                                 <div className="w-8 h-8 border-4 border-fuchsia-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-                                <p className="tracking-[0.2em] uppercase text-xs animate-pulse text-white/70">Загрузка материи...</p>
+                                <p className="tracking-[0.2em] uppercase text-xs animate-pulse">Загрузка материи...</p>
                             </div>
                         </Html>
                     }>
@@ -983,7 +985,8 @@ export default function App() {
                         bloomThreshold={stage === HUMAN_STAGE ? 1.15 : (location ? 0.95 : 0.85)}
                         vignette={stage === HUMAN_STAGE ? 0.16 : (location ? 0.36 : 0.44)}
                         samples={lowQuality ? 0 : 4}
-                        film={isTouch ? 0.35 : 1}
+                        // На белом фоне студии цветная кайма объектива красит подписи
+                        film={isTouch || stage === HUMAN_STAGE ? 0.35 : 1}
                         {...lens}
                     />
 
@@ -1071,7 +1074,7 @@ export default function App() {
                         <p className="tracking-widest uppercase text-[11px] sm:text-sm mb-1.5 sm:mb-2 text-fuchsia-400">
                             Микро-уровень: клетка
                         </p>
-                        <p className="text-xs text-white/40 mb-4 font-light">
+                        <p className="text-xs text-white/40 mb-4 font-light max-w-[37rem] mx-auto text-balance">
                             Внутри одной клетки: мембрана, ДНК, энергия, синапс. {isTouch ? 'Свайп дальше — к итогу пути. Двумя пальцами — зум.' : 'Скролль дальше — к итогу пути. Ctrl + колесо приближает.'}
                         </p>
                         <button
