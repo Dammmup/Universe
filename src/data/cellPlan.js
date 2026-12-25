@@ -11,6 +11,10 @@
  * Время импульса (run) идёт от 0 на концах дендритов до 1 на дальнем конце
  * соседнего дендрита.
  */
+import { curve, dice } from '../lib/paths.js';
+
+export { curve, dice };
+
 export const SOMA = { c: [-1.5, 0.85, -0.3], r: [3.0, 2.55, 2.2], wall: 0.1, cut: 0.66 };
 export const NUCLEUS = { c: [-2.0, 1.05, -0.1], r: 1.2, wall: 0.075, cut: { c: [-1.75, 1.2, 1.72], r: 1.4 } };
 export const NUCLEOLUS = { c: [-2.36, 0.74, -0.12], r: 0.36 };
@@ -65,32 +69,6 @@ export const DNA = { p: [[-2.75, 1.75, 0.25], [-2.95, 1.45, 0.95], [-2.65, 0.95,
 export const MESSAGE = { p: [[-3.75, 0.55, 0.85], [-3.35, -0.05, 1.05], [-2.7, -0.5, 1.15], [-1.95, -0.72, 1.15], [-1.2, -0.62, 1.05], [-0.6, -0.4, 0.9]], ribosomes: 5 };
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-/** Гладкая кривая через точки (Катмулл — Ром), n отсчётов поровну по длине. */
-export function curve(points, n) {
-    const m = points.length - 1;
-    const at = (t) => {
-        const s = Math.min(t * m, m - 1e-6); const i = Math.floor(s); const f = s - i;
-        const a = points[Math.max(0, i - 1)]; const b = points[i]; const c = points[i + 1]; const d = points[Math.min(m, i + 2)];
-        return b.map((_, k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * f + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * f * f + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * f ** 3));
-    };
-    const fine = Array.from({ length: m * 40 + 1 }, (_, i) => at(i / (m * 40)));
-    const run = [0];
-    for (let i = 1; i < fine.length; i += 1) run.push(run[i - 1] + dist(fine[i], fine[i - 1]));
-    const all = run[run.length - 1]; let j = 0;
-    return Array.from({ length: n }, (_, i) => {
-        const goal = (i / (n - 1)) * all;
-        while (j < run.length - 2 && run[j + 1] < goal) j += 1;
-        const f = Math.min(1, (goal - run[j]) / (run[j + 1] - run[j] || 1));
-        return fine[j].map((v, k) => v + (fine[j + 1][k] - v) * f);
-    });
-}
-
-/** Повторяемый случай: модель и сцена получают одни и те же числа. */
-export function dice(seed) {
-    let s = seed >>> 0;
-    return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 
 /** Отодвигает точку от митохондрий и аппарата Гольджи: сквозь них не ездят. */
 function clear(p) {

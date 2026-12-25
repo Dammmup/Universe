@@ -33,7 +33,9 @@ async function cook(solid) {
     const flat = new Float32Array(pos.flat());
     relax(flat, faces, solid.relax ?? 3);
     const tri = Uint32Array.from(toTriangles(flat, faces.flat()));
-    const normal = smoothNormals(flat, tri);
+    let normal = smoothNormals(flat, tri);
+    // finish двигает готовые вершины: так на гладкой коре прорастают извилины
+    if (solid.finish) { solid.finish(flat, faces, normal); normal = smoothNormals(flat, tri); }
     await MeshoptSimplifier.ready;
     // Допуск — в единицах фигуры: 0.001 ≈ четверть миллиметра в человеке
     const [lod] = MeshoptSimplifier.simplify(tri, flat, 3, 36, solid.error ?? 0.0011, ['ErrorAbsolute']);

@@ -7,7 +7,7 @@
         "dev": "vite",
         "build": "vite build",
         "lint": "eslint . --max-warnings 0",
-        "models": "node scripts/build-skeleton.mjs && node scripts/build-organs.mjs && node scripts/build-threads.mjs && node scripts/build-muscles.mjs && node scripts/build-cell.mjs",
+        "models": "node scripts/build-skeleton.mjs && node scripts/build-organs.mjs && node scripts/build-threads.mjs && node scripts/build-muscles.mjs && node scripts/build-cell.mjs && node scripts/build-mind.mjs",
         "check:data": "node scripts/check-data.mjs",
         "test:logic": "node --test tests/logic.test.mjs",
         "verify": "npm run lint && npm run check:data && npm run test:logic && npm run build",

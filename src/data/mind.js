@@ -21,37 +21,40 @@ export const MIND_SYSTEMS = [
 ];
 
 /**
- * Нейроны-факторы: позиции разнесены по «полушариям», «Я» — в центре.
- * system — к какой системе относится; core виден всегда, он центр головы.
+ * Нейроны-факторы. pos — место в мозге (оси — в data/mindPlan.js: x > 0 —
+ * левое полушарие, z > 0 — лоб), area — область, с которой эту функцию
+ * связывают чаще всего. Любая из них на деле работает сетью по всему мозгу:
+ * метка — узел сети, а не «центр». system — к какой системе относится; core
+ * виден всегда.
  */
 export const FACTOR_NEURONS = [
-    { id: 'identity', pos: [0, 0.2, 0], system: 'core' },
+    { id: 'identity', pos: [0.6, 0.85, -1.75], area: 'задняя поясная кора', system: 'core' },
 
     // Познание
-    { id: 'attention', pos: [-2.6, 2.4, 1.6], system: 'cognition' },
-    { id: 'memory', pos: [-4.6, 0.3, -1.0], system: 'cognition' },
-    { id: 'abstraction', pos: [2.2, 2.6, -1.9], system: 'cognition' },
-    { id: 'speech', pos: [-3.8, 1.6, 1.0], system: 'cognition' },
+    { id: 'attention', pos: [1.6, 1.85, -2.0], area: 'теменная кора', system: 'cognition' },
+    { id: 'memory', pos: [1.9, -1.4, -0.6], area: 'гиппокамп', system: 'cognition' },
+    { id: 'abstraction', pos: [1.5, 0.75, 4.15], area: 'лобный полюс', system: 'cognition' },
+    { id: 'speech', pos: [2.6, 0.35, 2.4], area: 'зона Брока', system: 'cognition' },
 
     // Чувства
-    { id: 'anger', pos: [2.9, -0.8, 1.9], system: 'feeling' },
-    { id: 'fear', pos: [1.6, -2.3, 0.6], system: 'feeling' },
-    { id: 'joy', pos: [3.6, 1.6, 0.4], system: 'feeling' },
-    { id: 'sadness', pos: [-3.4, -1.9, 0.4], system: 'feeling' },
-    { id: 'empathy', pos: [-1.2, 1.1, 2.9], system: 'feeling' },
-    { id: 'attachment', pos: [1.3, 1.2, 2.8], system: 'feeling' },
+    { id: 'anger', pos: [0.45, -1.78, -0.35], area: 'гипоталамус', system: 'feeling' },
+    { id: 'fear', pos: [2.4, -1.7, 2.05], area: 'миндалина', system: 'feeling' },
+    { id: 'joy', pos: [0.8, 0.0, 2.3], area: 'прилежащее ядро', system: 'feeling' },
+    { id: 'sadness', pos: [0.5, 0.75, 4.0], area: 'медиальная лобная кора', system: 'feeling' },
+    { id: 'empathy', pos: [2.4, 0.2, 0.7], area: 'островковая кора', system: 'feeling' },
+    { id: 'attachment', pos: [1.2, -0.8, 1.05], area: 'вентральный паллидум', system: 'feeling' },
     // Зонтик системы чувств: отдельным нейроном не рисуется
-    { id: 'emotion', pos: [-0.2, -1.5, 2.6], system: 'feeling', umbrella: true },
+    { id: 'emotion', pos: [1.0, 1.9, 1.7], area: 'лимбическая система', system: 'feeling', umbrella: true },
 
     // Воля
-    { id: 'motivation', pos: [4.6, -0.2, -1.2], system: 'will' },
-    { id: 'curiosity', pos: [0.4, 3.1, 0.8], system: 'will' },
+    { id: 'motivation', pos: [0.3, -1.6, -0.95], area: 'вентральная покрышка', system: 'will' },
+    { id: 'curiosity', pos: [0.65, 1.55, 2.9], area: 'передняя поясная кора', system: 'will' },
 
     // Состояния: стресс стоит здесь, а не в воле — его антипод
     // «Восстановление» в одном ряду со сном и бессонницей
-    { id: 'sleep', pos: [0.8, -1.2, -3.0], system: 'state' },
-    { id: 'dreaming', pos: [-1.6, -0.6, -2.8], system: 'state' },
-    { id: 'stress', pos: [-0.6, -2.9, -1.2], system: 'state' },
+    { id: 'sleep', pos: [0.75, 0.25, 0.35], area: 'таламус', system: 'state' },
+    { id: 'dreaming', pos: [1.7, -0.15, -3.45], area: 'затылочно-теменная кора', system: 'state' },
+    { id: 'stress', pos: [0.3, -3.1, -1.35], area: 'голубое пятно', system: 'state' },
 ];
 
 /** Система, с которой начинается знакомство с разумом. */
