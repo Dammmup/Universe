@@ -351,8 +351,8 @@ export function desertFlowerGeometry(seed) {
 // ─── Люди и звери ───────────────────────────────────────────────────────────
 
 /** Верблюд. pose: 'pack' — идёт с поклажей, 'drink' — пьёт, 'rest' — лежит. */
-export function camelGeometry(pose) {
-    const { add, blob, limb, done } = sculptor();
+export function camelGeometry(pose, fine = 1) {
+    const { add, blob, limb, done } = sculptor(fine);
     const wool = '#b98a58';
     const pale = '#cfa878';
     const lie = pose === 'rest' ? -0.92 : 0;

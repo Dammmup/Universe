@@ -27,7 +27,8 @@ import {
     waveHeight,
 } from '../../lib/oceanForms';
 import { hullGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, InstancedSet, Marker, ORDER, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
+import { easeMirror } from '../../lib/mirror';
+import { Atmosphere, DetailedSet, Flock, Ground, InstancedSet, Marker, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -104,6 +105,7 @@ function Surface({ low, sky }) {
             sea.onBeforeRender = (...args) => {
                 if (sea.material.uniforms.uMirror.value > 0.01) reflect.apply(sea, args);
             };
+            easeMirror(sea);
         }
         Object.assign(sea.material.uniforms, OCEAN, CLOUDS, {
             uMirror: { value: 0 },
@@ -153,7 +155,7 @@ function Surface({ low, sky }) {
         }
         mesh.position.y = OCEAN.uSea.value;
     });
-    useMirror(mesh, !low);
+    useMirror(mesh, !low, [-470, 470, -470, 470]);
     return <primitive object={mesh} />;
 }
 
@@ -299,8 +301,9 @@ export function Ocean() {
 
     const bed = useMemo(() => seabedGeometry(low ? 170 : 300), [low]);
     const corals = useMemo(() => coralGeometries(), []);
+    const plainCorals = useMemo(() => coralGeometries(true), []);
     const palms = useMemo(() => [1, 2, 3].map((seed) => palmGeometry(seed, low ? 10 : 18)), [low]);
-    useEffect(() => () => [bed, ...corals, ...palms].forEach((g) => g.dispose()), [bed, corals, palms]);
+    useEffect(() => () => [bed, ...corals, ...plainCorals, ...palms].forEach((g) => g.dispose()), [bed, corals, plainCorals, palms]);
 
     const { coralItems, palmItems } = useMemo(() => {
         const rand = seededRandom(0x0cea);
@@ -362,11 +365,11 @@ export function Ocean() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={bed} material={materials.bed} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+            <Ground geometry={bed} material={materials.bed} receiveShadow />
             <Surface low={low} sky={sky} />
 
             {corals.map((g, i) => (
-                <InstancedSet key={g.uuid} geometry={g} material={materials.life} items={coralItems[i]} blend={bleached || drained ? 1 : 0} castShadow={false} speed={0.5} />
+                <DetailedSet key={g.uuid} geometry={g} lite={plainCorals[i]} material={materials.life} items={coralItems[i]} blend={bleached || drained ? 1 : 0} castShadow={false} speed={0.5} />
             ))}
             {palms.map((g, i) => (
                 <InstancedSet key={g.uuid} geometry={g} material={leaf} items={palmItems[i]} />

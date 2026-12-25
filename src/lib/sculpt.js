@@ -6,7 +6,7 @@ import { noise2 } from './noise';
  * Лепка животных из комков (blob) и вытянутых капсул (limb). Цвет лежит в
  * вершинах, с неровностью шерсти. done() склеивает всё в одну форму.
  */
-export function sculptor() {
+export function sculptor(fine = 1) {
     const parts = [];
     const add = (geo, color) => {
         const g = geo.index ? geo.toNonIndexed() : geo;
@@ -23,7 +23,7 @@ export function sculptor() {
         parts.push(g);
     };
     const blob = (rx, ry, rz, x, y, z, color, lump = 0.05) => {
-        const g = new THREE.SphereGeometry(1, 18, 14);
+        const g = new THREE.SphereGeometry(1, Math.round(18 * fine), Math.round(14 * fine));
         const pos = g.attributes.position;
         for (let i = 0; i < pos.count; i += 1) {
             const [a, b, d] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
@@ -37,7 +37,7 @@ export function sculptor() {
         const a = new THREE.Vector3(...from);
         const b = new THREE.Vector3(...to);
         const dir = b.clone().sub(a);
-        const g = new THREE.CapsuleGeometry(1, 1, 4, 9);
+        const g = new THREE.CapsuleGeometry(1, 1, Math.max(2, Math.round(4 * fine)), Math.max(6, Math.round(9 * fine)));
         const pos = g.attributes.position;
         for (let i = 0; i < pos.count; i += 1) {
             const t = Math.min(1, Math.max(0, pos.getY(i) + 0.5));

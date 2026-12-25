@@ -44,7 +44,7 @@ import {
     steleGeometry,
     terraceGeometry,
 } from '../../lib/cairoForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, seededRandom, useReversed } from './kit';
+import { Atmosphere, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, seededRandom, useReversed } from './kit';
 import { Puffs } from './Puffs';
 import { Traffic } from './StreetLife';
 
@@ -364,7 +364,7 @@ export function Cairo() {
             />
             <Climate fall={fall} babel={babel} dry={dry} sand={sand} />
 
-            <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND, 0]} frustumCulled={false} raycast={() => null} />
+            <Ground geometry={shapes.land} material={materials.land} position={[0, GROUND, 0]} frustumCulled={false} />
             <Nile />
             <mesh geometry={shapes.pyramids} material={materials.stone} raycast={() => null} />
             <mesh geometry={shapes.sphinx} material={materials.stone} position={[SPHINX.x, PLATEAU - 1, SPHINX.z]} scale={1.4} rotation={[0, -Math.PI / 2 - 0.12, 0]} raycast={() => null} />

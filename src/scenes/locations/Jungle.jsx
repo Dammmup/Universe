@@ -40,7 +40,7 @@ import {
 } from '../../lib/jungleForms';
 import { logGeometry } from '../../lib/borealForms';
 import { dolphinGeometry } from '../../lib/oceanForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -336,7 +336,7 @@ export function Jungle() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={ground} material={materials.ground} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+            <Ground geometry={ground} material={materials.ground} receiveShadow />
             <Lake low={low} sky={sky} env={JUNGLE} clouds={CLOUDS} fragment={jungleRiver} size={RIVER_SIZE} center={RIVER_CENTER} />
 
             {leaves(shapes.near, wilds.near, shadow)}

@@ -34,7 +34,7 @@ import {
     towerGeometry,
 } from '../../lib/duneForms';
 import { boulderGeometry, tuftGeometry } from '../../lib/alpineForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -247,7 +247,8 @@ export function Desert() {
         palms: [1, 2, 3].map((s) => datePalmGeometry(s, low ? 0 : 1)),
         towers: [1, 2, 3].map(towerGeometry),
         arch: archGeometry(),
-        camel: camelGeometry('pack'),
+        // Караван идёт по дальнему гребню
+        camel: camelGeometry('pack', 0.62),
         drinker: camelGeometry('drink'),
         rester: camelGeometry('rest'),
         nomad: nomadGeometry(false),
@@ -256,7 +257,7 @@ export function Desert() {
         hearth: hearthGeometry(),
         fennec: fennecGeometry(),
         snag: snagGeometry(),
-        stones: [11, 12].map(boulderGeometry),
+        stones: [11, 12].map((s) => [boulderGeometry(s), boulderGeometry(s, 2)]),
         straw: [21, 22].map((s) => tuftGeometry(s, low ? 12 : 20)),
         reeds: [23, 24].map((s) => tuftGeometry(s, low ? 12 : 20)),
         flowers: [1, 2, 3].map(desertFlowerGeometry),
@@ -318,12 +319,12 @@ export function Desert() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={ground} material={materials.sand} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+            <Ground geometry={ground} material={materials.sand} receiveShadow />
             <Lake low={low} sky={sky} env={DUNES} clouds={CLOUDS} fragment={oasisLake} size={POOL_SIZE} center={POOL_CENTER} />
 
             {shapes.towers.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.rock} items={TOWER_ITEMS[i]} hidden={dusty} castShadow={false} receiveShadow={false} />)}
             <InstancedSet geometry={shapes.arch} material={materials.rock} items={ARCH_ITEM} hidden={dusty} castShadow={false} receiveShadow={false} />
-            {shapes.stones.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={stone} items={sown.stones[i]} />)}
+            {shapes.stones.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={stone} items={sown.stones[i]} />)}
             <InstancedSet geometry={shapes.snag} material={fur} items={SNAG_ITEM} />
 
             {shapes.palms.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.palm} items={sown.palms[i]} />)}
