@@ -1284,3 +1284,92 @@ test('Тело: прыжок на слой человека несёт с соб
     assert.deepEqual([stage, bodyLayer], [STAGE.HUMAN, 4]);
     useStore.setState({ shift: null, bodyLayer: 0 });
 });
+
+test('Клетка: в модели все части, грани целы и вывернуты наружу', async () => {
+    const { readSolids } = await lib('lib/solids');
+    const { KINDS } = await lib('lib/cellAssets');
+    const { MITO, SHEATHS } = await lib('data/cellPlan');
+    const parts = readSolids(model('cell.bin'));
+    const kinds = new Set(parts.map((p) => p.kind));
+    KINDS.forEach((k) => assert.ok(kinds.has(k), `нет ткани ${k}`));
+    kinds.forEach((k) => assert.ok(KINDS.includes(k) || k === 'tool' || k === 'distant', `неизвестная ткань ${k}`));
+    assert.equal(parts.filter((p) => p.kind === 'mito').length, MITO.length, 'митохондрий');
+    assert.equal(parts.filter((p) => p.kind === 'myelin').length, SHEATHS.length, 'муфт миелина');
+    ['big', 'small', 'channel', 'receptor', 'clamp', 'motor'].forEach((n) => assert.ok(parts.some((p) => p.kind === 'tool' && p.name === n), `нет детали ${n}`));
+    parts.forEach((p) => {
+        intact({ position: p.position, normal: p.normal, index: p.index }, p.name);
+        assert.ok(bulk(p) > 0, `${p.name}: вывернута`);
+        ['sky', 'paint', 'run'].forEach((k) => { if (p[k]) assert.ok(p[k].every((v) => v >= 0 && v <= 1), `${p.name}: ${k} вне 0…1`); });
+    });
+    // Координаты лежат в 16 битах: выход за предел складывал модель пополам
+    const [x, y, z] = boundsOf(parts.find((p) => p.name === 'neighbour').position);
+    assert.ok(Math.max(...[...x, ...y, ...z].map(Math.abs)) < 16.4, 'модель вышла за сетку упаковки');
+});
+
+test('Клетка: импульс доходит до соседа, а каждая поломка обрывает его в своём месте', async () => {
+    const { PERIOD, RELEASE, pulseAt } = await lib('lib/cellPulse');
+    const walk = (faults) => Array.from({ length: 720 }, (_, i) => ({ t: (i / 720) * PERIOD, ...pulseAt((i / 720) * PERIOD, faults) }));
+    const reach = (faults, power = 0.2) => Math.max(...walk(faults).filter((s) => s.power > power).map((s) => s.run));
+    const well = walk({}).filter((s) => s.run > -1);
+    well.forEach((s, i) => { if (i) assert.ok(s.run >= well[i - 1].run, `на ${s.t.toFixed(2)} с импульс пошёл назад`); });
+    assert.ok(reach({}) >= 1, 'импульс не дошёл до конца соседа');
+    assert.ok(reach({ bare: true }) < 0.5, 'без миелина импульс не должен дойти до пуговки');
+    const torn = reach({ torn: true });
+    assert.ok(torn > 0.6 && torn < 0.66, `при разрыве импульс гаснет в щели, а дошёл до ${torn}`);
+    // Медиатор выходит, когда импульс уже в пуговке, и раньше ответа соседа
+    const at = pulseAt(RELEASE + 0.01);
+    assert.ok(at.release > 0 && at.run > 0.57 && at.run < 0.66, `выброс, когда импульс на ${at.run}`);
+    assert.ok(walk({ bare: true }).every((s) => s.release < 0), 'без импульса пузырьки не открываются');
+    near(pulseAt(PERIOD * 3 + 1).run, pulseAt(1).run, 1e-9, 'круг повторяется');
+});
+
+test('Клетка: внутренности не проходят друг сквозь друга и сквозь мембрану', async () => {
+    const { BOUTON, CLEFT, GOLGI, MITO, SOMA, NUCLEUS, DNA, curve, tubules, vesicles } = await lib('data/cellPlan');
+    const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    MITO.slice(0, -1).forEach((m, i) => {
+        const deep = Math.hypot(...m.c.map((v, k) => (v - SOMA.c[k]) / (SOMA.r[k] - SOMA.wall)));
+        assert.ok(deep < 1, `митохондрия ${i} снаружи`);
+        assert.ok(span(m.c, NUCLEUS.c) > NUCLEUS.r + m.r, `митохондрия ${i} в ядре`);
+    });
+    tubules().forEach((line, i) => line.slice(1, -1).forEach((p) => {
+        assert.ok(span(p, GOLGI.c) > 0.62, `трубочка ${i} сквозь аппарат Гольджи`);
+        MITO.slice(0, -1).forEach((m, k) => {
+            const l = Math.hypot(...m.a); const d = p.map((v, c) => v - m.c[c]);
+            const s = Math.max(-0.5, Math.min(0.5, d.reduce((sum, v, c) => sum + (v * m.a[c]) / l, 0) / m.l));
+            const away = Math.hypot(...d.map((v, c) => v - (m.a[c] / l) * s * m.l));
+            assert.ok(away > m.r * 0.45, `трубочка ${i} сквозь митохондрию ${k}`);
+        });
+    }));
+    // Пузырьки — внутри пуговки, не друг в друге, причаленные — у самой щели
+    const { docked, pool } = vesicles(); const all = [...docked, ...pool];
+    assert.equal(docked.length, 13); assert.ok(pool.length > 60, `пузырьков в запасе ${pool.length}`);
+    pool.forEach((p) => assert.ok(Math.hypot(...p.map((v, k) => (v - BOUTON.c[k]) / BOUTON.r[k])) < 1, 'пузырёк снаружи'));
+    docked.forEach((p) => assert.ok(p[0] > CLEFT.pre && p[0] < CLEFT.pre + 0.3, 'пузырёк не причален'));
+    all.forEach((p, i) => all.forEach((q, j) => { if (i < j) assert.ok(span(p, q) > 0.135, `пузырьки ${i} и ${j} слиплись`); }));
+    // Нить выходит из ядра к зрителю и возвращается обратно
+    const strand = curve(DNA.p, DNA.pairs);
+    [strand[0], strand[DNA.pairs - 1]].forEach((p) => assert.ok(span(p, NUCLEUS.c) < NUCLEUS.r, 'конец ДНК снаружи ядра'));
+    assert.ok(Math.max(...strand.map((p) => p[2])) > SOMA.cut, 'нить не выходит к зрителю');
+});
+
+test('Клетка: метки совпадают со списком факторов и не налезают на телефоне', async () => {
+    const { CELL_FACTORS } = await lib('data/cellPlan');
+    const cell = mods.scales.SCALES.find((s) => s.id === 'cell');
+    assert.deepEqual(CELL_FACTORS.map((f) => f.id).sort(), [...cell.factors].sort());
+    CELL_FACTORS.forEach((f) => {
+        const [x] = f.tall ?? f.pos; const wide = f.label.length * 0.27;
+        const [from, to] = f.tall ? [x - wide / 2, x + wide / 2] : (f.side < 0 ? [x - 0.5 - wide, x] : [x, x + 0.5 + wide]);
+        assert.ok(from > -5.9 && to < 6.4, `${f.label}: подпись за краем телефона (${from.toFixed(1)}…${to.toFixed(1)})`);
+    });
+});
+
+test('Клетка: зерно ткани повторяется без швов', async () => {
+    const { grainData } = await lib('lib/grain');
+    const data = grainData(); const n = Math.cbrt(data.length / 4);
+    assert.ok(Number.isInteger(n), 'не куб');
+    const jump = (c, a, b) => { let sum = 0; for (let y = 0; y < n; y += 1) for (let z = 0; z < n; z += 1) sum += Math.abs(data[(z * n * n + y * n + a) * 4 + c] - data[(z * n * n + y * n + b) * 4 + c]); return sum / (n * n); };
+    [0, 2, 3].forEach((c) => {
+        const inside = Array.from({ length: n - 1 }, (_, i) => jump(c, i, i + 1)); const usual = Math.max(...inside);
+        assert.ok(jump(c, n - 1, 0) <= usual * 1.05, `канал ${c}: шов на стыке`);
+    });
+});

@@ -1,3 +1,6 @@
+/** Поля, где на каждую вершину записан байт 0…255: в модели клетки. */
+const BYTES = ['paint', 'run'];
+
 /**
  * Чтение вылепленных тел (public/models/skeleton.bin, organs.bin), которые
  * пишет scripts/pack.mjs. Возвращает части с готовыми массивами; геометрию
@@ -19,6 +22,8 @@ export function readSolids(buffer) {
             for (let c = 0; c < 3; c += 1) normal[i * 3 + c] = four[i * 4 + c] / 127;
             sky[i] = open[i * 4 + 3] / 255;
         }
-        return { ...p, position, normal, sky, index: new Uint16Array(buffer, base + p.index, p.indices).slice() };
+        const bytes = Object.fromEntries(BYTES.filter((k) => typeof p[k] === 'number').map((k) => [k, Float32Array.from(new Uint8Array(buffer, base + p[k], p.vertices), (v) => v / 255)]));
+        const Index = p.vertices > 65535 ? Uint32Array : Uint16Array;
+        return { ...p, ...bytes, position, normal, sky, index: new Index(buffer, base + p.index, p.indices).slice() };
     });
 }

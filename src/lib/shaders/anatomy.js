@@ -12,7 +12,7 @@ import { FLEX_VERTEX, NOISE, withScatter } from './human';
 
 const colors = (list) => list.map((c) => new THREE.Color(c));
 /** Затенение впадин, запечённое в вершинах: отражённый там свет сам тканевый. */
-const SKY_AO = (tint) => /* glsl */ `
+export const SKY_AO = (tint) => /* glsl */ `
     {
         vec3 sky = pow(vec3(clamp(vSky * 1.15, 0.0, 1.0)), ${tint});
         reflectedLight.indirectDiffuse *= sky;
@@ -24,7 +24,7 @@ const SKY_AO = (tint) => /* glsl */ `
         #endif
     }`;
 /** Наклоняет нормаль по уклону функции рельефа H(p), заданной в осях фигуры. */
-const BUMP = (height, fade) => /* glsl */ `
+export const BUMP = (height, fade) => /* glsl */ `
     {
         float px = length(fwidth(vP));
         float fade = smoothstep(${fade[1]}, ${fade[0]}, px);

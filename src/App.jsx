@@ -151,6 +151,8 @@ function SceneBackground() {
 function lensFor(stage, location, optics) {
     if (location) return { shade: optics ? 0.85 : 0, shadeRadius: 1.8, aperture: optics ? locationById(location)?.shot.aperture ?? 0.0022 : 0, exposure: [0.74, 1.5] };
     if (stage === HUMAN_STAGE) return { shade: optics ? 0.7 : 0, shadeRadius: 0.32, exposure: [1, 1] };
+    // Клетка под микроскопом: резкость тонкая, ткань за ней — мягкие пятна
+    if (stage === CELL_STAGE) return { shade: optics ? 0.6 : 0, shadeRadius: 0.3, aperture: optics ? 0.0032 : 0, exposure: [1, 1] };
     if (isEarthStage(stage)) return { exposure: [0.8, 1.35] };
     if (stage === STAGE.COSMOS || stage === FINALE_STAGE) return { exposure: [0.8, 1.15] };
     return { exposure: [1, 1] };
@@ -186,7 +188,7 @@ const isStacked = () => window.innerWidth < 1024;
 const TALL_SHOTS = {
     [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
     [HUMAN_STAGE]: { pos: [0, -1.2, 14.6], look: [0, -1.3, 0], fov: 50, fixedFov: true },
-    [CELL_STAGE]: { pos: [0, 0.5, 12.4], look: [0, -0.9, 0], fov: 78, fixedFov: true },
+    [CELL_STAGE]: { pos: [0.3, -0.8, 14.8], look: [0.3, -2.2, 0], fov: 78, fixedFov: true },
 };
 
 /** Машина времени: планета целиком, на телефоне — над панелью. */
@@ -630,6 +632,11 @@ export default function App() {
     useEffect(() => {
         if (nearHuman) import('./lib/humanAssets').then(({ requestHuman }) => requestHuman());
     }, [nearHuman]);
+    // Клетка — ещё три с половиной мегабайта: её очередь, когда зритель у тела
+    const nearCell = stage >= HUMAN_STAGE && stage <= CELL_STAGE;
+    useEffect(() => {
+        if (nearCell) import('./lib/cellAssets').then(({ requestCell }) => requestCell()).catch(() => {});
+    }, [nearCell]);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.
@@ -938,7 +945,7 @@ export default function App() {
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
                             dampingFactor={0.08}
                             enableDamping
-                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
+                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || stage === CELL_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
                             makeDefault
                         />
                     )}
