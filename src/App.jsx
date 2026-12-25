@@ -163,8 +163,8 @@ const STAGE_SHOTS = {
     [STAGE.SINGULARITY]: { pos: [0, 0, 5], look: [0, 0, 0], fov: 60 },
     [STAGE.COSMOS]: SHOTS.cosmos,
     [HUMAN_STAGE]: BODY_OVERVIEW,
-    // Разум: вся сеть нейронов в кадре, чуть сверху
-    [MIND_STAGE]: { pos: [0, 1.4, 15.5], look: [0, 0, 0], fov: 50 },
+    // Разум: мозг слева и чуть спереди — подписанные нейроны ближе к зрителю
+    [MIND_STAGE]: { pos: [12.8, 1.9, 8.5], look: [0, -0.9, 0], fov: 50 },
     // Точка взгляда опущена ниже центра клетки: так она сидит выше в кадре,
     // и нижние подписи не наезжают на строку интерфейса
     [CELL_STAGE]: { pos: [0, 0.6, 12.4], look: [0, -1.45, 0], fov: 58 },
@@ -189,6 +189,7 @@ const TALL_SHOTS = {
     [STAGE.COSMOS]: { pos: [0, 60, 40], look: [0, -4, 0], fov: 68, fixedFov: true },
     [HUMAN_STAGE]: { pos: [0, -1.2, 14.6], look: [0, -1.3, 0], fov: 50, fixedFov: true },
     [CELL_STAGE]: { pos: [0.3, -0.8, 14.8], look: [0.3, -2.2, 0], fov: 78, fixedFov: true },
+    [MIND_STAGE]: { pos: [15.2, 0.4, 14.2], look: [0, -2.5, 0], fov: 57, fixedFov: true },
 };
 
 /** Машина времени: планета целиком, на телефоне — над панелью. */
@@ -211,7 +212,7 @@ const STAGE_ENTRIES = {
     [STAGE.COSMOS]: [0, 34, 120],
     [HUMAN_STAGE]: [0, 1.4, 24],
     [CELL_STAGE]: [0, 3.4, 30],
-    [MIND_STAGE]: [0, 2.5, 3],
+    [MIND_STAGE]: [2.4, 1.2, 2.2],
     [FINALE_STAGE]: [0, 1.2, 26],
 };
 
@@ -632,10 +633,12 @@ export default function App() {
     useEffect(() => {
         if (nearHuman) import('./lib/humanAssets').then(({ requestHuman }) => requestHuman());
     }, [nearHuman]);
-    // Клетка — ещё три с половиной мегабайта: её очередь, когда зритель у тела
+    // Мозг и клетка — ещё пять мегабайт: их очередь, когда зритель у тела
     const nearCell = stage >= HUMAN_STAGE && stage <= CELL_STAGE;
     useEffect(() => {
-        if (nearCell) import('./lib/cellAssets').then(({ requestCell }) => requestCell()).catch(() => {});
+        if (!nearCell) return;
+        import('./lib/mindAssets').then(({ requestMind }) => requestMind()).catch(() => {});
+        import('./lib/cellAssets').then(({ requestCell }) => requestCell()).catch(() => {});
     }, [nearCell]);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
@@ -945,7 +948,7 @@ export default function App() {
                                 : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
                             dampingFactor={0.08}
                             enableDamping
-                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || stage === CELL_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
+                            target={isEarthStage(stage) ? [0, 0.4, 0] : (millennium || stage === HUMAN_STAGE || stage === MIND_STAGE || stage === CELL_STAGE || (TALL_SHOTS[stage] && tall) ? orbitLook : [0, 0, 0])}
                             makeDefault
                         />
                     )}

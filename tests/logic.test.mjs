@@ -1373,3 +1373,71 @@ test('Клетка: зерно ткани повторяется без швов
         assert.ok(jump(c, n - 1, 0) <= usual * 1.05, `канал ${c}: шов на стыке`);
     });
 });
+
+test('Разум: сеть связна, нейроны сидят в мозге, слово идёт к зоне Брока', async () => {
+    const { buildNetwork } = await lib('lib/mindNet'); const { depth } = await lib('data/mindPlan'); const { FACTOR_NEURONS } = await lib('data/mind');
+    const net = buildNetwork();
+    const seen = new Set([0]); const queue = [0];
+    while (queue.length) net.neighbors[queue.pop()].forEach(({ to }) => { if (!seen.has(to)) { seen.add(to); queue.push(to); } });
+    assert.equal(seen.size, net.nodes.length, 'есть оторванные нейроны');
+    // Голубое пятно — в стволе, клетки Пуркинье — в мозжечке: они под полушариями
+    net.nodes.filter((n) => !n.bell && n.factor !== 'stress').forEach((n) => assert.ok(depth(n.pos) > 0.35, `${n.factor ?? n.index} торчит из коры`));
+    assert.deepEqual(net.nodes.filter((n) => n.factor).map((n) => n.factor), FACTOR_NEURONS.map((f) => f.id));
+    const z = net.sequence.map((i) => net.nodes[i].base.z);
+    assert.ok(z.every((v, i) => !i || v > z[i - 1]), 'слово возвращается');
+    assert.equal(net.nodes[net.sequence.at(-1)].factor, 'speech');
+    assert.ok(net.edges.some(([a, b]) => net.nodes[a].base.x * net.nodes[b].base.x < 0), 'полушария не связаны');
+});
+
+test('Разум: каждый режим живёт, а числа не разваливаются', async () => {
+    const { MODES } = await lib('data/mindModes'); const { buildNetwork } = await lib('lib/mindNet'); const { createMind } = await lib('lib/mindSim'); const { dice } = await lib('lib/paths');
+    const net = buildNetwork(); const mind = createMind(net, dice(4)); const { sim } = mind; let t = 0;
+    const run = (seconds) => { let most = 0; for (let i = 0; i < seconds * 30; i += 1) { t += 1 / 30; mind.step(1 / 30, t); most = Math.max(most, sim.impulses.filter((x) => x.live).length); } return most; };
+    Object.entries(MODES).forEach(([id, v]) => [v].flat().forEach((mode, k) => {
+        mind.begin(mode, net.nodes.findIndex((n) => n.factor === id));
+        assert.ok(run(9) > 0, `${id}/${k}: ни одного импульса`);
+        assert.ok(sim.pos.every((p) => Number.isFinite(p.x + p.y + p.z)), `${id}/${k}: нейрон потерялся`);
+        assert.ok(sim.impulses.every((x) => !x.live || Number.isFinite(x.p.x + x.r + x.alpha)), `${id}/${k}: импульс потерялся`);
+    }));
+});
+
+test('Разум: стресс выбивает нейроны, восстановление возвращает, немота рвёт слово', async () => {
+    const { MODES } = await lib('data/mindModes'); const { buildNetwork } = await lib('lib/mindNet'); const { ALIVE, WALL, createMind } = await lib('lib/mindSim'); const { dice } = await lib('lib/paths');
+    const net = buildNetwork(); const at = (id) => net.nodes.findIndex((n) => n.factor === id);
+    const go = (mind, mode, id, seconds, each = () => {}) => { mind.begin(mode, at(id)); for (let i = 0; i < seconds * 30; i += 1) { mind.step(1 / 30, i / 30); each(mind.sim); } };
+    const mind = createMind(net, dice(9)); const lost = () => mind.sim.state.filter((s) => s !== ALIVE).length;
+    go(mind, MODES.stress[0], 'stress', 30);
+    assert.ok(lost() > 12, `выпало всего ${lost()}`);
+    assert.equal(mind.sim.state[at('stress')], ALIVE, 'очаг стресса выпал сам');
+    go(mind, MODES.stress[1], 'stress', 25);
+    assert.equal(lost(), 0);
+    assert.ok(mind.sim.health.every((h) => h > 0.95), 'не все вернулись');
+    // Слово доходит до зоны Брока, а немота не пускает его дальше разрыва
+    const reach = (mode) => { let far = -9; go(createMind(net, dice(3)), mode, 'speech', 8, (sim) => sim.impulses.forEach((x) => { if (x.live) far = Math.max(far, x.p.z); })); return far; };
+    assert.ok(reach(MODES.speech[0]) > 1.8, 'слово не дошло');
+    assert.ok(reach(MODES.speech[1]) < WALL + 0.4, 'слово прошло сквозь стену');
+});
+
+test('Разум: модель на месте, проводящие пути целы, подписи не налезают', async () => {
+    const { readSolids } = await lib('lib/solids'); const { FIBER, tracts, depth } = await lib('data/mindPlan'); const { MIND_SYSTEMS, visibleNeurons } = await lib('data/mind'); const THREE = await import('three');
+    const file = readFileSync('public/models/mind.bin'); const parts = readSolids(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+    ['cortex', 'cerebellum', 'stem', ...[0, 1, 2, 3].flatMap((k) => [`neuron${k}`, `lite${k}`])].forEach((name) => assert.ok(parts.some((p) => p.name === name), `нет ${name}`));
+    // Извилины — это глубина: у гладкой оболочки вершины лежали бы на depth = 0
+    const cortex = parts.find((p) => p.name === 'cortex'); let deep = 0;
+    for (let i = 0; i < cortex.vertices; i += 1) if (depth([...cortex.position.subarray(i * 3, i * 3 + 3)]) > 0.2) deep += 1;
+    assert.ok(deep / cortex.vertices > 0.15, 'кора гладкая');
+    const all = tracts(0.3);
+    ['callosum', 'corona', 'arcuate', 'long', 'cingulum', 'bell', 'u'].forEach((kind) => assert.ok(all.some((f) => f.kind === kind), `нет пучка ${kind}`));
+    all.forEach((f) => { assert.equal(f.points.length, FIBER * 3); assert.ok(f.points.every(Number.isFinite), `${f.kind}: разрыв`); });
+    all.filter((f) => f.kind === 'callosum').forEach((f) => assert.ok(f.points[0] * f.points[(FIBER - 1) * 3] < 0, 'волокно не дошло до другого полушария'));
+    // Кадр по умолчанию: STAGE_SHOTS[MIND_STAGE] в App.jsx
+    const shot = readFileSync('src/App.jsx', 'utf8').match(/\[MIND_STAGE\]: \{ pos: \[([^\]]+)\], look: \[([^\]]+)\]/); const [pos, look] = [shot[1], shot[2]].map((s) => s.split(',').map(Number));
+    const camera = new THREE.PerspectiveCamera(46, 1.6); camera.position.set(...pos); camera.lookAt(...look); camera.updateMatrixWorld();
+    MIND_SYSTEMS.forEach((s) => {
+        const boxes = visibleNeurons(s.id, null).map((f) => {
+            const v = new THREE.Vector3(...f.pos).applyMatrix4(camera.matrixWorldInverse); const k = 14 / -v.z; const wide = Math.max(mods.factors.FACTORS_DATA[f.id].name.length * 0.205, f.area.length * 0.095);
+            return { id: f.id, x: v.x * k, y: (v.y - 0.34) * k, wide };
+        });
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) > (a.wide + b.wide) / 2 || Math.abs(a.y - b.y) > 0.5, `${a.id} налезает на ${b.id}`)));
+    });
+});

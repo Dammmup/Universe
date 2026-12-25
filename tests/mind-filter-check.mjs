@@ -32,11 +32,12 @@ await page.evaluate((stage) => {
 }, MIND_STAGE);
 await page.waitForTimeout(3200);
 
-/** Подписи нейронов в кадре: troika-текст лежит в сцене как Mesh с .text. */
+/** Имена нейронов в кадре: troika-текст лежит в сцене как Mesh с .text. Вторая
+ *  строка — область мозга, она строчными. */
 const labels = () => page.evaluate(() => {
     const out = [];
     window.realityRenderer.scene.traverse((o) => {
-        if (typeof o.text === 'string' && o.text && o.visible) out.push(o.text);
+        if (typeof o.text === 'string' && o.text && o.visible && o.text === o.text.toUpperCase()) out.push(o.text);
     });
     return out.sort();
 });

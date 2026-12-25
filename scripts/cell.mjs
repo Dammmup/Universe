@@ -22,7 +22,7 @@ const boxGap = ({ lo, hi }, x, y, z) => {
 };
 
 /** Отросток: круглое сечение переменной толщины и время импульса вдоль него. */
-function limb(points, radii, [run0, run1] = [0, 0], n = 40) {
+export function limb(points, radii, [run0, run1] = [0, 0], n = 40) {
     const P = curve(points, n);
     const R = P.map((_, i) => { const s = (i / (n - 1)) * (radii.length - 1); const k = Math.min(radii.length - 2, Math.floor(s)); const f = s - k; return radii[k] + (radii[k + 1] - radii[k]) * f * f * (3 - 2 * f); });
     const big = Math.max(...radii);
@@ -48,7 +48,7 @@ function limb(points, radii, [run0, run1] = [0, 0], n = 40) {
  * Слияние многих частей с отсечкой по коробкам. crowd — сотни мелочей:
  * разложены по ячейкам, и точка спрашивает только своих соседей.
  */
-function blend(parts, crowd = []) {
+export function blend(parts, crowd = []) {
     const S = 0.6; const grid = new Map(); const key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + k + 512;
     crowd.forEach((p) => {
         const from = p.lo.map((v) => Math.floor((v - 0.45) / S)); const to = p.hi.map((v) => Math.floor((v + 0.45) / S));
