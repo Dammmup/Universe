@@ -23,7 +23,11 @@ export const SKY_AO = (tint) => /* glsl */ `
             clearcoatSpecularIndirect *= vSky * vSky;
         #endif
     }`;
-/** Наклоняет нормаль по уклону функции рельефа H(p), заданной в осях фигуры. */
+/**
+ * Наклоняет нормаль по уклону функции рельефа H(p), заданной в осях фигуры.
+ * В экран уклон переводит матрица нормалей самого объекта: её даёт three, и
+ * рельеф верен при любом повороте и масштабе. Материалу нужен TURN.
+ */
 export const BUMP = (height, fade) => /* glsl */ `
     {
         float px = length(fwidth(vP));
@@ -35,9 +39,12 @@ export const BUMP = (height, fade) => /* glsl */ `
             vec3 b = cross(n0, t);
             float h0 = ${height}(vP);
             vec3 bump = (t * (${height}(vP + t * e) - h0) + b * (${height}(vP + b * e) - h0)) / e * fade;
-            normal = normalize(normal - mat3(viewMatrix) * (mat3(uTurn) * bump));
+            normal = normalize(normal - normalMatrix * bump / length(normalMatrix[0]));
         }
     }`;
+
+/** Матрица нормалей в шейдере точки: three заполняет её для каждого объекта. */
+export const TURN = 'uniform mat3 normalMatrix;';
 
 // ─── Мышцы ──────────────────────────────────────────────────────────────────
 
@@ -123,7 +130,7 @@ export function createBoneMaterial(uniforms, { kind = 'bone', joints = [], clipp
     const tooth = kind === 'tooth'; const gristle = kind === 'cartilage';
     const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.6, clearcoat: tooth ? 0.8 : (gristle ? 0.5 : 0), clearcoatRoughness: 0.18, clippingPlanes });
     material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, uniforms, { uTurn: { value: new THREE.Matrix4() }, uJoints: { value: joints.map((p) => new THREE.Vector3(...p)) } });
+        Object.assign(shader.uniforms, uniforms, { uJoints: { value: joints.map((p) => new THREE.Vector3(...p)) } });
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
                 attribute float aSky; ${tooth ? 'attribute float aTooth;' : ''}
@@ -142,7 +149,7 @@ export function createBoneMaterial(uniforms, { kind = 'bone', joints = [], clipp
         shader.fragmentShader = withScatter(shader.fragmentShader, gristle ? 'vec3(0.25, 0.24, 0.24)' : 'vec3(0.16, 0.1, 0.06)')
             .replace('#include <common>', `#include <common>
                 varying vec3 vP; varying vec3 vPn; varying float vSky;
-                uniform float uBrittle; uniform float uArthritis; uniform float uAnemia; uniform float uTime; uniform mat4 uTurn;
+                uniform float uBrittle; uniform float uArthritis; uniform float uAnemia; uniform float uTime; ${TURN}
                 ${joints.length ? `uniform vec3 uJoints[${joints.length}];` : ''}
                 ${NOISE}
                 float inflamed(vec3 p) {
@@ -235,7 +242,6 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
     const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.16, clippingPlanes });
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms, {
-            uTurn: { value: new THREE.Matrix4() },
             uColors: { value: colors(list.map((t) => t.color)) }, uDeeps: { value: colors(list.map((t) => t.deep)) }, uSicks: { value: colors(list.map((t) => t.sick)) },
             uFeel: { value: list.map((t) => new THREE.Vector3(t.pattern, t.rough, t.wet)) },
         });
@@ -276,7 +282,7 @@ export function createOrganMaterial(uniforms, { clippingPlanes = null } = {}) {
             .replace('#include <common>', `#include <common>
                 varying vec3 vP; varying vec3 vPn; varying float vSky; flat varying int vTissue; varying float vSick; varying float vOwn;
                 uniform vec3 uColors[${n}]; uniform vec3 uDeeps[${n}]; uniform vec3 uSicks[${n}]; uniform vec3 uFeel[${n}];
-                uniform float uTime; uniform float uInflame; uniform float uBeat; uniform float uPressure; uniform float uGlow; uniform float uFlutter; uniform mat4 uTurn;
+                uniform float uTime; uniform float uInflame; uniform float uBeat; uniform float uPressure; uniform float uGlow; uniform float uFlutter; ${TURN}
                 ${NOISE}
                 int kind = 0; float sore = 0.0;
                 /** Границы долек: расстояние до ближайшей грани ячеек. */

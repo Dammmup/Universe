@@ -1022,8 +1022,8 @@ export default function App() {
             <GuestBanner />
             <AchievementToasts />
 
-            {/* Подложка под нижней панелью: на песке, снегу и небе без неё текст теряется */}
-            <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-[23rem] bg-gradient-to-t from-black/85 via-black/50 to-transparent transition-opacity sm:h-64 sm:via-black/45 duration-700 ${location && !shifting ? 'opacity-100' : 'opacity-0'}`} />
+            {/* Подложка под нижней панелью: на песке, снегу, небе и клетке вблизи без неё текст теряется */}
+            <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-[23rem] bg-gradient-to-t from-black/85 via-black/50 to-transparent transition-opacity sm:h-64 sm:via-black/45 duration-700 ${(location || stage === CELL_STAGE) && !shifting ? 'opacity-100' : 'opacity-0'}`} />
 
             {isMapStage(stage) && !approachingEarth && !location && <MapLenses key={stage} stage={stage} />}
 
@@ -1075,7 +1075,7 @@ export default function App() {
                         <p className="tracking-widest uppercase text-[11px] sm:text-sm mb-1.5 sm:mb-2 text-fuchsia-400">
                             Микро-уровень: клетка
                         </p>
-                        <p className="text-xs text-white/40 mb-4 font-light max-w-[37rem] mx-auto text-balance">
+                        <p className="text-xs text-white/60 mb-4 font-light max-w-[37rem] mx-auto text-balance [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
                             Внутри одной клетки: мембрана, ДНК, энергия, синапс. {isTouch ? 'Свайп дальше — к итогу пути. Двумя пальцами — зум.' : 'Скролль дальше — к итогу пути. Ctrl + колесо приближает.'}
                         </p>
                         <button

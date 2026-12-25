@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BOUTON, CLEFT, RIFT, SOMA } from '../../data/cellPlan';
 import { KINDS } from '../cellAssets';
 import { GRAIN, grainTexture } from '../grain';
-import { BUMP, SKY_AO } from './anatomy';
+import { BUMP, SKY_AO, TURN } from './anatomy';
 import { NOISE, withScatter } from './human';
 
 /**
@@ -93,18 +93,20 @@ export function createCellMaterial(part, uniforms, low = false) {
                 varying vec3 vP; varying vec3 vPn; varying float vSky; varying float vPaint; varying float vRun; flat varying int vKind;
                 uniform vec3 uFaces[${n}]; uniform vec3 uDeeps[${n}]; uniform vec3 uInners[${n}]; uniform vec2 uFeel[${n}];
                 uniform float uTime; uniform float uPulse; uniform float uPower; uniform float uTired; uniform float uFrost; uniform float uBroken; uniform float uLeak; uniform float uBare; uniform float uClump; uniform float uNoisy; uniform float uRift;
-                uniform mat4 uTurn;
+                ${TURN}
                 ${GRAIN}
                 float thread(vec3 p, float w) { return 1.0 - smoothstep(0.0, w, abs(noise3(p) - 0.5)); }
+                // Рельеф ткани: крупные вздутия видны с общего плана, поры и
+                // зёрна проступают вблизи — мелкое гаснет само (noiseF, beadsF)
                 float relief(vec3 p) {
-                    if (vKind <= ${at('neighbour')}) return noiseF(p, 7.0) * 0.012 + noiseF(p, 26.0) * 0.007 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 34.0).x)) * 0.006;
-                    if (vKind == ${at('envelope')}) return noiseF(p, 14.0) * 0.007 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 40.0).x)) * 0.005;
-                    if (vKind == ${at('nucleolus')}) return noiseF(p, 34.0) * 0.012 + noiseF(p, 70.0) * 0.006;
-                    if (vKind == ${at('chromatin')}) return (1.0 - smoothstep(0.1, 0.62, beadsF(p, 24.0).x)) * 0.016;
+                    if (vKind <= ${at('neighbour')}) return noiseF(p, 2.4) * 0.075 + noiseF(p, 7.0) * 0.026 + noiseF(p, 26.0) * 0.008 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 34.0).x)) * 0.007;
+                    if (vKind == ${at('envelope')}) return noiseF(p, 5.0) * 0.022 + noiseF(p, 14.0) * 0.010 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 40.0).x)) * 0.006;
+                    if (vKind == ${at('nucleolus')}) return noiseF(p, 11.0) * 0.024 + noiseF(p, 34.0) * 0.012 + noiseF(p, 70.0) * 0.006;
+                    if (vKind == ${at('chromatin')}) return (1.0 - smoothstep(0.1, 0.62, beadsF(p, 24.0).x)) * 0.018;
                     if (vKind == ${at('tubule')}) return noiseF(p, 60.0) * 0.004;
-                    if (vKind == ${at('mito')}) return noiseF(p, 22.0) * 0.006 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 52.0).x)) * 0.004;
-                    if (vKind == ${at('myelin')}) return noiseF(p, 9.0) * 0.012 + noiseF(p, 40.0) * 0.004;
-                    return noiseF(p, 20.0) * 0.007 + noiseF(p, 55.0) * 0.004;
+                    if (vKind == ${at('mito')}) return noiseF(p, 6.0) * 0.022 + noiseF(p, 22.0) * 0.008 + (1.0 - smoothstep(0.1, 0.6, beadsF(p, 52.0).x)) * 0.004;
+                    if (vKind == ${at('myelin')}) return noiseF(p, 4.0) * 0.045 + noiseF(p, 11.0) * 0.016 + noiseF(p, 40.0) * 0.005;
+                    return noiseF(p, 8.0) * 0.014 + noiseF(p, 20.0) * 0.008 + noiseF(p, 55.0) * 0.004;
                 }
                 float hole = 0.0; float spark = 0.0;`)
             .replace('#include <color_fragment>', `
@@ -179,7 +181,7 @@ export function createCellMaterial(part, uniforms, low = false) {
                 diffuseColor.rgb = c;`)
             .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(uFeel[vKind].x + (noiseF(vP, 24.0) - 0.5) * 0.22 + 0.25 * hole, 0.15, 0.95);')
             .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = uFeel[vKind].y * (1.0 - 0.7 * hole);\n#endif')
-            .replace('#include <normal_fragment_maps>', BUMP('relief', ['0.007', '0.03']))
+            .replace('#include <normal_fragment_maps>', BUMP('relief', ['0.022', '0.07']))
             .replace('#include <clearcoat_normal_fragment_maps>', '#ifdef USE_CLEARCOAT\nclearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.6));\n#endif')
             .replace('#include <emissivemap_fragment>', `
                 {
