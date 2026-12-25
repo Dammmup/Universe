@@ -130,7 +130,7 @@ function ringDisc() {
     return g;
 }
 
-export function Saturn({ map, ring, low, ...rest }) {
+export function Saturn({ map, ring, low, zoom = 1, ...rest }) {
     const ringMap = { uRing: { value: ring } };
     const material = useShader(() => ({ vertexShader: S.planetVertex, fragmentShader: S.saturnFragment, defines: RING, uniforms: { uMap: { value: map }, ...ringMap } }), [map, ring]);
     const ice = useShader(() => ({ transparent: true, side: THREE.DoubleSide, depthWrite: false, vertexShader: S.ringVertex, fragmentShader: S.ringFragment, defines: RING, uniforms: ringMap }), [ring]);
@@ -142,7 +142,7 @@ export function Saturn({ map, ring, low, ...rest }) {
     useFrame((state) => {
         const flip = material.uniforms.uFlip.value; const t = state.clock.elapsedTime;
         ice.uniforms.uTime.value = t; ice.uniforms.uFlip.value = flip;
-        drops.uniforms.uTime.value = t; drops.uniforms.uFlip.value = flip; drops.uniforms.uScale.value = pointScale(state) * bodyById('saturn').radius;
+        drops.uniforms.uTime.value = t; drops.uniforms.uFlip.value = flip; drops.uniforms.uScale.value = pointScale(state) * bodyById('saturn').radius * zoom;
     });
     return (
         <Body id="saturn" factor="saturnRings" material={material} air={{ color: '#e8cf9c', depth: 0.006, power: 0.3 }} {...rest}>

@@ -12,6 +12,7 @@ import { circleSprite } from '../lib/sprites';
 import { auroraFragment, auroraVertex } from '../lib/shaders/aurora';
 import FactorMarker from './effects/FactorMarker';
 import EarthGlobe from './earth/EarthGlobe';
+import { earthOf } from '../lib/earthState';
 import NatureLayer from './earth/NatureLayer';
 import StarField from './effects/StarField';
 import TradeRoutes from './earth/TradeRoutes';
@@ -554,26 +555,7 @@ export default function Planet() {
         return () => tween.kill();
     }, [stage]);
 
-    const globeState = useMemo(() => {
-        const r = reversedFactors;
-        return {
-            clouds: r.atmosphere ? 0.25 : (r.waterCycle ? 0.4 : 0.95),
-            sea: r.ocean || r.waterCycle ? -90 : 0,
-            veg: r.photosynthesis ? 0.12 : (r.canopy ? 0.75 : 1),
-            desert: r.atmosphere ? 0.75 : 0,
-            // Смог — та же атмосфера, только мутнее: дымку и рыжину даёт рассеяние
-            dust: (r.atmosphere ? 0.05 : 0) + (isPlanet && !r.emissions ? 0.006 : 0) + (isSociety && !r.ecology ? 0.018 : 0),
-            ocean: r.plankton ? 0.25 : 1,
-            ice: r.glaciers ? 0.35 : 1,
-            temp: r.glaciers ? 4.5 : (r.seasons ? -9 : 1.3),
-            lights: r.urbanization || r.progress || r.skyline ? 0.25 : 1,
-            sunlight: r.sunEnergy ? 0.35 : 1,
-            fire: r.fireCycle ? 0.8 : 0,
-            wind: r.waves ? 0 : 1,
-            storms: r.pressure ? 0 : 1,
-            heat: r.pressure ? 1 : 0,
-        };
-    }, [reversedFactors, isPlanet, isSociety]);
+    const globeState = useMemo(() => earthOf(reversedFactors, { smoke: isPlanet, smog: isSociety }), [reversedFactors, isPlanet, isSociety]);
 
     return (
         <group>

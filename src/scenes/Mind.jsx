@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { useStore } from '../store';
@@ -6,14 +6,11 @@ import { withEchoes } from '../data/consequences';
 import { visibleNeurons } from '../data/mind';
 import { MODES, modeFor } from '../data/mindModes';
 import { useMindModel } from '../lib/mindAssets';
-import { buildNetwork } from '../lib/mindNet';
-import { createMind } from '../lib/mindSim';
-import { makeMindUniforms } from '../lib/shaders/mind';
-import { useDispose } from './cell/kit';
 import { Brain, Space } from './mind/Brain';
 import { Axons, Neurons } from './mind/Cells';
 import { Glow } from './mind/Glow';
 import { Names } from './mind/Names';
+import { useNetwork } from './mind/useNetwork';
 
 /**
  * «Разум» — мозг как стеклянный препарат: сквозь кору видно проводящие пути и
@@ -42,7 +39,6 @@ export default function Mind() {
     // «Меньше движения»: кадр не трясётся ни в гневе, ни в стрессе
     const calm = useStore((s) => s.calm);
     const low = useStore((s) => s.quality) === 'low';
-    const gl = useThree((s) => s.gl);
     const tall = useThree((s) => s.size.height > s.size.width);
 
     // Режим живёт дольше карточки: закрыли окно — сеть остаётся в состоянии
@@ -54,27 +50,12 @@ export default function Mind() {
     const labelled = useMemo(() => visibleNeurons(system, focusId), [system, focusId]);
     const named = useMemo(() => new Set(labelled.map((f) => f.id)), [labelled]);
 
-    const net = useMemo(() => buildNetwork(), []);
-    const mind = useMemo(() => createMind(net), [net]);
-    const uniforms = useMemo(() => makeMindUniforms(net.nodes.length), [net]);
-    useDispose(uniforms.uActs.value, uniforms.uGrain.value);
-    const focus = focusId ? net.nodes.findIndex((n) => n.factor === focusId) : -1;
     const mode = focusId ? modeFor(focusId, !!reversed[focusId]) : MODES.idle;
-    useMemo(() => mind.begin(MODES.idle, -1), [mind]);
-    useEffect(() => { mind.begin(mode, focus); }, [mind, mode, focus]);
+    const { net, mind, uniforms, focus } = useNetwork(mode, focusId, calm);
 
     const root = useRef();
-    useFrame((state, delta) => {
-        const t = state.clock.elapsedTime; const { sim } = mind; const u = uniforms; const P = sim.params;
-        mind.step(delta, t, calm);
-        const acts = u.uActs.value.image.data;
-        for (let i = 0; i < net.nodes.length; i += 1) { acts[i * 4] = sim.glow[i]; acts[i * 4 + 1] = sim.health[i]; acts[i * 4 + 2] = i === focus ? 1 : 0; }
-        u.uActs.value.needsUpdate = true;
-        u.uTime.value = t; u.uHeight.value = gl.domElement.height;
-        u.uTint.value.copy(sim.color); u.uDeep.value.copy(sim.bg);
-        u.uSplit.value = P.split; u.uSqueeze.value = sim.pulse; u.uSag.value = P.sag; u.uDim.value = P.dim; u.uBreathe.value = sim.breathe;
-        u.uFlow.value = 1 - P.still * 0.8;
-        u.uMood.value += ((mode === MODES.idle ? 0 : 1) - u.uMood.value) * Math.min(1, delta * 1.5);
+    useFrame((state) => {
+        const t = state.clock.elapsedTime; const { sim } = mind; const P = sim.params;
         const g = root.current; if (!g) return;
         const sh = sim.shake;
         g.position.set(Math.sin(t * 43) * sh, Math.sin(t * 37 + 1) * sh, Math.cos(t * 31) * sh * 0.5);

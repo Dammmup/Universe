@@ -162,3 +162,6 @@ export const CELL_FACTORS = [
     { id: 'neurotransmitter', label: 'МЕДИАТОР', reverse: 'ШУМ', color: '#fff2a0', reverseColor: '#c9ff6b', pos: [4.75, -3.35, 1.0], side: 1, tall: [4.95, -2.45, 1.0] },
     { id: 'synapse', label: 'СИНАПС', reverse: 'РАЗРЫВ', color: '#a9c4ff', reverseColor: '#ff9a6b', pos: [2.25, -1.45, 1.1], side: -1 },
 ];
+
+/** Какая поломка какой uniform ведёт. */
+export const CELL_FAULTS = { uLeak: 'cellMembrane', uTired: 'mitochondria', uFrost: 'mutation', uBroken: 'dnaRepair', uClump: 'proteinSynthesis', uBare: 'myelin', uRift: 'synapse', uNoisy: 'neurotransmitter' };
