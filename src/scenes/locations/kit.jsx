@@ -7,7 +7,7 @@ import { useStore } from '../../store';
 import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
 import { locationById } from '../../data/locations';
-import { createSieve } from '../../lib/inView';
+import { createSieve, mirror } from '../../lib/inView';
 import { circleSprite } from '../../lib/sprites';
 import { seededRandom } from '../../lib/geo';
 import { setSun } from '../../lib/optics';
@@ -36,6 +36,12 @@ const smooth = (a, b, v) => {
  * с другого слоя (data/consequences.js).
  */
 export const useReversed = (id) => useStore((s) => isEffectivelyReversed(s.reversedFactors, id));
+
+/** Сообщает наборам, где зеркало: что видно в отражении, отсеивать нельзя. */
+export function useMirror(mesh, on) {
+    useFrame(() => { mirror.y = on && mesh.visible ? mesh.position.y : null; });
+    useEffect(() => () => { mirror.y = null; }, []);
+}
 
 /**
  * Туман сцены. Ставится прямо на scene: fog внутри группы R3F повесил бы на
@@ -426,8 +432,9 @@ export function InstancedSet({
     }), eye), [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const progress = useRef({ b: blend, h: hidden ? 1 : 0, dirty: true });
-    // Без теней и зеркал то, что за краем кадра, не нужно никому (lib/inView.js)
-    const sieve = useMemo(() => (useStore.getState().quality === 'low' && !onClick ? createSieve(prepared.length) : null), [prepared]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Что за краем кадра и не бросает тени, не нужно никому (lib/inView.js)
+    const shadows = useStore((s) => s.quality !== 'low') && castShadow;
+    const sieve = useMemo(() => (shadows || onClick ? null : createSieve(prepared.length)), [prepared, shadows]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const write = () => {
         const mesh = ref.current;
@@ -472,6 +479,7 @@ export function InstancedSet({
             mesh.setColorAt(i, C);
         }
         if (sieve) { sieve.dirty = true; return; }
+        mesh.count = prepared.length;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -480,7 +488,7 @@ export function InstancedSet({
     useLayoutEffect(() => {
         progress.current.dirty = true;
         write();
-    }, [prepared]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [prepared, sieve]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useFrame(({ camera }, delta) => {
         const dt = Math.min(delta, 0.1);
@@ -496,8 +504,8 @@ export function InstancedSet({
             write();
         }
         const mesh = ref.current;
-        if (!sieve || !mesh?.visible || !sieve.stale(camera)) return;
-        mesh.count = sieve.sift(camera, mesh.instanceMatrix.array, mesh.instanceColor.array);
+        if (!sieve || !mesh?.visible || !sieve.stale(camera, mesh.matrixWorld)) return;
+        mesh.count = sieve.sift(camera, mesh.matrixWorld, mesh.instanceMatrix.array, mesh.instanceColor.array);
         mesh.instanceMatrix.needsUpdate = true;
         mesh.instanceColor.needsUpdate = true;
     });

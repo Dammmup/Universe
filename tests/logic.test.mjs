@@ -1675,19 +1675,25 @@ test('Видеокарта: по имени узнаём слабую, незн�
 });
 
 test('Отбор видимого: ничего из кадра не пропадает, даже пока камера в пределах запаса', async () => {
-    const { createSieve } = await lib('lib/inView'); const THREE = await import('three'); const { seededRandom } = await lib('lib/geo');
+    const { createSieve, mirror } = await lib('lib/inView'); const THREE = await import('three'); const { seededRandom } = await lib('lib/geo');
     const rand = seededRandom(7); const n = 600; const sieve = createSieve(n); const M = new THREE.Matrix4();
     for (let i = 0; i < n; i += 1) { M.makeTranslation((rand() - 0.5) * 120, rand() * 14, (rand() - 0.5) * 120).toArray(sieve.matrices, i * 16); sieve.balls.set([...sieve.matrices.slice(i * 16 + 12, i * 16 + 15), 0.4 + rand() * 2], i * 4); sieve.colors[i * 3] = i; }
     const camera = new THREE.PerspectiveCamera(52, 0.46, 0.1, 1400); const out = new Float32Array(n * 16); const colors = new Float32Array(n * 3); let seen = 0;
+    // Набор стоит в сдвинутой и уменьшенной группе, а с шестого круга под ним зеркало
+    const world = new THREE.Matrix4().compose(new THREE.Vector3(6, 1, -4), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.6, 0)), new THREE.Vector3(0.8, 0.8, 0.8));
     for (let k = 0; k < 12; k += 1) {
+        mirror.y = k > 5 ? 0.5 : null;
         const turn = k * 0.7; camera.position.set(Math.sin(turn) * 34, 4, Math.cos(turn) * 34); camera.lookAt(0, 4, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-        assert.ok(sieve.stale(camera)); const shown = sieve.sift(camera, out, colors); const kept = new Set(Array.from({ length: shown }, (_, i) => colors[i * 3])); seen += shown;
+        assert.ok(sieve.stale(camera, world)); const shown = sieve.sift(camera, world, out, colors); const kept = new Set(Array.from({ length: shown }, (_, i) => colors[i * 3])); seen += shown;
         // Камера чуть сдвинулась, буфер прежний: всё видимое в нём уже есть
-        camera.position.x += 0.4; camera.rotateY(0.03); camera.updateMatrixWorld(); assert.ok(!sieve.stale(camera));
+        camera.position.x += 0.4; camera.rotateY(0.03); camera.updateMatrixWorld(); assert.ok(!sieve.stale(camera, world));
         const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-        for (let i = 0; i < n; i += 1) if (view.intersectsSphere(new THREE.Sphere(new THREE.Vector3(...sieve.balls.slice(i * 4, i * 4 + 3)), sieve.balls[i * 4 + 3]))) assert.ok(kept.has(i), `предмет ${i} пропал из кадра`);
+        for (let i = 0; i < n; i += 1) {
+            const ball = new THREE.Sphere(new THREE.Vector3(...sieve.balls.slice(i * 4, i * 4 + 3)), sieve.balls[i * 4 + 3]).applyMatrix4(world); const below = ball.clone(); below.center.y = 2 * mirror.y - below.center.y;
+            if (view.intersectsSphere(ball) || (mirror.y !== null && view.intersectsSphere(below))) assert.ok(kept.has(i), `предмет ${i} пропал из кадра`);
+        }
     }
-    assert.ok(seen / 12 < n * 0.45, `отбор почти ничего не отсеял: ${seen / 12}`);
+    mirror.y = null; assert.ok(seen / 12 < n * 0.5, `отбор почти ничего не отсеял: ${seen / 12}`);
 });
 
 test('Лёгкие модели: те же части, вполовину легче, слои ткани на месте', async () => {

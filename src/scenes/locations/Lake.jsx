@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
+import { useMirror } from './kit';
 import { lakeVertex } from '../../lib/shaders/lake';
 
 /**
@@ -66,5 +67,6 @@ export function Lake({ low, sky, env, clouds, fragment, size: [width, depth], ce
         }
         mesh.position.y = env.uSea.value;
     });
+    useMirror(mesh, !low);
     return <primitive object={mesh} />;
 }

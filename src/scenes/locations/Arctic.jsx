@@ -28,7 +28,7 @@ import {
     seaFragment,
     seaVertex,
 } from '../../lib/shaders/frost';
-import { Atmosphere, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -148,6 +148,7 @@ function Sea({ mirror, sky }) {
         }
         sea.position.y = FROST.uSea.value;
     });
+    useMirror(sea, mirror);
     return <primitive object={sea} />;
 }
 

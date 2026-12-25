@@ -27,7 +27,7 @@ import {
     waveHeight,
 } from '../../lib/oceanForms';
 import { hullGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, InstancedSet, Marker, ORDER, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, Flock, InstancedSet, Marker, ORDER, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -153,6 +153,7 @@ function Surface({ low, sky }) {
         }
         mesh.position.y = OCEAN.uSea.value;
     });
+    useMirror(mesh, !low);
     return <primitive object={mesh} />;
 }
 

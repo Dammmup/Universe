@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
-import { ORDER } from './kit';
+import { ORDER, useMirror } from './kit';
 import { lakeVertex } from '../../lib/shaders/lake';
 
 /**
@@ -72,5 +72,6 @@ export function MirrorFloor({ low, fragment, uniforms, size, position, level }) 
         mesh.material.uniforms.uFog.value.copy(scene.fog.color);
         mesh.material.uniforms.uFogRange.value.set(scene.fog.near, scene.fog.far);
     });
+    useMirror(mesh, !low);
     return <primitive object={mesh} renderOrder={ORDER.ground} />;
 }
