@@ -14,6 +14,7 @@ import { circleSprite } from '../../lib/sprites';
 import { seededRandom } from '../../lib/geo';
 import { setSun } from '../../lib/optics';
 import { sunRadius } from '../../lib/softShadows';
+import { TERRAIN, thinGrid } from '../../lib/terrain';
 import FactorMarker from '../effects/FactorMarker';
 
 /**
@@ -539,15 +540,16 @@ export function InstancedSet({
 
 /**
  * Набор, где мелкое на экране рисуется простой формой lite: у камешка в пять
- * точек семьсот треугольников никто не увидит. Остальное — как у InstancedSet.
+ * точек семьсот треугольников никто не увидит. share — с какой доли высоты кадра
+ * нужна полная форма, если общая мерка не подходит. Остальное — как у InstancedSet.
  */
-export function DetailedSet({ geometry, lite, items, ...rest }) {
+export function DetailedSet({ geometry, lite, items, share, ...rest }) {
     const eye = useStore((s) => locationById(s.location)?.shot.pos);
     const low = useStore((s) => s.quality === 'low');
     const [close, far] = useMemo(() => {
         geometry.computeBoundingSphere();
-        return eye ? byDetail(items, eye, geometry.boundingSphere.radius, low ? DETAIL.low : DETAIL.high) : [items, []];
-    }, [items, geometry, low]); // eslint-disable-line react-hooks/exhaustive-deps -- место при жизни набора не меняется
+        return eye ? byDetail(items, eye, geometry.boundingSphere.radius, share ?? (low ? DETAIL.low : DETAIL.high)) : [items, []];
+    }, [items, geometry, low, share]); // eslint-disable-line react-hooks/exhaustive-deps -- место при жизни набора не меняется
     return (
         <>
             {close.length > 0 && <InstancedSet geometry={geometry} items={close} {...rest} />}
@@ -558,7 +560,12 @@ export function DetailedSet({ geometry, lite, items, ...rest }) {
 
 /** Земля места плитками: что за спиной и за краем кадра, не рисуется — и в зеркале тоже. lift — атрибут, на который шейдер умеет её поднять. */
 export function Ground({ geometry, material, tiles = 4, lift, ...rest }) {
-    const parts = useMemo(() => tilesOf(geometry, { n: tiles, lift }), [geometry, tiles, lift]);
+    const eye = useStore((s) => locationById(s.location)?.shot.pos);
+    const low = useStore((s) => s.quality === 'low');
+    const parts = useMemo(() => {
+        const land = eye ? thinGrid(geometry, eye, low ? TERRAIN.low : TERRAIN.high) : geometry;
+        return tilesOf(land, { n: tiles, lift });
+    }, [geometry, tiles, lift, low]); // eslint-disable-line react-hooks/exhaustive-deps -- место при жизни земли не меняется
     useEffect(() => () => parts.forEach((g) => g.dispose()), [parts]);
     return parts.map((g) => <mesh key={g.uuid} geometry={g} material={material} renderOrder={ORDER.ground} raycast={() => null} {...rest} />);
 }

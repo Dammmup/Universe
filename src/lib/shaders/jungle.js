@@ -176,6 +176,8 @@ const BEND = /* glsl */ `
         float loose = step(0.5, aLeaf.z) * step(aLeaf.z, 3.5);
         transformed.y += sin(uTime * 2.3 + aLeaf.x * 5.0 + root.x * 2.0 + transformed.x) * 0.022 * loose * abs(aLeaf.x - floor(aLeaf.x) + 0.2);
         #ifdef USE_INSTANCING
+        // Пока пила стоит, карту леса на каждую вершину не читаем
+        if (uFell > 0.0) {
             float queue = wildsAt(root.xz).b;
             float age = queue < ${CUT_EDGE.toFixed(2)} ? felledAt(queue) : -1.0;
             float fall = clamp(age / 0.10, 0.0, 1.0);
@@ -184,6 +186,7 @@ const BEND = /* glsl */ `
             float s = sin(a);
             transformed.xy = mat2(c, -s, s, c) * transformed.xy;
             transformed *= 1.0 - smoothstep(0.13, 0.24, age);
+        }
         #endif
     }
 `;
@@ -231,6 +234,7 @@ float leafAlpha() {
     float blur = fwidth(card.x) + fwidth(card.y);
     float leaf = 0.0;
     // Два слоя листьев под углом друг к другу: сетка не читается
+    #ifndef LEAF_SHADOW
     for (int k = 0; k < 2; k++) {
         if (blur > 0.20) break;
         vec2 q = (k == 0 ? card : mat2(0.76, 0.65, -0.65, 0.76) * card + 3.7) * 6.6 + vRoot.xz;
@@ -244,11 +248,17 @@ float leafAlpha() {
             leafVein = falloff(0.05, 0.01, abs(at.y)) * falloff(0.13, 0.04, blur);
         }
     }
+    #endif
     // Издали отдельных листьев не видно — остаются рваные клочья
     vec4 tuft = texture2D(uNoise, card * 0.021 + vRoot.zx * 0.13);
     vec4 shred = texture2D(uNoise, card * 0.075 + vRoot.xz * 0.21);
     float ragged = smoothstep(0.36, 0.52, shred.r * 0.6 + tuft.r * 0.4 + 0.06 - uWither * 0.16);
-    leaf = mix(leaf, ragged, smoothstep(0.07, 0.20, blur));
+    #ifdef LEAF_SHADOW
+        // Тень всё равно размоет: листья в ней не режем, хватает клочьев
+        leaf = ragged;
+    #else
+        leaf = mix(leaf, ragged, smoothstep(0.07, 0.20, blur));
+    #endif
     vec2 c = vec2(fract(vLeaf.x), vLeaf.y) - 0.5;
     return leaf * falloff(0.54, 0.36, length(c) + (shred.r - 0.5) * 0.45);
 }
@@ -339,6 +349,7 @@ export function createFoliage(smoothEdge) {
 
 export function createFoliageShadow() {
     const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+    material.defines = { LEAF_SHADOW: 1 };
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, JUNGLE);
         shader.vertexShader = shader.vertexShader

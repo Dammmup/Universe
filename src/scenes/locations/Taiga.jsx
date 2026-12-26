@@ -272,7 +272,7 @@ export function Taiga() {
         return { ground: createGroundMaterial(), tree: createTreeMaterial(!low), shadow: createTreeShadow(), stone: createStoneMaterial(), wood: createStoneMaterial({ wood: true }) };
     }, [low]);
     useEffect(() => () => materials.shadow.dispose(), [materials]);
-    const ground = useMemo(() => woodsGeometry(low ? 170 : 300), [low]);
+    const ground = useMemo(() => woodsGeometry(low ? 192 : 320), [low]);
     const shapes = useMemo(() => ({
         near: [1, 2].map((s) => spruceGeometry(s, low ? 0.5 : 1)),
         // За озером полная подробность уже не видна

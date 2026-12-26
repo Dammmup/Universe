@@ -36,7 +36,8 @@ const fps = () => page.evaluate(() => new Promise((resolve) => {
 
 const locations = await page.evaluate(async () => {
     const mod = await import('/src/data/locations.js');
-    return mod.ALL_LOCATIONS.map((l) => ({ id: l.id, stage: mod.stageOfLocation(l.id), factors: l.factors }));
+    const { STAGE } = await import('/src/lib/stages.js');
+    return mod.ALL_LOCATIONS.map((l) => ({ id: l.id, stage: mod.NATURE_LOCATIONS.includes(l) ? STAGE.NATURE : STAGE.SOCIETY, factors: l.factors }));
 });
 
 const report = [];

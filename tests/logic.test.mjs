@@ -1727,6 +1727,42 @@ test('Плитки земли: треугольники все на месте, 
     assert.equal(all.size, 0, `потеряно ${all.size}`); assert.equal(sum, whole.length); assert.ok(tiles.length > 12);
 });
 
+test('Сшивка: треугольники те же до бита, общих вершин больше нет, чужое не тронуто', async () => {
+    const { weld, weldScene } = await lib('lib/weld'); const { canopyGeometry, capybaraGeometry } = await lib('lib/jungleForms'); const THREE = await import('three');
+    const corners = (g) => { const names = Object.keys(g.attributes).sort(); const n = (g.index ?? g.attributes.position).count; const at = (i) => (g.index ? g.index.getX(i) : i); return Array.from({ length: n }, (_, i) => names.map((k) => { const a = g.attributes[k]; return Array.from(a.array.subarray(at(i) * a.itemSize, (at(i) + 1) * a.itemSize)).join(); }).join('|')); };
+    [canopyGeometry(1, 1), capybaraGeometry()].forEach((g) => {
+        const was = corners(g); assert.ok(weld(g)); assert.deepEqual(corners(g), was); const { count } = g.attributes.position;
+        assert.ok(count < was.length * 0.7, `осталось ${count} из ${was.length}`); assert.equal(count, new Set(was).size, 'одинаковые вершины остались'); assert.equal(weld(g), false, 'вторая сшивка ничего не меняет');
+    });
+    // Краски экземпляров, изменчивые точки и сетки со своим списком остаются как были
+    const car = canopyGeometry(2, 0); const paint = new THREE.InstancedBufferAttribute(new Float32Array(8), 4); car.setAttribute('aPaint', paint); assert.ok(weld(car)); assert.equal(car.attributes.aPaint, paint);
+    const live = canopyGeometry(2, 0); live.attributes.position.setUsage(THREE.DynamicDrawUsage); assert.equal(weld(live), false);
+    const ready = new THREE.SphereGeometry(1, 12, 8); const { index } = ready; const dust = new THREE.Points(canopyGeometry(3, 0)); const scene = new THREE.Group(); scene.add(new THREE.Mesh(ready), dust, new THREE.Mesh(canopyGeometry(3, 0)));
+    weldScene(scene); assert.equal(ready.index, index); assert.equal(dust.geometry.index, null); assert.ok(scene.children[2].geometry.index);
+});
+
+test('Земля по делу: без щелей, верхом вверх, на глаз та же, а треугольников в разы меньше', async () => {
+    const { thinGrid, TERRAIN } = await lib('lib/terrain'); const { duneGeometry } = await lib('lib/duneForms'); const { seabedGeometry } = await lib('lib/oceanForms'); const { landGeometry } = await lib('lib/cairoForms'); const THREE = await import('three');
+    const eye = [2, 6.8, 33]; const full = duneGeometry(128); const thin = thinGrid(full, eye, TERRAIN.low); const { array } = thin.index; const pos = thin.attributes.position;
+    assert.ok(array.length < full.index.count * 0.6, `осталось ${array.length / 3}`); assert.equal(new Set(array).size, pos.count, 'лишние вершины');
+    // У каждого ребра два хозяина, у края — один и только на самом краю
+    const edges = new Map(); let area = 0; const at = (v, c) => pos.array[v * 3 + c];
+    for (let f = 0; f < array.length; f += 3) {
+        const [a, b, c] = [array[f], array[f + 1], array[f + 2]]; const up = (at(b, 2) - at(a, 2)) * (at(c, 0) - at(a, 0)) - (at(b, 0) - at(a, 0)) * (at(c, 2) - at(a, 2)); assert.ok(up > 0, 'треугольник вывернут'); area += up / 2;
+        [[a, b], [b, c], [c, a]].forEach(([u, v]) => { const key = `${Math.min(u, v)}-${Math.max(u, v)}`; edges.set(key, (edges.get(key) ?? 0) + 1); });
+    }
+    const [lx, hx, lz, hz] = [0, 2].flatMap((c) => { let lo = 1e9; let hi = -1e9; for (let v = 0; v < pos.count; v += 1) { lo = Math.min(lo, at(v, c)); hi = Math.max(hi, at(v, c)); } return [lo, hi]; }); assert.ok(Math.abs(area - (hx - lx) * (hz - lz)) < 1, 'земля с дырой');
+    edges.forEach((n, key) => { const [u, v] = key.split('-').map(Number); const rim = [[0, lx], [0, hx], [2, lz], [2, hz]].some(([c, e]) => at(u, c) === e && at(v, c) === e); assert.equal(n, rim ? 1 : 2, 'щель'); });
+    // Высота под любой точкой прежняя: проверяем лучом сверху узлы полной сетки
+    const mesh = new THREE.Mesh(thin); const ray = new THREE.Raycaster(); const down = new THREE.Vector3(0, -1, 0); const P = new THREE.Vector3(); const whole = full.attributes.position;
+    for (let v = 5; v < whole.count; v += 397) {
+        P.fromBufferAttribute(whole, v); const { x, y, z } = P; if (Math.abs(x) > hx - 1 || z < lz + 1 || z > hz - 1) continue; ray.set(P.setY(200), down); const [hit] = ray.intersectObject(mesh); assert.ok(hit, 'дыра');
+        const away = Math.max(2, Math.hypot(x - eye[0], y - eye[1], z - eye[2])); assert.ok(Math.abs(hit.point.y - y) < away * TERRAIN.low.gap * 6, `земля сдвинулась на ${Math.abs(hit.point.y - y).toFixed(2)} в ${away.toFixed(0)} м`);
+    }
+    const bed = thinGrid(seabedGeometry(64), eye, TERRAIN.high); assert.equal(bed.attributes.aZone.count, bed.attributes.position.count, 'метки рифа потеряны');
+    const city = landGeometry(false); assert.equal(thinGrid(city, eye), city, 'городскую землю не трогаем'); const odd = duneGeometry(50); assert.equal(thinGrid(odd, eye), odd, 'не делится — оставляем');
+});
+
 test('Подробность набора: близкое и крупное — полной формой, далёкое — простой', async () => {
     const { byDetail } = await lib('lib/detail');
     const row = [2, 10, 40, 160].map((z) => ({ p: [0, 0, -z], s: [1, 1, 1] })); const huge = { p: [0, 0, -160], s: [9, 9, 9] }; const grows = { p: [0, 0, -40], s: [0, 0, 0], s2: [6, 6, 6] };
