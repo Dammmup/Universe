@@ -40,7 +40,7 @@ import {
 } from '../../lib/jungleForms';
 import { logGeometry } from '../../lib/borealForms';
 import { dolphinGeometry } from '../../lib/oceanForms';
-import { Atmosphere, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -209,16 +209,18 @@ export function Jungle() {
         return { ground: createWildsGround(), leaf: createFoliage(!low), shadow: createFoliageShadow(), jaguar: createJaguarCoat() };
     }, [low]);
     useEffect(() => () => materials.shadow.dispose(), [materials]);
-    const ground = useMemo(() => wildsGeometry(low ? 180 : 310), [low]);
+    const ground = useMemo(() => wildsGeometry(low ? 192 : 320), [low]);
     const shapes = useMemo(() => ({
         near: [1, 2].map((s) => canopyGeometry(s, low ? 0.5 : 1)),
         across: [3, 4, 5].map((s) => canopyGeometry(s, 0.5)),
         far: [6, 7].map((s) => canopyGeometry(s, 0)),
+        crest: [8, 9].map((s) => canopyGeometry(s, -1)),
         kapok: [kapokGeometry(low ? 0 : 1)],
         giants: [kapokGeometry(0)],
         palms: [1, 2].map((s) => acaiGeometry(s, 1)),
         farPalms: [acaiGeometry(3, 0)],
         thickets: [1, 2].map((s) => thicketGeometry(s, low ? 0 : 1)),
+        plainThickets: [1, 2].map((s) => thicketGeometry(s, low ? 0 : 0.5)),
         curtains: [1, 2].map(curtainGeometry),
         ferns: [1, 2].map((s) => fernGeometry(s)),
         tall: [1, 2].map((s) => broadleafGeometry(s, true)),
@@ -241,6 +243,7 @@ export function Jungle() {
         const map = wildsTexture(trees);
         JUNGLE.uWilds.value = map;
         const inView = (t) => t.z > -26 && t.x > -34 && t.x < 46;
+        const behind = (t) => !inView(t) && Math.hypot(t.x, t.z - 37) > 105;
         const close = (t) => t.z > 5 && t.x > -26 && t.x < 34 && !t.young;
         const paint = (t) => {
             // Изредка в пологе цветёт дерево — жёлтым или розовым
@@ -274,7 +277,8 @@ export function Jungle() {
             map,
             near: split(plain.filter(close), shapes.near),
             across: split(plain.filter((t) => inView(t) && !close(t)), shapes.across),
-            far: split(plain.filter((t) => !inView(t)), shapes.far),
+            far: split(plain.filter((t) => !inView(t) && !behind(t)), shapes.far),
+            crest: split(plain.filter(behind), shapes.crest),
             giants: split(trees.filter((t) => t.giant), shapes.giants, 0.55),
             palms: split(palms.filter(inView), shapes.palms),
             farPalms: split(palms.filter((t) => !inView(t)), shapes.farPalms),
@@ -342,11 +346,12 @@ export function Jungle() {
             {leaves(shapes.near, wilds.near, shadow)}
             {leaves(shapes.across, wilds.across, { castShadow: false })}
             {leaves(shapes.far, wilds.far, quiet)}
+            {leaves(shapes.crest, wilds.crest, quiet)}
             {leaves(shapes.giants, wilds.giants, quiet)}
             {leaves(shapes.palms, wilds.palms, { castShadow: false })}
             {leaves(shapes.farPalms, wilds.farPalms, quiet)}
             {leaves(shapes.kapok, KAPOK_ITEMS, shadow)}
-            {leaves(shapes.thickets, wilds.thickets, { castShadow: false })}
+            {shapes.thickets.map((g, i) => <DetailedSet key={g.uuid} geometry={g} lite={shapes.plainThickets[i]} share={0.2} material={materials.leaf} items={wilds.thickets[i]} castShadow={false} />)}
             {leaves(shapes.curtains, wilds.curtains, { castShadow: false })}
             {leaves(shapes.ferns, wilds.ferns, { castShadow: false })}
             {leaves(shapes.tall, wilds.tall, shadow)}

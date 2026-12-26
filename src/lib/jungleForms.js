@@ -154,8 +154,9 @@ function lobe(g, rand, [x, y, z], [rx, ry, rz], cards, size, detail) {
         const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
         const k = 0.7 * (1 + noise2(p[0] * 2.3 + x, p[1] * 2.3 + p[2] * 2.1 + z, 4) * 0.28);
         pos.setXYZ(i, x + p[0] * rx * k, y + p[1] * ry * k, z + p[2] * rz * k);
+        // Масса листьев круглая, без граней — и вершины у соседей общие
+        core.attributes.normal.setXYZ(i, ...unit([p[0] / rx, p[1] / ry, p[2] / rz]));
     }
-    core.computeVertexNormals();
     g.solid(core, 4, (_, h) => mix(0.35, 0.8, ramp(y - ry, y + ry, h)));
     for (let i = 0; i < cards; i += 1) {
         // Спираль по верхним двум третям кроны: снизу она пустая
@@ -178,23 +179,28 @@ function lobe(g, rand, [x, y, z], [rx, ry, rz], cards, size, detail) {
     }
 }
 
-/** Дерево полога: голый ствол, развилка, несколько куполов. detail: 1, 0.5, 0. */
+/**
+ * Дерево полога: голый ствол, развилка, несколько куполов. detail: 1 — рядом,
+ * 0.5 — за рекой, 0 — вдали, -1 — задние ряды, где видны одни макушки.
+ */
 export function canopyGeometry(seed, detail) {
     const rand = seededRandom(seed * 911);
     const g = grower();
     const tall = 8.6;
     const lean = [(rand() - 0.5) * 1.2, (rand() - 0.5) * 1.2];
     const trunk = (t) => [lean[0] * t * t, tall * t, lean[1] * t * t];
-    const cuts = detail ? 5 : 1;
-    g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.27, 0.11, i / cuts) + (i === 0 ? 0.12 : 0)), detail ? 8 : 4, 0);
-    const lobes = detail === 1 ? 7 : (detail ? 5 : 3);
+    const fine = detail === 1;
+    const mid = detail > 0;
+    const cuts = mid ? (fine ? 5 : 3) : 1;
+    if (detail >= 0) g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.27, 0.11, i / cuts) + (i === 0 ? 0.12 : 0)), fine ? 8 : (mid ? 6 : 4), 0);
+    const lobes = fine ? 7 : (mid ? 5 : (detail < 0 ? 2 : 3));
     for (let i = 0; i < lobes; i += 1) {
         const a = i * 2.4 + rand();
         const out = i === 0 ? 0 : 1.25 + rand() * 0.95;
         const at = [lean[0] + Math.cos(a) * out, tall + 0.9 - out * 0.42 + rand() * 0.7, lean[1] + Math.sin(a) * out];
-        const r = (detail ? 1.35 : 1.75) * (0.8 + rand() * 0.45);
-        if (detail) g.tube([trunk(0.72 + rand() * 0.15), at], [0.09, 0.03], 4, 0);
-        lobe(g, rand, at, [r, r * 0.8, r], detail === 1 ? 36 : (detail ? 18 : 10), detail === 1 ? 0.55 : (detail ? 0.72 : 1.0), detail ? 1 : 0);
+        const r = (mid ? 1.35 : (detail < 0 ? 2.1 : 1.75)) * (0.8 + rand() * 0.45);
+        if (mid) g.tube([trunk(0.72 + rand() * 0.15), at], [0.09, 0.03], fine ? 4 : 3, 0);
+        lobe(g, rand, at, [r, r * 0.8, r], fine ? 36 : (mid ? 18 : (detail < 0 ? 9 : 10)), fine ? 0.55 : (mid ? 0.72 : (detail < 0 ? 1.2 : 1.0)), fine ? 1 : 0);
     }
     return g.done();
 }
@@ -204,7 +210,7 @@ export function kapokGeometry(detail) {
     const rand = seededRandom(0x5e1ba);
     const g = grower();
     const tall = 17;
-    const body = new THREE.CylinderGeometry(1, 1, tall, detail ? 56 : 14, detail ? 34 : 5, true).translate(0, tall / 2, 0);
+    const body = new THREE.CylinderGeometry(1, 1, tall, detail ? 56 : 10, detail ? 34 : 4, true).translate(0, tall / 2, 0);
     const pos = body.attributes.position;
     for (let i = 0; i < pos.count; i += 1) {
         const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
@@ -221,7 +227,7 @@ export function kapokGeometry(detail) {
         const a = i * 2.4 + rand() * 0.4;
         const out = i === 0 ? 0.3 : 2.4 + rand() * 2.6;
         const at = [Math.cos(a) * out, tall + 0.6 - out * 0.12 + rand() * 0.8, Math.sin(a) * out];
-        g.tube([[0, tall * 0.86, 0], [at[0] * 0.55, tall * 0.96, at[2] * 0.55], at], [0.26, 0.15, 0.05], 6, 0, 1.4);
+        g.tube([[0, tall * 0.86, 0], [at[0] * 0.55, tall * 0.96, at[2] * 0.55], at], [0.26, 0.15, 0.05], detail ? 6 : 4, 0, 1.4);
         const r = 1.9 + rand() * 0.7;
         lobe(g, rand, at, [r, r * 0.5, r], detail ? 34 : 12, detail ? 0.62 : 1.0, detail ? 2 : 0);
     }
@@ -302,14 +308,14 @@ export function broadleafGeometry(seed, tall) {
     return g.done();
 }
 
-/** Опушка: куст, стеной закрывающий низ леса. */
+/** Опушка: куст, стеной закрывающий низ леса. detail: 1, 0.5 — те же листья на простой сердцевине, 0. */
 export function thicketGeometry(seed, detail) {
     const rand = seededRandom(seed * 1213);
     const g = grower();
     for (let i = 0; i < 3; i += 1) {
         const a = i * 2.1 + rand();
         const r = 0.8 + rand() * 0.4;
-        lobe(g, rand, [Math.cos(a) * 0.75, 0.6 + rand() * 0.75, Math.sin(a) * 0.75], [r, r * 0.85, r], detail ? 20 : 9, detail ? 0.42 : 0.62, detail ? 1 : 0);
+        lobe(g, rand, [Math.cos(a) * 0.75, 0.6 + rand() * 0.75, Math.sin(a) * 0.75], [r, r * 0.85, r], detail ? 20 : 9, detail ? 0.42 : 0.62, detail === 1 ? 1 : 0);
     }
     return g.done();
 }

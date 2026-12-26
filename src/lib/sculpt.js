@@ -23,12 +23,14 @@ export function sculptor(fine = 1) {
         parts.push(g);
     };
     const blob = (rx, ry, rz, x, y, z, color, lump = 0.05) => {
-        const g = new THREE.SphereGeometry(1, Math.round(18 * fine), Math.round(14 * fine));
+        // Глазу и чешуйке хватает восьмигранника: иначе спина каймана тяжелее леса
+        const k = fine * Math.min(1, Math.max(0.45, Math.sqrt(Math.max(rx, ry, rz) / 0.16)));
+        const g = new THREE.SphereGeometry(1, Math.round(18 * k), Math.round(14 * k));
         const pos = g.attributes.position;
         for (let i = 0; i < pos.count; i += 1) {
             const [a, b, d] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-            const k = 1 + noise2(a * 4 + x * 3, b * 4 + d * 4, 6) * lump;
-            pos.setXYZ(i, a * rx * k + x, b * ry * k + y, d * rz * k + z);
+            const swell = 1 + noise2(a * 4 + x * 3, b * 4 + d * 4, 6) * lump;
+            pos.setXYZ(i, a * rx * swell + x, b * ry * swell + y, d * rz * swell + z);
         }
         g.computeVertexNormals();
         add(g, color);

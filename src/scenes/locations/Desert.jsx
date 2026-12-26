@@ -236,7 +236,7 @@ export function Desert() {
         noiseTexture().anisotropy = low ? 4 : 8;
         return { sand: createSandMaterial(), rock: createSandstone(), palm: createPalmMaterial(), camel: createCamelMaterial() };
     }, [low]);
-    const ground = useMemo(() => duneGeometry(low ? 210 : 400), [low]);
+    const ground = useMemo(() => duneGeometry(low ? 224 : 416), [low]);
     const map = useMemo(() => {
         const tex = duneTexture(low ? 256 : 384);
         DUNES.uSands.value = tex;
@@ -244,7 +244,7 @@ export function Desert() {
     }, [low]);
     useEffect(() => () => map.dispose(), [map]);
     const shapes = useMemo(() => ({
-        palms: [1, 2, 3].map((s) => datePalmGeometry(s, low ? 0 : 1)),
+        palms: [1, 2, 3].map((s) => [datePalmGeometry(s, low ? 0 : 1), datePalmGeometry(s, low ? 0 : 0.5)]),
         towers: [1, 2, 3].map(towerGeometry),
         arch: archGeometry(),
         // Караван идёт по дальнему гребню
@@ -260,7 +260,7 @@ export function Desert() {
         stones: [11, 12].map((s) => [boulderGeometry(s), boulderGeometry(s, 2)]),
         straw: [21, 22].map((s) => tuftGeometry(s, low ? 12 : 20)),
         reeds: [23, 24].map((s) => tuftGeometry(s, low ? 12 : 20)),
-        flowers: [1, 2, 3].map(desertFlowerGeometry),
+        flowers: [1, 2, 3].map((s) => [desertFlowerGeometry(s), desertFlowerGeometry(s, true)]),
     }), [low]);
 
     const sown = useMemo(() => {
@@ -327,10 +327,10 @@ export function Desert() {
             {shapes.stones.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={stone} items={sown.stones[i]} />)}
             <InstancedSet geometry={shapes.snag} material={fur} items={SNAG_ITEM} />
 
-            {shapes.palms.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.palm} items={sown.palms[i]} />)}
+            {shapes.palms.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.42} material={materials.palm} items={sown.palms[i]} />)}
             {shapes.straw.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={blade} items={sown.straw[i]} blend={bloom ? 1 : 0} />)}
             {shapes.reeds.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={blade} items={sown.reeds[i]} blend={dried ? 1 : 0} castShadow={false} />)}
-            {shapes.flowers.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={petals} items={sown.flowers[i]} hidden={!bloom} castShadow={false} speed={0.6} />)}
+            {shapes.flowers.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={petals} items={sown.flowers[i]} hidden={!bloom} castShadow={false} speed={0.6} />)}
 
             <Caravan camel={shapes.camel} camelMat={materials.camel} nomad={shapes.nomad} nomadMat={fur} gone={dried || dusty} />
             <InstancedSet geometry={shapes.drinker} material={fur} items={DRINKERS} hidden={dried} {...props} />

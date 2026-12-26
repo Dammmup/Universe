@@ -250,7 +250,7 @@ export function Mountains() {
         noiseTexture().anisotropy = low ? 1 : 4;
         const range = buildRange(low ? 240 : 320);
         const height = heightOf(range);
-        const geometry = rangeGeometry(range, low ? 190 : 320);
+        const geometry = rangeGeometry(range, low ? 192 : 320);
         const lava = [1.5, 2.15, 0.85, 3].map((a) => descend(height, VOLCANO.x + Math.cos(a) * 5, VOLCANO.z + Math.sin(a) * 5, { limit: 58 }));
         paintLava(geometry, lava);
         // Лавина начинается с самой высокой точки над озером

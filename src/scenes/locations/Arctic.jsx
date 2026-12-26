@@ -393,7 +393,7 @@ export function Arctic() {
     }, [low]);
     useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
-    const land = useMemo(() => landGeometry(low ? 130 : 220), [low]);
+    const land = useMemo(() => landGeometry(low ? 128 : 224), [low]);
     const floeGeos = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s)), []);
     const plainFloes = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s, true)), []);
     const bergGeos = useMemo(() => {

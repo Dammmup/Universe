@@ -162,7 +162,7 @@ const strata = (y, seed) => noise2(y * 0.9, seed, 3) * 0.55 + noise2(y * 2.7, se
 
 /** Столб высотой 1 и радиусом около 0.5 — размер задаёт расстановка. */
 export function towerGeometry(seed) {
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 72, 56, false).translate(0, 0.5, 0);
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 60, 46, false).translate(0, 0.5, 0);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i += 1) {
         const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
@@ -204,6 +204,7 @@ export function archGeometry() {
 /**
  * Финиковая пальма: ствол в чешуе старых черешков и шапка из полусотни вай.
  * aFrond: 0 — ствол, дальше доля пути от кроны до кончика листа.
+ * detail: 1 — рядом, 0.5 — через озеро, 0 — лёгкий режим.
  */
 export function datePalmGeometry(seed, detail) {
     const rand = seededRandom(seed * 2897);
@@ -216,8 +217,9 @@ export function datePalmGeometry(seed, detail) {
     const tall = 5.6 + rand() * 1.4;
     const lean = [(rand() - 0.5) * 1.3, (rand() - 0.5) * 1.3];
     const at = (t) => [lean[0] * t * t, tall * t, lean[1] * t * t];
-    const rows = detail ? 34 : 9;
-    const sides = detail ? 11 : 6;
+    const pick = (near, mid, far) => (detail === 1 ? near : (detail ? mid : far));
+    const rows = pick(34, 24, 9);
+    const sides = pick(11, 7, 6);
     const bark = new THREE.Color('#7d6248');
     for (let j = 0; j < rows; j += 1) {
         for (let i = 0; i < sides; i += 1) {
@@ -233,8 +235,8 @@ export function datePalmGeometry(seed, detail) {
         }
     }
     const crown = at(1);
-    const fronds = detail ? 58 : 40;
-    const leaves = detail ? 30 : 16;
+    const fronds = pick(58, 52, 40);
+    const leaves = pick(30, 19, 16);
     const green = new THREE.Color('#5d7a35');
     const pale = new THREE.Color('#9aa862');
     const dead = new THREE.Color('#a5855a');
@@ -268,10 +270,10 @@ export function datePalmGeometry(seed, detail) {
     }
     // Гроздья фиников под шапкой
     const dates = new THREE.Color('#b06a22');
-    for (let i = 0; i < (detail ? 70 : 0); i += 1) {
+    for (let i = 0; i < pick(70, 35, 0); i += 1) {
         const a = Math.floor(i / 14) * 1.26 + rand() * 0.35;
         const p = [crown[0] + Math.cos(a) * (0.34 + rand() * 0.18), crown[1] - 0.28 - rand() * 0.55, crown[2] + Math.sin(a) * (0.34 + rand() * 0.18)];
-        const r = 0.055;
+        const r = pick(0.055, 0.075, 0);
         [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([x, z], k, ring) => {
             const [x2, z2] = ring[(k + 1) % 4];
             [1, -1].forEach((up) => {
@@ -314,7 +316,7 @@ export function snagGeometry() {
 }
 
 /** Цветок пустыни: стебель, розетка и несколько венчиков из лепестков. */
-export function desertFlowerGeometry(seed) {
+export function desertFlowerGeometry(seed, plain = false) {
     const rand = seededRandom(seed * 71);
     const position = [];
     const normal = [];
@@ -322,10 +324,11 @@ export function desertFlowerGeometry(seed) {
     const c = new THREE.Color();
     const tri = (a, b, d, n, tone) => [a, b, d].forEach((p) => { position.push(...p); normal.push(...n); color.push(tone.r, tone.g, tone.b); });
     const leaf = new THREE.Color('#5a7a3a');
-    for (let i = 0; i < 6; i += 1) {
+    const leafy = plain ? 0.04 : 0.025;
+    for (let i = 0; i < 6; i += plain ? 2 : 1) {
         const a = i * 1.05 + rand() * 0.4;
         const [x, z] = [Math.cos(a), Math.sin(a)];
-        tri([-z * 0.025, 0, x * 0.025], [z * 0.025, 0, -x * 0.025], [x * 0.2, 0.07 + rand() * 0.05, z * 0.2], [x * 0.3, 0.95, z * 0.3], leaf);
+        tri([-z * leafy, 0, x * leafy], [z * leafy, 0, -x * leafy], [x * 0.2, 0.07 + rand() * 0.05, z * 0.2], [x * 0.3, 0.95, z * 0.3], leaf);
     }
     const heads = 3 + Math.floor(rand() * 3);
     for (let h = 0; h < heads; h += 1) {
@@ -337,6 +340,7 @@ export function desertFlowerGeometry(seed) {
             const p = (turn, r, lift) => [top[0] + Math.cos(b + turn) * r, top[1] + lift, top[2] + Math.sin(b + turn) * r];
             c.set('#ffffff').multiplyScalar(0.82 + rand() * 0.18);
             const n = [Math.cos(b) * 0.3, 0.92, Math.sin(b) * 0.3];
+            if (plain) { tri(top, p(-0.5, 0.083, 0.018), p(0.5, 0.083, 0.018), n, c); continue; }
             tri(top, p(-0.52, 0.066, 0.02), p(0, 0.088, 0.016), n, c);
             tri(top, p(0, 0.088, 0.016), p(0.52, 0.066, 0.02), n, c);
         }

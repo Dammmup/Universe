@@ -16,6 +16,7 @@ import {
 import { HUD_LAYER, optics } from '../../lib/optics';
 import { closeGate, frame, passGate } from '../../lib/frame';
 import { shadowTurn } from '../../lib/mirror';
+import { weldScene } from '../../lib/weld';
 
 const METER = 64;
 
@@ -239,6 +240,8 @@ function Lens({
         // шейдеры тем временем строит драйвер, не останавливая страницу
         const open = passGate({
             compile: () => {
+                // Пока слой за вуалью и ни разу не нарисован, сшиваем его формы
+                weldScene(scene);
                 gl.setRenderTarget(rig.scene);
                 const materials = gl.compile(scene, camera);
                 gl.setRenderTarget(null);

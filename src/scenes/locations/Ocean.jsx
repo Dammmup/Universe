@@ -299,7 +299,7 @@ export function Ocean() {
     const leaf = useVertexMaterial({ roughness: 0.62, side: THREE.DoubleSide }, { sway: 2.2 });
     useEffect(() => () => [...Object.values(materials), leaf].forEach((m) => m.dispose()), [materials, leaf]);
 
-    const bed = useMemo(() => seabedGeometry(low ? 170 : 300), [low]);
+    const bed = useMemo(() => seabedGeometry(low ? 192 : 320), [low]);
     const corals = useMemo(() => coralGeometries(), []);
     const plainCorals = useMemo(() => coralGeometries(true), []);
     const palms = useMemo(() => [1, 2, 3].map((seed) => palmGeometry(seed, low ? 10 : 18)), [low]);
