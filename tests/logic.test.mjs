@@ -36,6 +36,7 @@ before(async () => {
         alpine: await load('/src/lib/alpineForms.js'),
         boreal: await load('/src/lib/borealForms.js'),
         jungle: await load('/src/lib/jungleForms.js'),
+        leaves: await load('/src/lib/leafForms.js'),
         dunes: await load('/src/lib/duneForms.js'),
         tokyo: await load('/src/lib/tokyoForms.js'),
         kana: await load('/src/lib/kana.js'),
@@ -549,7 +550,7 @@ test('Джунгли: формы без пустых вершин', () => {
     const j = mods.jungle;
     const forms = [
         j.wildsGeometry(40), ...[0, 0.5, 1].map((d) => j.canopyGeometry(1, d)), j.kapokGeometry(0), j.kapokGeometry(1), j.acaiGeometry(1, 0), j.acaiGeometry(1, 1),
-        j.fernGeometry(1), j.broadleafGeometry(1, true), j.broadleafGeometry(2, false), j.thicketGeometry(1, 1), j.curtainGeometry(1), j.lianaGeometry(), j.lilypadGeometry(),
+        j.fernGeometry(1), j.broadleafGeometry(1, true), j.broadleafGeometry(2, false), j.thicketGeometry(1, 1), j.curtainGeometry(1), j.lianaGeometry(), j.lilypadGeometry(), j.nearTree(1), j.nearThicket(4), j.inBark(mods.boreal.logGeometry()),
         j.bloomGeometry([[5, 0.3, 0.5, '#ffffff']]), j.jaguarGeometry(), j.capybaraGeometry(), j.caimanGeometry(), j.macawGeometry(true),
     ];
     forms.forEach((geo) => {
@@ -557,6 +558,45 @@ test('Джунгли: формы без пустых вершин', () => {
             assert.ok(geo.attributes[name].array.every(Number.isFinite), `${geo.type}: NaN в ${name}`);
         });
     });
+});
+
+test('Лист-атлас: клетки не налезают друг на друга, карточки крон берут листья из своих клеток', () => {
+    const { ATLAS, CELLS, leafSheet, leafUv, paddleEdge } = mods.leaves;
+    const taken = new Set();
+    Object.entries(CELLS).forEach(([name, [col, row, w, h]]) => {
+        for (let x = col; x < col + w; x += 1) for (let y = row; y < row + h; y += 1) {
+            assert.ok(x < ATLAS.cols && y < ATLAS.rows && !taken.has(`${x},${y}`), `клетка ${name} наехала на соседа`);
+            taken.add(`${x},${y}`);
+        }
+        const [[u0, v0], [u1, v1]] = [leafUv(name, 0, 0), leafUv(name, 1, 1)];
+        assert.ok(u0 > col / 8 && u1 < (col + w) / 8 && v0 > row / 4 && v1 < (row + h) / 4, `${name}: место вне клетки`);
+    });
+    assert.ok(paddleEdge(0.5) > 0.7 && paddleEdge(1) < 0.2, 'весло не сходится к кончику');
+    [true, false].forEach((fine) => {
+        const sheet = leafSheet(fine);
+        Object.entries(sheet.attributes).forEach(([name, a]) => assert.ok(a.array.every(Number.isFinite), `NaN в ${name}`));
+        // В каждой клетке что-то растёт
+        const cells = new Set(Array.from({ length: sheet.attributes.aCell.count }, (_, i) => `${sheet.attributes.aCell.getX(i)},${sheet.attributes.aCell.getY(i)}`));
+        assert.equal(cells.size, Object.keys(CELLS).length);
+        assert.ok(sheet.index.count / 3 < 90000, `атлас тяжёлый: ${sheet.index.count / 3}`);
+    });
+    // Кора, ветка или большой лист, место всегда внутри атласа; вблизи дороже, чем вдали
+    const j = mods.jungle;
+    const [near, mid, far] = [1, 0.5, 0].map((d) => j.canopyGeometry(1, d));
+    [near, mid, far, j.kapokGeometry(1), j.fernGeometry(1), j.broadleafGeometry(1, true), j.broadleafGeometry(3, false), j.curtainGeometry(1), j.acaiGeometry(1, 1)].forEach((g) => {
+        const { aLeaf } = g.attributes;
+        for (let i = 0; i < aLeaf.count; i += 1) {
+            const kind = aLeaf.getZ(i);
+            assert.ok(kind === 0 || (kind >= 1 && kind < 3), `вид ${kind}`);
+            if (kind) assert.ok(aLeaf.getX(i) > 0 && aLeaf.getX(i) < 1 && aLeaf.getY(i) > 0 && aLeaf.getY(i) < 1, 'лист мимо атласа');
+        }
+    });
+    const size = (g) => g.attributes.position.count / 3;
+    assert.ok(size(near) > size(mid) && size(mid) > size(far) && size(near) < 1300, `дерево ${size(near)}/${size(mid)}/${size(far)}`);
+    // Свет под пологом: у земли темно, над кронами светло
+    const { light } = j.wildsTexture(j.plantWilds({ step: 6 }), 64).userData;
+    const tree = j.plantWilds({ step: 6 }).find((t) => t.kind === 'tree' && t.k > 0.8);
+    assert.ok(light(tree.x, tree.y + 0.3, tree.z) < 0.7 && light(tree.x, tree.y + 14, tree.z) > 0.95);
 });
 
 test('Мягкие тени подходят к установленной three', () => {

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, noise2 } from './noise';
+import { withLite } from './detail';
 import { grower, spreadGround, unit } from './foliage';
 import { seededRandom } from './geo';
+import { leafUv, paddleEdge } from './leafForms';
 import { sculptor } from './sculpt';
 
 /** Формы джунглей: река, ярусы леса, сейба, пальмы, лианы, звери. */
@@ -74,7 +76,8 @@ export function plantWilds({ step = 3.3 } = {}) {
             const edge = 1 - ramp(-0.16, -0.6, w);
             const palm = v < 0.1 + edge * 0.16;
             const giant = !palm && u > 0.955 && w < -0.5;
-            const k = palm ? 0.75 + u * 0.55 : (giant ? 1.5 + v * 0.35 : 0.72 + u * 0.42 - edge * 0.12);
+            // Каждое восьмое дерево обгоняет соседей: верх полога — не стриженая изгородь
+            const k = palm ? 0.75 + u * 0.55 : (giant ? 1.5 + v * 0.35 : 0.72 + u * 0.4 - edge * 0.12 + (u > 0.83 ? 0.24 : 0));
             trees.push({ x: px, y: wildsHeight(px, pz) - 0.12, z: pz, k, r, u, v, kind: palm ? 'palm' : 'tree', giant, cut: cutAt(px, pz) });
             // Подрост: низкие деревья закрывают просветы между стволами
             if (z < -70 || edge < 0.02) continue;
@@ -122,6 +125,15 @@ export function wildsTexture(trees, n = 320) {
         data[i * 4 + 3] = half(ramp(1, 6, top[i] - ground[i]));
     }
     const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
+    /** Сколько неба видно с высоты y: под пологом темно, над кронами светло. */
+    tex.userData = {
+        light(x, y, z) {
+            const i = Math.min(n - 1, Math.max(0, Math.floor(((x - cx) / size + 0.5) * n)));
+            const j = Math.min(n - 1, Math.max(0, Math.floor(((z - cz) / size + 0.5) * n)));
+            const [low, high] = [ground[j * n + i], top[j * n + i]];
+            return mix(1, mix(0.32, 1, ramp(low + 0.5, Math.max(high, low + 3), y + 0.6)), ramp(1, 6, high - low));
+        },
+    };
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
@@ -143,40 +155,101 @@ export function strewWilds(seed, count, [x0, x1, z0, z1], gap, accept) {
 }
 
 // ─── Растения ───────────────────────────────────────────────────────────────
-// Вид в aLeaf.z: 0 — кора, 1 — ветка с листьями, 2 — перистая вайя,
-// 3 — цельный широкий лист, 4 — тёмная сердцевина кроны.
+// aLeaf: место в лист-атласе (lib/leafForms.js) и вид — 0 кора, от 1 ветка
+// кроны, от 2 большой лист у земли; дробная часть — трепет на ветру.
 
-/** Комок кроны: тёмная сердцевина и ветки с листьями вокруг неё. */
-function lobe(g, rand, [x, y, z], [rx, ry, rz], cards, size, detail) {
-    const core = new THREE.IcosahedronGeometry(1, detail);
-    const pos = core.attributes.position;
-    for (let i = 0; i < pos.count; i += 1) {
-        const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-        const k = 0.7 * (1 + noise2(p[0] * 2.3 + x, p[1] * 2.3 + p[2] * 2.1 + z, 4) * 0.28);
-        pos.setXYZ(i, x + p[0] * rx * k, y + p[1] * ry * k, z + p[2] * rz * k);
-        // Масса листьев круглая, без граней — и вершины у соседей общие
-        core.attributes.normal.setXYZ(i, ...unit([p[0] / rx, p[1] / ry, p[2] / rz]));
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Какие ветки у породы: чем торчит крона и чем закрыта изнутри. */
+const SPECIES = {
+    laurel: { twigs: ['laurel', 'laurel', 'feather'], mass: ['mass'] },
+    fig: { twigs: ['fig', 'fig', 'laurel'], mass: ['mass', 'spray'] },
+    feather: { twigs: ['feather', 'feather', 'laurel'], mass: ['spray'] },
+    kapok: { twigs: ['hand', 'hand', 'laurel'], mass: ['spray', 'mass'] },
+    cecropia: { twigs: ['umbrella', 'umbrella', 'fig'], mass: ['mass'] },
+};
+
+/**
+ * Карточка с веткой: base — черешок, axis — куда растёт, n — наружу кроны.
+ * bow — насколько выгнута, cuts — на сколько колен согнута.
+ */
+function sprig(g, name, { base, axis, side, n, long, wide, bow = 0.16, cuts = 1, tones, flip = false, kind = 1, loose = 0.9 }) {
+    const lift = unit(cross(side, axis));
+    const up = dot(lift, n) < 0 ? -1 : 1;
+    // Своя сторона карточки слышна в свете, но крона остаётся круглой
+    const face = unit(n.map((q, k) => q + lift[k] * up * 0.45));
+    g.sheet(Array.from({ length: cuts + 1 }, (_, i) => {
+        const t = i / cuts;
+        const out = bow * long * (4 * t * (1 - t) - 0.55 * t * t) * up;
+        return [-1, 1].map((s) => ({
+            p: base.map((q, k) => q + axis[k] * long * t + side[k] * wide * s + lift[k] * out),
+            n: face,
+            tone: mix(tones[0], tones[1], t),
+            leaf: [...leafUv(name, flip ? 0.5 - s / 2 : 0.5 + s / 2, t), kind + t * loose],
+        }));
+    }));
+}
+
+/** Тёмная середина купола: закрывает небо за ветками, сама из той же листвы. */
+function heart(g, rand, [x, y, z], [rx, ry, rz], k, tone) {
+    const ball = new THREE.IcosahedronGeometry(1, 0);
+    const pos = ball.attributes.position;
+    for (let i = 0; i < pos.count; i += 3) {
+        const [s, t] = [0.05 + rand() * 0.3, 0.05 + rand() * 0.3];
+        g.sheet([[0, 1], [2, 2]].map((row, r) => row.map((c, q) => {
+            const d = [pos.getX(i + c), pos.getY(i + c), pos.getZ(i + c)];
+            return { p: [x + d[0] * rx * k, y + d[1] * ry * k, z + d[2] * rz * k], n: d, tone: tone * mix(0.6, 1.1, d[1] * 0.5 + 0.5), leaf: [...leafUv('dense', s + (r ? 0.3 : q * 0.6), t + r * 0.6), 1] };
+        })));
     }
-    g.solid(core, 4, (_, h) => mix(0.35, 0.8, ramp(y - ry, y + ry, h)));
-    for (let i = 0; i < cards; i += 1) {
-        // Спираль по верхним двум третям кроны: снизу она пустая
-        const h = 1 - ((i + rand() * 0.7) / cards) * 1.45;
-        const a = i * 2.4 + rand() * 0.6;
-        const ring = Math.sqrt(Math.max(0, 1 - h * h));
-        const d = [Math.cos(a) * ring, h, Math.sin(a) * ring];
-        const at = [x + d[0] * rx * 0.95, y + d[1] * ry * 0.95, z + d[2] * rz * 0.95];
-        const n = unit([d[0], d[1] * 0.8 + 0.45, d[2]]);
-        // Ветка лежит на поверхности кроны, как черепица, концом вниз и наружу
-        const tilt = 0.25 + rand() * 0.5;
-        const wry = () => (rand() - 0.5) * 0.7;
-        const out = unit([Math.cos(a) * h + d[0] * tilt + wry(), -ring + d[1] * tilt + wry(), Math.sin(a) * h + d[2] * tilt + wry()]);
-        const side = unit([-Math.sin(a) + wry(), wry(), Math.cos(a) + wry()]);
-        const s = size * (0.75 + rand() * 0.5);
-        const corner = (p, q) => at.map((c, j) => c + (side[j] * p + out[j] * q) * s);
-        const deep = mix(0.55, 1.05, ramp(-0.5, 0.8, h));
-        const cell = i * 3.3 + x * 5;
-        g.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), n, [deep * 0.82, deep * 1.12], [cell, 0, 1], [cell + 1, 0, 1], [cell + 1, 1, 1], [cell, 1, 1]);
-    }
+}
+
+/**
+ * Крона из куполов. Снаружи — гроздья листвы черепицей, из них торчат живые
+ * ветки; что спряталось внутрь соседнего купола, не строится вовсе, а в щелях
+ * между куполами темно. Свет падает и по высоте: верх яркий, низ в тени.
+ */
+function crown(g, rand, lobes, { species = 'laurel', mass, twigs, size, cuts = 1, core = 0.6, floor = -0.55, kind = 1 }) {
+    const { twigs: outer, mass: inner } = SPECIES[species];
+    const low = Math.min(...lobes.map((l) => l.at[1] - l.r[1]));
+    const high = Math.max(...lobes.map((l) => l.at[1] + l.r[1]));
+    const mid = [0, 1, 2].map((k) => lobes.reduce((s, l) => s + l.at[k], 0) / lobes.length);
+    lobes.forEach((lobe, own) => {
+        if (core) heart(g, rand, lobe.at, lobe.r, core, 0.34);
+        const spin = rand() * 6.283;
+        [[mass, inner, 0.86, 1.18, true], [twigs, outer, 0.98, 1, false]].forEach(([count, cells, sink, grow, tile]) => {
+            for (let i = 0; i < count; i += 1) {
+                const h = mix(0.96, floor, (i + rand() * 0.8) / count);
+                const a = spin + i * 2.4 + (tile ? 0 : 1.3) + rand() * 0.6;
+                const ring = Math.sqrt(Math.max(0, 1 - h * h));
+                const d = [Math.cos(a) * ring, h, Math.sin(a) * ring];
+                const p = lobe.at.map((q, k) => q + d[k] * lobe.r[k] * sink);
+                // Насколько точка утонула в соседних куполах
+                let gap = 0;
+                let lost = false;
+                lobes.forEach((o, k) => {
+                    if (k === own) return;
+                    const far = Math.hypot(...p.map((q, c) => (q - o.at[c]) / o.r[c]));
+                    if (far < 0.7) lost = true;
+                    gap += Math.max(0, 1.3 - far);
+                });
+                if (lost) continue;
+                const out = unit(p.map((q, k) => q - mid[k]));
+                const n = unit(d.map((q, k) => q * 0.75 + out[k] * 0.45 + (k === 1 ? 0.22 : 0)));
+                const wry = (v) => (rand() - 0.5) * v;
+                // Черепица лежит по куполу, ветка торчит из него и клонится вниз
+                const jut = tile ? 0.12 + rand() * 0.25 : 0.45 + rand() * 0.55;
+                const axis = unit([Math.cos(a) * h * 0.8 + d[0] * jut + wry(0.6), -ring * 0.9 + d[1] * jut + 0.1 + wry(0.5), Math.sin(a) * h * 0.8 + d[2] * jut + wry(0.6)]);
+                const side = unit(cross(axis, unit(n.map((q) => q + wry(0.9)))));
+                const s = size * grow * (0.78 + rand() * 0.44);
+                const shade = mix(0.42, 1.1, ramp(low, high, p[1]) ** 0.8) * Math.exp(-gap * 0.75) * (0.82 + rand() * 0.36);
+                sprig(g, cells[Math.floor(rand() * cells.length)], {
+                    base: p.map((q, k) => q - axis[k] * s * (tile ? 1 : 0.62)), axis, side, n, long: s * 2, wide: s,
+                    cuts, tones: [shade * (tile ? 0.8 : 0.62), shade * 1.12], flip: rand() > 0.5, kind,
+                });
+            }
+        });
+    });
 }
 
 /**
@@ -186,24 +259,34 @@ function lobe(g, rand, [x, y, z], [rx, ry, rz], cards, size, detail) {
 export function canopyGeometry(seed, detail) {
     const rand = seededRandom(seed * 911);
     const g = grower();
-    const tall = 8.6;
-    const lean = [(rand() - 0.5) * 1.2, (rand() - 0.5) * 1.2];
+    const species = ['laurel', 'fig', 'feather', 'cecropia', 'laurel'][seed % 5];
+    const tall = 8.4;
+    const lean = [(rand() - 0.5) * 1.4, (rand() - 0.5) * 1.4];
     const trunk = (t) => [lean[0] * t * t, tall * t, lean[1] * t * t];
     const fine = detail === 1;
     const mid = detail > 0;
-    const cuts = mid ? (fine ? 5 : 3) : 1;
-    if (detail >= 0) g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.27, 0.11, i / cuts) + (i === 0 ? 0.12 : 0)), fine ? 8 : (mid ? 6 : 4), 0);
-    const lobes = fine ? 7 : (mid ? 5 : (detail < 0 ? 2 : 3));
-    for (let i = 0; i < lobes; i += 1) {
+    const spots = Array.from({ length: 7 }, (_, i) => {
         const a = i * 2.4 + rand();
-        const out = i === 0 ? 0 : 1.25 + rand() * 0.95;
-        const at = [lean[0] + Math.cos(a) * out, tall + 0.9 - out * 0.42 + rand() * 0.7, lean[1] + Math.sin(a) * out];
-        const r = (mid ? 1.35 : (detail < 0 ? 2.1 : 1.75)) * (0.8 + rand() * 0.45);
-        if (mid) g.tube([trunk(0.72 + rand() * 0.15), at], [0.09, 0.03], fine ? 4 : 3, 0);
-        lobe(g, rand, at, [r, r * 0.8, r], fine ? 36 : (mid ? 18 : (detail < 0 ? 9 : 10)), fine ? 0.55 : (mid ? 0.72 : (detail < 0 ? 1.2 : 1.0)), fine ? 1 : 0);
-    }
+        const out = i === 0 ? 0.2 : 1.3 + rand() * 1.15;
+        return { a, out, y: tall + 1.05 - out * 0.5 + rand() * 0.8, r: 1.15 + rand() * 0.7, bend: rand() };
+    });
+    const cuts = mid ? (fine ? 5 : 3) : 1;
+    // Внизу под пологом темно — ствол светлеет к кроне
+    if (detail >= 0) g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.25, 0.11, i / cuts) + (i === 0 ? 0.13 : 0)), fine ? 8 : (mid ? 6 : 4), 0, 0.62);
+    const few = detail < 0 ? 2 : (mid ? 7 : 3);
+    const swell = detail < 0 ? 1.55 : (mid ? 1 : 1.35);
+    const lobes = spots.slice(0, few).map(({ a, out, y, r }) => ({ at: [lean[0] + Math.cos(a) * out, y, lean[1] + Math.sin(a) * out], r: [r * swell, r * swell * 0.74, r * swell] }));
+    if (mid) lobes.forEach(({ at }, i) => g.tube([trunk(0.7 + spots[i].bend * 0.16), at], [0.085, 0.03], fine ? 4 : 3, 0, 0.7));
+    crown(g, rand, lobes, {
+        species, cuts: fine ? 2 : 1, core: mid ? 0.62 : 0,
+        mass: fine ? 11 : (mid ? 8 : 9), twigs: fine ? 15 : (mid ? 7 : 3),
+        size: fine ? 0.6 : (mid ? 0.72 : (detail < 0 ? 1.15 : 0.98)),
+    });
     return g.done();
 }
+
+/** Дерево у зрителя: в тени и в воде хватает того, что стоит за рекой. */
+export const nearTree = (seed) => withLite(canopyGeometry(seed, 1), canopyGeometry(seed, 0.5));
 
 /** Сейба: корни-доски, светлый гладкий ствол, крона зонтом выше полога. */
 export function kapokGeometry(detail) {
@@ -222,30 +305,42 @@ export function kapokGeometry(detail) {
         pos.setXYZ(i, Math.cos(a) * r, h - 0.2, Math.sin(a) * r);
     }
     body.computeVertexNormals();
-    g.solid(body, 0, (x, h, z) => mix(1.7, 1.15, Math.min(1, Math.hypot(x, z) - 0.4)) * (h < 0.3 ? 0.7 : 1));
-    for (let i = 0; i < 9; i += 1) {
+    g.solid(body, 0, (x, h, z) => mix(1.7, 1.15, Math.min(1, Math.hypot(x, z) - 0.4)) * (h < 0.3 ? 0.7 : 1) * 0.62);
+    const lobes = Array.from({ length: 13 }, (_, i) => {
         const a = i * 2.4 + rand() * 0.4;
-        const out = i === 0 ? 0.3 : 2.4 + rand() * 2.6;
-        const at = [Math.cos(a) * out, tall + 0.6 - out * 0.12 + rand() * 0.8, Math.sin(a) * out];
-        g.tube([[0, tall * 0.86, 0], [at[0] * 0.55, tall * 0.96, at[2] * 0.55], at], [0.26, 0.15, 0.05], detail ? 6 : 4, 0, 1.4);
-        const r = 1.9 + rand() * 0.7;
-        lobe(g, rand, at, [r, r * 0.5, r], detail ? 34 : 12, detail ? 0.62 : 1.0, detail ? 2 : 0);
-    }
+        const out = i === 0 ? 0.3 : 1.7 + rand() * 3.6;
+        const at = [Math.cos(a) * out, tall + 0.5 - out * 0.1 + rand() * 1.3, Math.sin(a) * out];
+        g.tube([[0, tall * 0.86, 0], [at[0] * 0.55, tall * 0.96, at[2] * 0.55], at], [0.26, 0.15, 0.05], detail ? 6 : 4, 0, 0.75);
+        const r = 1.35 + rand() * 0.85;
+        return { at, r: [r, r * 0.46, r] };
+    });
+    crown(g, rand, lobes, { species: 'kapok', mass: detail ? 12 : 6, twigs: detail ? 17 : 12, size: detail ? 0.62 : 0.8, cuts: detail ? 2 : 1, core: detail ? 0.6 : 0 });
     return g.done();
 }
 
-/** Вайя: изогнутая лента, листочки на ней вырезает шейдер. */
-function frond(g, from, dir, long, wide, rise, sag, cuts, tone) {
+/**
+ * Длинный лист желобком: вайя пальмы и папоротника, весло геликонии. wide —
+ * половина ширины, droop — насколько поникли края, back — где начинается
+ * пластинка (у сердцевидного листа доли заходят за черешок).
+ */
+function frond(g, name, { from, dir, long, wide, rise, sag, cuts, tone, fold = 0.28, kind = 1, across = 1, back = 0, roll = 0, edge = null }) {
     const spine = (t) => [from[0] + dir[0] * long * t * (1 - 0.12 * t), from[1] + long * (rise * t - sag * t * t), from[2] + dir[1] * long * t * (1 - 0.12 * t)];
-    for (let c = 0; c < cuts; c += 1) {
-        const [s0, s1] = [c / cuts, (c + 1) / cuts];
-        // Две половины листа приподняты над осью желобком
-        [-1, 1].forEach((side) => {
-            const edge = (s) => { const p = spine(s); return [p[0] - dir[1] * wide * side, p[1] + wide * 0.28, p[2] + dir[0] * wide * side]; };
-            const n = unit([dir[0] * 0.3 + dir[1] * side * 0.45, 0.85, dir[1] * 0.3 - dir[0] * side * 0.45]);
-            g.quad(spine(s0), edge(s0), edge(s1), spine(s1), n, [tone * mix(0.6, 1, s0), tone * mix(0.6, 1.05, s1)], [s0, 0, 2], [s0, side, 2], [s1, side, 2], [s1, 0, 2]);
+    const steps = Array.from({ length: cuts + 1 }, (_, i) => i / cuts);
+    g.sheet(steps.map((t) => {
+        const q = t - back;
+        const p = spine(q);
+        const slope = rise - 2 * sag * q;
+        const up = unit([-dir[0] * slope, 1, -dir[1] * slope]);
+        const side = unit([-dir[1] * Math.cos(roll), Math.sin(roll), dir[0] * Math.cos(roll)]);
+        return Array.from({ length: across * 2 + 1 }, (_, j) => {
+            const s = (j / across - 1) * (edge ? edge(t) : 1);
+            const m = Math.abs(s);
+            // Две половины приподняты желобком, края загнуты вниз
+            const lift = wide * (fold * m * 2 - fold * 1.1 * m * m);
+            const n = unit(up.map((v, k) => v - side[k] * s * fold * (1.2 - 1.6 * m) + (k === 1 ? 0.12 : 0)));
+            return { p: p.map((v, k) => v + side[k] * s * wide + up[k] * lift), n, tone: tone * mix(0.62, 1.04, t), leaf: [...leafUv(name, 0.5 + s / 2, t), kind + t * 0.9] };
         });
-    }
+    }));
 }
 
 /** Пальма асаи: тонкий высокий ствол и шапка дугой. */
@@ -256,90 +351,107 @@ export function acaiGeometry(seed, detail) {
     const lean = [(rand() - 0.5) * 1.5, (rand() - 0.5) * 1.5];
     const cuts = detail ? 7 : 2;
     const at = (t) => [lean[0] * t * t, tall * t, lean[1] * t * t];
-    g.tube(Array.from({ length: cuts + 1 }, (_, i) => at(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.13, 0.075, i / cuts)), detail ? 7 : 4, 0, 1.5);
-    const count = detail ? 13 : 8;
+    g.tube(Array.from({ length: cuts + 1 }, (_, i) => at(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.13, 0.075, i / cuts)), detail ? 7 : 4, 0, 0.8);
+    const count = detail ? 15 : 9;
     for (let i = 0; i < count; i += 1) {
         const a = i * 2.4 + rand() * 0.3;
         const t = i / count;
-        frond(g, at(1), [Math.cos(a), Math.sin(a)], 2.3 + rand() * 0.6, detail ? 0.5 : 0.62, mix(1.0, 0.1, t), mix(0.95, 0.75, t), detail ? 6 : 3, 0.8 + rand() * 0.3);
+        frond(g, 'palm', { from: at(1), dir: [Math.cos(a), Math.sin(a)], long: 2.5 + rand() * 0.6, wide: 0.72, rise: mix(1.05, 0.05, t), sag: mix(0.95, 0.72, t), cuts: detail ? 6 : 3, tone: mix(1.1, 0.62, t) * (0.85 + rand() * 0.3), fold: -0.35, roll: (rand() - 0.5) * 0.5 });
     }
     return g.done();
 }
 
 /** Папоротник: розетка вай у земли. */
-export function fernGeometry(seed, count = 9) {
+export function fernGeometry(seed, count = 10) {
     const rand = seededRandom(seed * 313);
     const g = grower();
     for (let i = 0; i < count; i += 1) {
         const a = i * 2.4 + rand() * 0.4;
-        frond(g, [0, 0.03, 0], [Math.cos(a), Math.sin(a)], 0.85 + rand() * 0.35, 0.16, 0.85 + rand() * 0.4, 0.95, 5, 0.75 + rand() * 0.35);
+        frond(g, 'fern', { from: [0, 0.03, 0], dir: [Math.cos(a), Math.sin(a)], long: 0.95 + rand() * 0.4, wide: 0.17, rise: 0.85 + rand() * 0.4, sag: 0.95, cuts: 5, tone: 0.75 + rand() * 0.35, fold: -0.2, roll: (rand() - 0.5) * 0.4 });
     }
     return g.done();
 }
 
-/** Цельные листья на черешках: филодендрон (широкий) и геликония (вёсла). */
+/** Большие листья на черешках: монстера с филодендроном и геликония (вёсла). */
 export function broadleafGeometry(seed, tall) {
     const rand = seededRandom(seed * 197);
     const g = grower();
-    const count = tall ? 7 : 11;
+    const count = tall ? 8 : 12;
     for (let i = 0; i < count; i += 1) {
         const a = i * 2.4 + rand() * 0.5;
         const dir = [Math.cos(a), Math.sin(a)];
-        const stem = tall ? 0.9 + rand() * 0.9 : 0.35 + rand() * 0.65;
+        const stem = tall ? 0.9 + rand() * 0.9 : 0.35 + rand() * 0.7;
         const lean = tall ? 0.22 : 0.62;
-        const base = [dir[0] * stem * lean, stem * (tall ? 1 : 0.8), dir[1] * stem * lean];
-        g.tube([[0, 0, 0], base], [0.028, 0.014], 4, 0, 1.6);
-        const long = tall ? 1.25 + rand() * 0.5 : 0.62 + rand() * 0.3;
-        const wide = tall ? 0.24 : 0.27 + rand() * 0.08;
-        const rise = tall ? 0.75 : 0.18;
-        const sag = tall ? 0.62 : 0.75;
-        const cuts = 6;
+        const tip = [dir[0] * stem * lean, stem * (tall ? 1 : 0.8), dir[1] * stem * lean];
+        const knee = [tip[0] * 0.36, tip[1] * 0.6, tip[2] * 0.36];
+        g.tube([[0, 0, 0], knee, tip], [0.026, 0.018, 0.012], 5, 0, 0.7);
         const tone = 0.72 + rand() * 0.4;
-        const spine = (t) => [base[0] + dir[0] * long * t, base[1] + long * (rise * t - sag * t * t), base[2] + dir[1] * long * t];
-        for (let c = 0; c < cuts; c += 1) {
-            const [s0, s1] = [c / cuts, (c + 1) / cuts];
-            [-1, 1].forEach((side) => {
-                const edge = (s) => { const p = spine(s); return [p[0] - dir[1] * wide * side, p[1] + wide * 0.3, p[2] + dir[0] * wide * side]; };
-                const n = unit([dir[0] * 0.35 * s0 + dir[1] * side * 0.4, 0.9, dir[1] * 0.35 * s0 - dir[0] * side * 0.4]);
-                g.quad(spine(s0), edge(s0), edge(s1), spine(s1), n, [tone, tone], [s0, 0, 3], [s0, side, 3], [s1, side, 3], [s1, 0, 3]);
-            });
+        if (tall) {
+            frond(g, 'paddle', { from: tip, dir, long: 1.35 + rand() * 0.5, wide: 0.2 + rand() * 0.03, rise: 0.75, sag: 0.62, cuts: 15, across: 2, tone, fold: 0.42, kind: 2, back: 0.03, edge: paddleEdge, roll: (rand() - 0.5) * 0.7 });
+        } else {
+            const long = 0.66 + rand() * 0.34;
+            // Пластинка висит почти отвесно, лицом наружу
+            frond(g, (i + seed) % 3 ? 'heart' : 'monstera', { from: tip, dir, long, wide: long * 0.5, rise: 0.12, sag: 0.8, cuts: 6, across: 2, tone, fold: 0.3, kind: 2, back: 0.17, roll: (rand() - 0.5) * 0.9 });
         }
     }
     return g.done();
 }
 
-/** Опушка: куст, стеной закрывающий низ леса. detail: 1, 0.5 — те же листья на простой сердцевине, 0. */
+/** Опушка: куст, стеной закрывающий низ леса. detail: 1 — рядом, 0.5 — поодаль, 0 — вдали. */
 export function thicketGeometry(seed, detail) {
     const rand = seededRandom(seed * 1213);
     const g = grower();
-    for (let i = 0; i < 3; i += 1) {
+    const lobes = Array.from({ length: 3 }, (_, i) => {
         const a = i * 2.1 + rand();
-        const r = 0.8 + rand() * 0.4;
-        lobe(g, rand, [Math.cos(a) * 0.75, 0.6 + rand() * 0.75, Math.sin(a) * 0.75], [r, r * 0.85, r], detail ? 20 : 9, detail ? 0.42 : 0.62, detail === 1 ? 1 : 0);
-    }
+        const r = 0.75 + rand() * 0.45;
+        return { at: [Math.cos(a) * 0.75, 0.55 + rand() * 0.75, Math.sin(a) * 0.75], r: [r, r * 0.85, r] };
+    });
+    crown(g, rand, lobes, {
+        species: ['cecropia', 'fig', 'laurel', 'feather'][seed % 4], cuts: detail === 1 ? 2 : 1, core: detail ? 0.6 : 0.5,
+        mass: detail === 1 ? 8 : (detail ? 6 : 5), twigs: detail === 1 ? 13 : (detail ? 8 : 4), size: detail === 1 ? 0.44 : (detail ? 0.5 : 0.6), floor: -0.35,
+    });
     return g.done();
 }
+
+/** Куст на берегу: в воде хватает той же формы попроще. */
+export const nearThicket = (seed) => withLite(thicketGeometry(seed, 1), thicketGeometry(seed, 0.5));
 
 /** Занавес лиан: плети с листьями, свисающие с опушки до воды. */
 export function curtainGeometry(seed) {
     const rand = seededRandom(seed * 389);
     const g = grower();
-    for (let i = 0; i < 9; i += 1) {
-        const x = (i - 4) * 0.42 + (rand() - 0.5) * 0.3;
-        const z = (rand() - 0.5) * 0.7;
-        const long = 2.6 + rand() * 3;
-        const cuts = Math.round(long / 0.55);
-        for (let c = 0; c < cuts; c += 1) {
-            const y = -c * 0.55;
-            const s = 0.36 * (1 - (c / cuts) * 0.45);
-            const a = rand() * 6.283;
-            const d = [Math.cos(a) * s, Math.sin(a) * s];
-            const cell = i * 2.7 + c * 1.3;
-            const tone = mix(1.05, 0.7, c / cuts);
-            g.quad([x - d[0], y - 0.62, z - d[1]], [x + d[0], y - 0.62, z + d[1]], [x + d[0], y + 0.1, z + d[1]], [x - d[0], y + 0.1, z - d[1]], unit([rand() - 0.5, 0.5, 0.8]), [tone * 0.85, tone], [cell, 0, 1], [cell + 1, 0, 1], [cell + 1, 1, 1], [cell, 1, 1]);
+    for (let i = 0; i < 12; i += 1) {
+        const x = (i - 5.5) * 0.34 + (rand() - 0.5) * 0.3;
+        const z = (rand() - 0.5) * 0.9;
+        const name = rand() > 0.4 ? 'vine' : 'creeper';
+        const wide = name === 'vine' ? 0.27 : 0.34;
+        const long = wide * 8;
+        const end = -(2.4 + rand() * 3.4);
+        const a = (rand() - 0.5) * 2.2;
+        const side = [Math.cos(a), 0, Math.sin(a)];
+        const n = unit([rand() - 0.5, 0.45, 0.8]);
+        // Плеть складывается от кончика вверх, лишнее прячется в кроне
+        for (let y = end; y < 0; y += long * 0.98) {
+            const tones = [mix(0.95, 0.55, Math.min(1, -y / 5.5)), mix(1, 0.6, Math.min(1, -(y + long) / 5.5))];
+            sprig(g, name, { base: [x, y, z], axis: [0, 1, 0], side, n, long, wide, bow: 0, tones, flip: rand() > 0.5, loose: 0.25 });
         }
     }
     return g.done();
+}
+
+/** Одевает готовую форму в кору джунглей: лежачий ствол сверху зарастёт мхом. */
+export function inBark(geometry) {
+    const { position, normal } = geometry.attributes;
+    const [leaf, color] = [new Float32Array(position.count * 3), new Float32Array(position.count * 3)];
+    for (let i = 0; i < position.count; i += 1) {
+        const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+        leaf.set([Math.atan2(z, y) / 6.283, x * 2, 0.25], i * 3);
+        // Снизу ствол мокрый и тёмный
+        color.fill(mix(0.34, 0.8, ramp(-0.9, 0.7, normal.getY(i))), i * 3, i * 3 + 3);
+    }
+    geometry.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    return geometry;
 }
 
 /** Главная лиана: откуда, куда, провис. На ней сидят ара. */
@@ -359,7 +471,7 @@ export function lianaGeometry() {
             const twist = Math.sin(t * 19 + sag) * 0.07;
             return [mix(a[0], b[0], t) + twist, mix(a[1], b[1], t) - sag * 4 * t * (1 - t), mix(a[2], b[2], t) + Math.cos(t * 17) * 0.07];
         });
-        g.tube(pts, pts.map(() => r * (0.85 + rand() * 0.3)), 6, 0, 1.1);
+        g.tube(pts, pts.map(() => r * (0.85 + rand() * 0.3)), 6, 0, 0.7);
     };
     const { x, z } = KAPOK;
     rope(...SWING, 0.055);

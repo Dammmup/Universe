@@ -30,6 +30,15 @@ export function grower() {
             push(a, n, tones[0], la); push(b, n, tones[0], lb); push(c, n, tones[1], lc);
             push(a, n, tones[0], la); push(c, n, tones[1], lc); push(d, n, tones[1], ld);
         },
+        /** Гладкий лоскут: ряды точек { p, n, tone, leaf }, у соседних клеток они общие. */
+        sheet(rows) {
+            for (let i = 0; i < rows.length - 1; i += 1) {
+                for (let j = 0; j < rows[i].length - 1; j += 1) {
+                    const [a, b, c, d] = [rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]];
+                    [a, b, c, a, c, d].forEach((v) => push(v.p, v.n, v.tone, v.leaf));
+                }
+            }
+        },
         /** Ствол или сук: сужающаяся труба. kind 0 — кора, 3 — береста. */
         tube(points, radii, sides, kind, tone = 1) {
             for (let i = 0; i < points.length - 1; i += 1) {
