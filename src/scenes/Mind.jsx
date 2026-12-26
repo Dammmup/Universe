@@ -38,7 +38,7 @@ export default function Mind() {
     // «Меньше движения»: кадр не трясётся ни в гневе, ни в стрессе
     const calm = useStore((s) => s.calm);
     const low = useStore((s) => s.quality) === 'low';
-    const model = useMindModel(low);
+    const model = useMindModel(low ? 'lo' : 'full');
     const tall = useThree((s) => s.size.height > s.size.width);
 
     // Режим живёт дольше карточки: закрыли окно — сеть остаётся в состоянии

@@ -286,8 +286,9 @@ export function flowerGeometry() {
 }
 
 /** Валун: сколотая глыба, а не шар. */
-export function boulderGeometry(seed) {
-    const geo = new THREE.IcosahedronGeometry(0.6, 5);
+/** detail 5 — валун на переднем плане, 2 — камешек вдали. */
+export function boulderGeometry(seed, detail = 5) {
+    const geo = new THREE.IcosahedronGeometry(0.6, detail);
     const rand = seededRandom(seed * 919);
     const cuts = Array.from({ length: 9 }, () => {
         const v = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();

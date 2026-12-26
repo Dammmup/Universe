@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { FIBER, neurons, tracts } from '../data/mindPlan';
 import { grainTexture } from './grain';
 import { mergeParts } from './mergeParts';
+import { modelStore } from './modelStore';
 import { readSolids } from './solids';
 
 const SHELL = ['cortex', 'bell', 'stem'];
@@ -51,16 +51,34 @@ export function fiberData(fibers, cells) {
     return { position, ahead, strand, ends, index };
 }
 
-const pending = {}; const ready = {};
 const strands = new Map();
 
-/** Проводящие пути: share — доля волокон, слабому устройству хватает части. */
-export function fiberGeometry(share) {
-    if (!strands.has(share)) {
-        const d = fiberData(tracts(share), neurons());
-        strands.set(share, geometry({ position: [d.position, 3], aAhead: [d.ahead, 3], aStrand: [d.strand, 4], aEnds: [d.ends, 2] }, d.index));
+/** Те же волокна, но звеном через step точек: index на вершины fiberData. */
+export function longLinks(fibers, step) {
+    const stops = [...Array(Math.ceil((FIBER - 1) / step)).keys()].map((i) => i * step).concat(FIBER - 1); const index = new Uint32Array(fibers * (stops.length - 1) * 6);
+    for (let f = 0, t = 0; f < fibers; f += 1) {
+        for (let i = 1; i < stops.length; i += 1, t += 6) { const [q, r] = [stops[i - 1], stops[i]].map((s) => (f * FIBER + s) * 2); index.set([q, q + 1, r, r, q + 1, r + 1], t); }
     }
-    return strands.get(share);
+    return index;
+}
+
+/**
+ * Проводящие пути: share — доля волокон, слабому устройству хватает части;
+ * step — длина звена: у мозга величиной с ладонь изгибы мельче точки.
+ */
+export function fiberGeometry(share, step = 1) {
+    const key = `${share}/${step}`;
+    if (!strands.has(key)) {
+        if (step > 1) {
+            const { attributes } = fiberGeometry(share); const g = new THREE.BufferGeometry();
+            Object.entries(attributes).forEach(([name, a]) => g.setAttribute(name, a));
+            strands.set(key, g.setIndex(new THREE.BufferAttribute(longLinks(attributes.position.count / (FIBER * 2), step), 1)));
+        } else {
+            const d = fiberData(tracts(share), neurons());
+            strands.set(key, geometry({ position: [d.position, 3], aAhead: [d.ahead, 3], aStrand: [d.strand, 4], aEnds: [d.ends, 2] }, d.index));
+        }
+    }
+    return strands.get(key);
 }
 
 function dress(buffer) {
@@ -74,30 +92,5 @@ function dress(buffer) {
     };
 }
 
-/**
- * Загружает мозг. Повторные вызовы получают то же самое. light — облегчённая
- * копия (scripts/lighten.mjs): для лёгкого режима и миров «Итога».
- */
-export function requestMind(light = false) {
-    const file = light ? 'mind-lo' : 'mind';
-    if (!pending[file]) {
-        pending[file] = fetch(`/models/${file}.bin`).then((r) => { if (!r.ok) throw new Error(`Мозг не загрузился — ответ ${r.status}`); return r.arrayBuffer(); })
-            // Зерно считается здесь же: к приходу зрителя готово и оно
-            .then((buffer) => { grainTexture(); ready[file] = dress(buffer); return ready[file]; })
-            // Сеть могла оборваться: следующий приход попробует снова
-            .catch((error) => { delete pending[file]; throw error; });
-    }
-    return pending[file];
-}
-
-/** Мозг или null, пока грузится; ошибку ловит SceneBoundary. */
-export function useMindModel(light = false) {
-    const [state, setState] = useState(() => ({ value: ready[light ? 'mind-lo' : 'mind'] ?? null, error: null }));
-    useEffect(() => {
-        let alive = true;
-        requestMind(light).then((value) => { if (alive) setState({ value, error: null }); }, (error) => { if (alive) setState({ value: null, error }); });
-        return () => { alive = false; };
-    }, [light]);
-    if (state.error) throw state.error;
-    return state.value;
-}
+/** Мозг в трёх подробностях. Зерно считается заодно: к приходу зрителя готово и оно. */
+export const [requestMind, useMindModel] = modelStore('mind', 'Мозг не загрузился', (buffer) => { grainTexture(); return dress(buffer); });

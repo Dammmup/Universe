@@ -7,7 +7,9 @@ import { useStore } from '../../store';
 import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
 import { locationById } from '../../data/locations';
-import { createSieve, mirror } from '../../lib/inView';
+import { DETAIL, byDetail, tilesOf } from '../../lib/detail';
+import { createSieve } from '../../lib/inView';
+import { bandOf, mirror } from '../../lib/mirror';
 import { circleSprite } from '../../lib/sprites';
 import { seededRandom } from '../../lib/geo';
 import { setSun } from '../../lib/optics';
@@ -37,9 +39,12 @@ const smooth = (a, b, v) => {
  */
 export const useReversed = (id) => useStore((s) => isEffectivelyReversed(s.reversedFactors, id));
 
-/** Сообщает наборам, где зеркало: что видно в отражении, отсеивать нельзя. */
-export function useMirror(mesh, on) {
-    useFrame(() => { mirror.y = on && mesh.visible ? mesh.position.y : null; });
+/** Сообщает, где зеркало и какую полосу кадра занимает вода box = [x0, x1, z0, z1]. */
+export function useMirror(mesh, on, box) {
+    useFrame(({ camera }) => {
+        mirror.y = on && mesh.visible ? mesh.position.y : null;
+        if (mirror.y !== null) bandOf(camera, box, mirror.y, mirror.band);
+    });
     useEffect(() => () => { mirror.y = null; }, []);
 }
 
@@ -432,9 +437,14 @@ export function InstancedSet({
     }), eye), [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const progress = useRef({ b: blend, h: hidden ? 1 : 0, dirty: true });
-    // Что за краем кадра и не бросает тени, не нужно никому (lib/inView.js)
+    // Кадру нужно то, что в кадре, зеркалу — что в нём отразится, теням — всё (lib/inView.js)
     const shadows = useStore((s) => s.quality !== 'low') && castShadow;
-    const sieve = useMemo(() => (shadows || onClick ? null : createSieve(prepared.length)), [prepared, shadows]); // eslint-disable-line react-hooks/exhaustive-deps
+    const sieve = useMemo(() => (onClick ? null : createSieve(prepared.length)), [prepared]); // eslint-disable-line react-hooks/exhaustive-deps
+    const passes = useMemo(() => (sieve ? {
+        onBeforeRender(_gl, _scene, camera) { this.count = camera.userData.mirror ? sieve.wet : sieve.seen; },
+        onBeforeShadow() { this.count = sieve.all; },
+    } : {}), [sieve]);
+    useEffect(() => { if (sieve) sieve.dirty = true; }, [sieve, shadows]);
 
     const write = () => {
         const mesh = ref.current;
@@ -505,7 +515,8 @@ export function InstancedSet({
         }
         const mesh = ref.current;
         if (!sieve || !mesh?.visible || !sieve.stale(camera, mesh.matrixWorld)) return;
-        mesh.count = sieve.sift(camera, mesh.matrixWorld, mesh.instanceMatrix.array, mesh.instanceColor.array);
+        sieve.sift(camera, mesh.matrixWorld, mesh.instanceMatrix.array, mesh.instanceColor.array, shadows);
+        mesh.count = Math.max(1, sieve.all);
         mesh.instanceMatrix.needsUpdate = true;
         mesh.instanceColor.needsUpdate = true;
     });
@@ -521,8 +532,35 @@ export function InstancedSet({
             raycast={onClick ? undefined : () => null}
             onClick={onClick}
             frustumCulled={false}
+            {...passes}
         />
     );
+}
+
+/**
+ * Набор, где мелкое на экране рисуется простой формой lite: у камешка в пять
+ * точек семьсот треугольников никто не увидит. Остальное — как у InstancedSet.
+ */
+export function DetailedSet({ geometry, lite, items, ...rest }) {
+    const eye = useStore((s) => locationById(s.location)?.shot.pos);
+    const low = useStore((s) => s.quality === 'low');
+    const [close, far] = useMemo(() => {
+        geometry.computeBoundingSphere();
+        return eye ? byDetail(items, eye, geometry.boundingSphere.radius, low ? DETAIL.low : DETAIL.high) : [items, []];
+    }, [items, geometry, low]); // eslint-disable-line react-hooks/exhaustive-deps -- место при жизни набора не меняется
+    return (
+        <>
+            {close.length > 0 && <InstancedSet geometry={geometry} items={close} {...rest} />}
+            {far.length > 0 && <InstancedSet geometry={lite} items={far} {...rest} />}
+        </>
+    );
+}
+
+/** Земля места плитками: что за спиной и за краем кадра, не рисуется — и в зеркале тоже. lift — атрибут, на который шейдер умеет её поднять. */
+export function Ground({ geometry, material, tiles = 4, lift, ...rest }) {
+    const parts = useMemo(() => tilesOf(geometry, { n: tiles, lift }), [geometry, tiles, lift]);
+    useEffect(() => () => parts.forEach((g) => g.dispose()), [parts]);
+    return parts.map((g) => <mesh key={g.uuid} geometry={g} material={material} renderOrder={ORDER.ground} raycast={() => null} {...rest} />);
 }
 
 // ─── Частицы ────────────────────────────────────────────────────────────────

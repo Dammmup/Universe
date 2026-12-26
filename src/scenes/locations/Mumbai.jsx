@@ -63,7 +63,7 @@ import {
     trainGeometry,
     wardGeometry,
 } from '../../lib/mumbaiForms';
-import { Atmosphere, Comes, Flock, GlowLight, InstancedSet, Marker, ORDER, Rain, seededRandom, useReversed } from './kit';
+import { Atmosphere, Comes, Flock, GlowLight, Ground, InstancedSet, Marker, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -454,7 +454,7 @@ export function Mumbai() {
             <SkyPanorama pano={CLOUDS} fragment={cloudFragment} uniforms={CLOUD_INPUT} clock={MUMBAI.uTime} power={1} size={low ? CLOUD_LOW : CLOUD_HIGH} strips={low ? 16 : 12} steps={low ? 16 : 32} />
 
             <MirrorFloor low={low} fragment={squareFragment} uniforms={MUMBAI} size={[170, 64]} position={[0, 0, 26.6]} />
-            <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} receiveShadow frustumCulled={false} raycast={() => null} />
+            <Ground geometry={shapes.land} material={materials.land} receiveShadow />
             <Bay />
             <mesh geometry={shapes.bridge} material={materials.thing} raycast={() => null} />
             {/* Карта теней кончается у путей: крышам отбрасывать тень некуда */}

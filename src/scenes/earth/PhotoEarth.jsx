@@ -102,7 +102,7 @@ export default function PhotoEarth({ radius, segments = 160, sunDir, read, cloud
                 <shaderMaterial vertexShader={photoVertex} defines={defines} fragmentShader={photoClouds} uniforms={u.shared} transparent depthWrite={false} />
             </mesh>
             <mesh raycast={skipRaycast} renderOrder={-1}>
-                <sphereGeometry args={[radius * AIR_TOP, 128, 64]} />
+                <sphereGeometry args={[radius * AIR_TOP, Math.min(128, segments), Math.min(64, segments / 2)]} />
                 <shaderMaterial
                     vertexShader={airVertex}
                     fragmentShader={airFragment}

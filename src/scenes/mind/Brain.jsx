@@ -36,8 +36,8 @@ export function Space({ uniforms }) {
  * Мозг-препарат: волокна внутри, поверх — просвечивающая кора. Порядок важен:
  * дальняя стенка, волокна и нейроны, их свет, глубина ближней стенки, она сама.
  */
-export function Brain({ model, uniforms, low }) {
-    const fibers = useMemo(() => fiberGeometry(low ? 0.45 : 1), [low]);
+export function Brain({ model, uniforms, low, mini = false }) {
+    const fibers = useMemo(() => fiberGeometry(low ? 0.45 : 1, mini ? 3 : 1), [low, mini]);
     const [far, near, mask, thread] = useMemo(() => [createShellMaterial(uniforms, { back: true, low: true }), createShellMaterial(uniforms, { low }), createMaskMaterial(uniforms), createFiberMaterial(uniforms)], [uniforms, low]);
     useDispose(far, near, mask, thread);
     return (

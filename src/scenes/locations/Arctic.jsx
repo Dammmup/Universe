@@ -28,7 +28,8 @@ import {
     seaFragment,
     seaVertex,
 } from '../../lib/shaders/frost';
-import { Atmosphere, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
+import { easeMirror } from '../../lib/mirror';
+import { Atmosphere, DetailedSet, Ground, InstancedSet, Marker, Particles, mergeParts, seededRandom, useMirror, useReversed, useVertexMaterial } from './kit';
 import { SkyPanorama } from './SkyPanorama';
 
 /**
@@ -98,6 +99,7 @@ function Sea({ mirror, sky }) {
                 reflect.apply(mesh, args);
                 FROST.uDetail.value = 1;
             };
+            easeMirror(mesh);
         } else {
             mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial(shader));
         }
@@ -148,7 +150,7 @@ function Sea({ mirror, sky }) {
         }
         sea.position.y = FROST.uSea.value;
     });
-    useMirror(sea, mirror);
+    useMirror(sea, mirror, [-470, 470, -470, 470]);
     return <primitive object={sea} />;
 }
 
@@ -392,7 +394,8 @@ export function Arctic() {
     useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
     const land = useMemo(() => landGeometry(low ? 130 : 220), [low]);
-    const floeGeos = useMemo(() => [1, 2, 3, 4, 5].map(floeGeometry), []);
+    const floeGeos = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s)), []);
+    const plainFloes = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s, true)), []);
     const bergGeos = useMemo(() => {
         const detail = low ? 8 : 20;
         return [
@@ -401,7 +404,7 @@ export function Arctic() {
             bergGeometry(5, { tall: 0.9, detail }),
         ];
     }, [low]);
-    useEffect(() => () => [land, ...floeGeos, ...bergGeos].forEach((g) => g.dispose()), [land, floeGeos, bergGeos]);
+    useEffect(() => () => [land, ...floeGeos, ...plainFloes, ...bergGeos].forEach((g) => g.dispose()), [land, floeGeos, plainFloes, bergGeos]);
 
     const floes = useMemo(() => {
         const rand = seededRandom(0xf10e);
@@ -471,12 +474,12 @@ export function Arctic() {
                 steps={low ? 32 : 64}
             />
 
-            <mesh geometry={land} material={materials.land} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+            <Ground geometry={land} material={materials.land} receiveShadow />
             <Glacier material={materials.glacier} low={low} />
             <Sea mirror={!low} sky={sky} />
             <group ref={afloat}>
                 {floeGeos.map((g, i) => (
-                    <InstancedSet key={g.uuid} geometry={g} material={materials.ice} items={floes[i]} blend={melting ? 1 : 0} speed={0.5} />
+                    <DetailedSet key={g.uuid} geometry={g} lite={plainFloes[i]} material={materials.ice} items={floes[i]} blend={melting ? 1 : 0} speed={0.5} />
                 ))}
                 {bergGeos.map((g, i) => (
                     <InstancedSet key={g.uuid} geometry={g} material={materials.berg} items={bergs[i]} blend={melting ? 1 : 0} speed={0.4} />

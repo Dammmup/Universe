@@ -25,7 +25,7 @@ export function densePart(part, levels = 1, extra = {}) {
 
 export function buildHuman(buffer, levels = 1) {
     const { parts, eye } = readHuman(buffer);
-    return { body: densePart(parts.body, levels), shorts: densePart(parts.shorts, 1), lashes: densePart(parts.lashes, 1), eye };
+    return { body: densePart(parts.body, levels), shorts: densePart(parts.shorts, Math.min(1, levels)), lashes: densePart(parts.lashes, Math.min(1, levels)), eye };
 }
 
 const step = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };

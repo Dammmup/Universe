@@ -44,7 +44,7 @@ function Hair({ geometry, clip, layers, crisp }) {
         const one = new THREE.Matrix4();
         for (let i = 0; i < layers; i += 1) ref.current.setMatrixAt(i, one);
         ref.current.instanceMatrix.needsUpdate = true;
-    }, [layers]);
+    }, [layers, geometry]);
     return <instancedMesh key={layers} ref={ref} args={[geometry, material, layers]} frustumCulled={false} receiveShadow raycast={still} />;
 }
 

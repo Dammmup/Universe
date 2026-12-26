@@ -30,7 +30,7 @@ const DRESS = {
         ['position', 'normal', 'uv'].forEach((k) => hair.setAttribute(k, body.getAttribute(k)));
         hair.setIndex(new THREE.BufferAttribute(raw.hair, 1));
         hair.boundingSphere = body.boundingSphere;
-        return { body, hair, shorts: geometryOf(raw.shorts), lashes: geometryOf(raw.lashes), eye: raw.eye };
+        return { body, hair, shorts: geometryOf(raw.shorts), lashes: geometryOf(raw.lashes), eye: raw.eye, mini: raw.mini && DRESS.skin(raw.mini) };
     },
     async deep(raw) {
         const loader = new THREE.TextureLoader();

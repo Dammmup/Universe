@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
 import { ORDER, useMirror } from './kit';
+import { easeMirror } from '../../lib/mirror';
 import { lakeVertex } from '../../lib/shaders/lake';
 
 /**
@@ -45,6 +46,7 @@ export function MirrorFloor({ low, fragment, uniforms, size, position, level }) 
                     hidden.forEach((o) => { o.visible = true; });
                 }
             };
+            easeMirror(out, { crop: false });
         }
         Object.assign(out.material.uniforms, uniforms, { uFog: { value: new THREE.Color() }, uFogRange: { value: new THREE.Vector2(60, 400) } });
         out.rotation.x = -Math.PI / 2;
@@ -72,6 +74,6 @@ export function MirrorFloor({ low, fragment, uniforms, size, position, level }) 
         mesh.material.uniforms.uFog.value.copy(scene.fog.color);
         mesh.material.uniforms.uFogRange.value.set(scene.fog.near, scene.fog.far);
     });
-    useMirror(mesh, !low);
+    useMirror(mesh, !low, [position[0] - size[0] / 2, position[0] + size[0] / 2, position[2] - size[1] / 2, position[2] + size[1] / 2]);
     return <primitive object={mesh} renderOrder={ORDER.ground} />;
 }

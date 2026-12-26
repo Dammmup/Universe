@@ -347,7 +347,10 @@ export function mushroomGeometry(red) {
             const t = Math.sqrt((i + 0.5) / 17);
             const r = 0.225 * t;
             const y = 0.42 - 0.13 * t ** 2.4;
-            parts.push(paint(new THREE.IcosahedronGeometry(0.014 + (i % 3) * 0.004, 1).translate(Math.cos(a) * r, y, Math.sin(a) * r), '#f3ead8'));
+            // Крапина в пару точек: двадцать граней, а круглой её делают нормали
+            const spot = new THREE.IcosahedronGeometry(0.014 + (i % 3) * 0.004, 0);
+            spot.attributes.normal.array.set(spot.attributes.position.array); spot.normalizeNormals();
+            parts.push(paint(spot.translate(Math.cos(a) * r, y, Math.sin(a) * r), '#f3ead8'));
         }
         parts.push(paint(new THREE.ConeGeometry(0.07, 0.03, 10, 1, true).translate(0, 0.21, 0), '#efe6d2'));
     }

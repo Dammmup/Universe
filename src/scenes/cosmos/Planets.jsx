@@ -45,8 +45,8 @@ export function Orbit({ body, sky, color, power = 1 }) {
     return <lineSegments geometry={line} material={material} raycast={off} frustumCulled={false} />;
 }
 
-/** Тело на орбите: место берёт у часов системы, вращается вокруг наклонной оси. */
-export function Body({ id, sky, material, air, flipped, factor, active, face, onSelect, children, turn = 0 }) {
+/** Тело на орбите: место берёт у часов системы, вращается вокруг наклонной оси. fine — подробность шара. */
+export function Body({ id, sky, material, air, flipped, factor, active, face, onSelect, children, turn = 0, fine = 1 }) {
     const { radius, tilt, head = 0, day } = useMemo(() => bodyById(id), [id]);
     const root = useRef(); const ball = useRef(); const open = useRef(0);
     useFrame((state, delta) => {
@@ -68,9 +68,9 @@ export function Body({ id, sky, material, air, flipped, factor, active, face, on
         <group ref={root}>
             <group rotation={[0, head, tilt]} scale={radius}>
                 <mesh ref={ball} material={material} rotation={[0, turn, 0]} {...pick(onSelect, factor)}>
-                    <sphereGeometry args={[1, 96, 64]} />
+                    <sphereGeometry args={[1, 96 * fine, 64 * fine]} />
                 </mesh>
-                {air && <Air {...air} />}
+                {air && <Air {...air} fine={fine} />}
                 {children}
             </group>
             {/* Издали планета в десяток пикселей: зона клика шире неё */}
@@ -80,9 +80,9 @@ export function Body({ id, sky, material, air, flipped, factor, active, face, on
 }
 
 /** Кайма атмосферы: depth — толщина в радиусах планеты. */
-function Air({ color, depth, power }) {
+function Air({ color, depth, power, fine }) {
     const material = useShader(() => ({ ...ADD, vertexShader: S.airVertex, fragmentShader: S.airFragment, uniforms: { uColor: { value: new THREE.Color(color) }, uDepth: { value: depth }, uPower: { value: power } } }), [color, depth, power]);
-    return <mesh material={material} raycast={off} renderOrder={2}><sphereGeometry args={[1 + depth * 5, 64, 48]} /></mesh>;
+    return <mesh material={material} raycast={off} renderOrder={2}><sphereGeometry args={[1 + depth * 5, 64 * fine, 48 * fine]} /></mesh>;
 }
 
 export function Mercury({ map, ...rest }) {

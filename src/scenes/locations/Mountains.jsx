@@ -26,7 +26,7 @@ import {
     tuftGeometry,
 } from '../../lib/alpineForms';
 import { gableGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, Flock, Ground, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -268,7 +268,7 @@ export function Mountains() {
     const plant = useVertexMaterial({ roughness: 0.85, side: THREE.DoubleSide }, { sway: 60 });
     const wool = useVertexMaterial({ roughness: 1 });
     const rock = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.92 }), []);
-    const stones = useMemo(() => [1, 2, 3].map(boulderGeometry), []);
+    const stones = useMemo(() => [1, 2, 3].map((s) => [boulderGeometry(s), boulderGeometry(s, 2)]), []);
     const colouredStone = useMemo(() => mergeParts([{ geo: boulderGeometry(5), color: '#ffffff' }]), []);
     const tufts = useMemo(() => [1, 2, 3].map((s) => tuftGeometry(s, low ? 10 : 18)), [low]);
     const flower = useMemo(() => flowerGeometry(), []);
@@ -348,11 +348,11 @@ export function Mountains() {
             />
 
             <group ref={shaken}>
-                <mesh geometry={land.geometry} material={material} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+                <Ground geometry={land.geometry} material={material} receiveShadow />
                 {tufts.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={plant} items={life.grass[i]} hidden={scree} castShadow={false} speed={0.7} />)}
                 <InstancedSet geometry={flower} material={plant} items={life.blooms} hidden={scree || bare} castShadow={false} speed={0.7} />
-                {stones.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={rock} items={life.always[i]} />)}
-                {stones.map((g, i) => <InstancedSet key={`${g.uuid}-fall`} geometry={g} material={rock} items={life.fallen[i]} hidden={!scree} speed={0.8} />)}
+                {stones.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={rock} items={life.always[i]} />)}
+                {stones.map(([g, lite], i) => <DetailedSet key={`${g.uuid}-fall`} geometry={g} lite={lite} material={rock} items={life.fallen[i]} hidden={!scree} speed={0.8} />)}
                 {llamas.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={wool} items={life.herd[i]} hidden={scree || erupting} />)}
                 <Settlement height={height} stone={colouredStone} />
             </group>

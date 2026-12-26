@@ -7,6 +7,7 @@ import { toHud } from '../../lib/optics';
 import { Waiting } from '../effects/Loading';
 import { TICKS, ballVertex, bezelFragment, bezelVertex, glassFragment, wallFragment } from '../../lib/shaders/finale';
 import { ADD, off, useGeometry, useShader } from '../cosmos/kit';
+import { useClose } from './useClose';
 
 /** Воздух внутри шара: верх, низ, дымка у горизонта, звёзды. */
 const AIR = {
@@ -33,7 +34,8 @@ export function Globe({ index, world, on, rig, low, onPick, children }) {
     useEffect(() => { if (here) return undefined; frame.waiting += 1; return () => { frame.waiting -= 1; }; }, [here]);
     const tone = useMemo(() => new THREE.Color(world.tone), [world]);
     const [high, deep, mist, stars] = AIR[world.id];
-    const ball = useGeometry(() => new THREE.SphereGeometry(1, low ? 48 : 96, low ? 32 : 64), [low]);
+    const balls = useGeometry(() => [[40, 26], low ? [64, 42] : [96, 64]].map(([w, h]) => new THREE.SphereGeometry(1, w, h)), [low]);
+    const ball = balls[useClose(rig, index) ? 1 : 0];
     const rim = useGeometry(() => new THREE.RingGeometry(1.03, 1.26, 128, 1), []);
     const beat = useMemo(() => ({ uTone: { value: tone }, uHit: { value: 0 }, uShown: { value: 0 }, uHeld: { value: 0 } }), [tone]);
     const wall = useShader(() => ({ side: THREE.BackSide, vertexShader: ballVertex, fragmentShader: wallFragment, uniforms: { ...beat, uHigh: { value: new THREE.Color(high) }, uLow: { value: new THREE.Color(deep) }, uMist: { value: new THREE.Color(mist) }, uStars: { value: stars } } }), [beat]);

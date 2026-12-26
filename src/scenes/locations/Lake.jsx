@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
 import { useMirror } from './kit';
+import { easeMirror } from '../../lib/mirror';
 import { lakeVertex } from '../../lib/shaders/lake';
 
 /**
@@ -26,6 +27,7 @@ export function Lake({ low, sky, env, clouds, fragment, size: [width, depth], ce
         } else {
             water = new Reflector(geometry, { shader, textureWidth: 512, textureHeight: 512, multisample: 0, clipBias: 0.002 });
             water.material.defines = { MIRROR: '' };
+            easeMirror(water);
         }
         Object.assign(water.material.uniforms, env, clouds, {
             uHorizon: { value: new THREE.Color(sky.horizon) },
@@ -67,6 +69,6 @@ export function Lake({ low, sky, env, clouds, fragment, size: [width, depth], ce
         }
         mesh.position.y = env.uSea.value;
     });
-    useMirror(mesh, !low);
+    useMirror(mesh, !low, [x - width / 2, x + width / 2, z - depth / 2, z + depth / 2]);
     return <primitive object={mesh} />;
 }

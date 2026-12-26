@@ -159,8 +159,8 @@ export function bergGeometry(seed, { tall = 1, flat = false, detail = 16 } = {})
     return geo;
 }
 
-/** Льдина: ломаный контур, снежный верх с валиком по краю и подводный выступ. */
-export function floeGeometry(seed) {
+/** Льдина: ломаный контур, снежный верх с валиком по краю и подводный выступ. lite — для дальних. */
+export function floeGeometry(seed, lite = false) {
     const rand = seededRandom(seed * 104729);
     const corners = 6 + Math.floor(rand() * 3);
     const points = [];
@@ -175,11 +175,11 @@ export function floeGeometry(seed) {
         for (let s = 0; s < 4; s += 1) {
             const t = s / 4;
             const j = 1 + (s ? (rand() - 0.5) * 0.07 : 0);
-            rim.push([mix(x0, x1, t) * j, mix(y0, y1, t) * j]);
+            if (!lite || s % 2 === 0) rim.push([mix(x0, x1, t) * j, mix(y0, y1, t) * j]);
         }
     });
     // [масштаб контура, высота, разрыв нормалей с предыдущим кольцом]
-    const rings = [
+    const rings = lite ? [[0.8, 0.2, 0], [1, 0.19, 0], [1, 0.19, 1], [1.0, -0.05, 0], [1.13, -0.3, 0]] : [
         [0.35, 0.2, 0], [0.7, 0.19, 0], [0.88, 0.2, 0], [0.96, 0.23, 0], [1, 0.19, 0],
         [1, 0.19, 1], [1.015, 0.02, 0], [1.0, -0.05, 0],
         [1.0, -0.05, 1], [1.1, -0.12, 0], [1.13, -0.3, 0], [0.9, -0.62, 0],

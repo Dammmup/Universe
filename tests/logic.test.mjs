@@ -1675,7 +1675,7 @@ test('Видеокарта: по имени узнаём слабую, незн�
 });
 
 test('Отбор видимого: ничего из кадра не пропадает, даже пока камера в пределах запаса', async () => {
-    const { createSieve, mirror } = await lib('lib/inView'); const THREE = await import('three'); const { seededRandom } = await lib('lib/geo');
+    const { createSieve } = await lib('lib/inView'); const { mirror } = await lib('lib/mirror'); const THREE = await import('three'); const { seededRandom } = await lib('lib/geo');
     const rand = seededRandom(7); const n = 600; const sieve = createSieve(n); const M = new THREE.Matrix4();
     for (let i = 0; i < n; i += 1) { M.makeTranslation((rand() - 0.5) * 120, rand() * 14, (rand() - 0.5) * 120).toArray(sieve.matrices, i * 16); sieve.balls.set([...sieve.matrices.slice(i * 16 + 12, i * 16 + 15), 0.4 + rand() * 2], i * 4); sieve.colors[i * 3] = i; }
     const camera = new THREE.PerspectiveCamera(52, 0.46, 0.1, 1400); const out = new Float32Array(n * 16); const colors = new Float32Array(n * 3); let seen = 0;
@@ -1684,7 +1684,7 @@ test('Отбор видимого: ничего из кадра не пропа�
     for (let k = 0; k < 12; k += 1) {
         mirror.y = k > 5 ? 0.5 : null;
         const turn = k * 0.7; camera.position.set(Math.sin(turn) * 34, 4, Math.cos(turn) * 34); camera.lookAt(0, 4, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-        assert.ok(sieve.stale(camera, world)); const shown = sieve.sift(camera, world, out, colors); const kept = new Set(Array.from({ length: shown }, (_, i) => colors[i * 3])); seen += shown;
+        assert.ok(sieve.stale(camera, world)); sieve.sift(camera, world, out, colors); const shown = sieve.seen; assert.equal(sieve.all, sieve.seen); const kept = new Set(Array.from({ length: shown }, (_, i) => colors[i * 3])); seen += shown;
         // Камера чуть сдвинулась, буфер прежний: всё видимое в нём уже есть
         camera.position.x += 0.4; camera.rotateY(0.03); camera.updateMatrixWorld(); assert.ok(!sieve.stale(camera, world));
         const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -1700,14 +1700,68 @@ test('Лёгкие модели: те же части, вполовину лег
     const { readSolids } = await lib('lib/solids');
     const read = (name) => { const f = readFileSync(`public/models/${name}`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
     const weight = (parts) => parts.reduce((s, p) => s + p.index.length / 3, 0);
-    for (const [name, most] of [['cell', 0.45], ['mind', 0.62]]) {
-        const full = read(`${name}.bin`); const lite = read(`${name}-lo.bin`);
+    // Миниатюра величиной с ладонь: ей прощается больше, чем копии для телефона
+    for (const [name, level, most, shrink, fade] of [['cell', 'lo', 0.45, 0, 0.06], ['mind', 'lo', 0.62, 0, 0.06], ['cell', 'mini', 0.12, 0.15, 0.1], ['mind', 'mini', 0.16, 0.15, 0.1]]) {
+        const full = read(`${name}.bin`); const lite = read(`${name}-${level}.bin`);
         assert.deepEqual(lite.map((p) => [p.name, p.kind]), full.map((p) => [p.name, p.kind])); assert.ok(weight(lite) < weight(full) * most, `${name}: ${weight(lite)} из ${weight(full)}`);
         lite.forEach((p, i) => {
             assert.ok(p.index.every((v) => v < p.position.length / 3), `${name}/${p.name}: битый индекс`);
             const reach = (list, c) => { let lo = 1e9; let hi = -1e9; for (let k = c; k < list.length; k += 3) { lo = Math.min(lo, list[k]); hi = Math.max(hi, list[k]); } return [lo, hi]; };
-            for (let c = 0; c < 3; c += 1) reach(p.position, c).forEach((v, e) => assert.ok(Math.abs(v - reach(full[i].position, c)[e]) < 0.09, `${name}/${p.name}: усохла`));
-            if (full[i].paint) assert.ok(Math.abs(Math.max(...p.paint) - full[i].paint.reduce((a, v) => Math.max(a, v), 0)) < 0.06, `${name}/${p.name}: пропал слой`);
+            const was = [0, 1, 2].map((c) => reach(full[i].position, c)); const size = Math.max(...was.map(([lo, hi]) => hi - lo));
+            for (let c = 0; c < 3; c += 1) reach(p.position, c).forEach((v, e) => assert.ok(Math.abs(v - was[c][e]) < Math.max(0.09, shrink * size), `${name}-${level}/${p.name}: усохла`));
+            if (full[i].paint) assert.ok(Math.abs(Math.max(...p.paint) - full[i].paint.reduce((a, v) => Math.max(a, v), 0)) < fade, `${name}-${level}/${p.name}: пропал слой`);
         });
     }
+});
+
+test('Плитки земли: треугольники все на месте, каждая накрывает своё — и поднятое песком', async () => {
+    const { tilesOf } = await lib('lib/detail'); const { landGeometry } = await lib('lib/cairoForms'); const THREE = await import('three');
+    const land = landGeometry(false); const tiles = tilesOf(land, { n: 4, lift: 'aRise' }); const key = (list, f) => [list[f], list[f + 1], list[f + 2]].join();
+    const all = new Set(); const { array: whole } = land.index; for (let f = 0; f < whole.length; f += 3) all.add(key(whole, f));
+    const P = new THREE.Vector3(); const { position, aRise } = land.attributes; let sum = 0;
+    tiles.forEach((tile) => {
+        const { array } = tile.index; sum += array.length; for (let f = 0; f < array.length; f += 3) assert.ok(all.delete(key(array, f)), 'лишний или повторный треугольник');
+        array.forEach((v) => [0, aRise.getX(v)].forEach((up) => { P.fromBufferAttribute(position, v); P.y += up; assert.ok(tile.boundingSphere.containsPoint(P), 'вершина вне шара плитки'); }));
+        assert.equal(tile.attributes.position, position, 'вершины у плиток общие');
+    });
+    assert.equal(all.size, 0, `потеряно ${all.size}`); assert.equal(sum, whole.length); assert.ok(tiles.length > 12);
+});
+
+test('Подробность набора: близкое и крупное — полной формой, далёкое — простой', async () => {
+    const { byDetail } = await lib('lib/detail');
+    const row = [2, 10, 40, 160].map((z) => ({ p: [0, 0, -z], s: [1, 1, 1] })); const huge = { p: [0, 0, -160], s: [9, 9, 9] }; const grows = { p: [0, 0, -40], s: [0, 0, 0], s2: [6, 6, 6] };
+    const [close, far] = byDetail([...row, huge, grows], [0, 0, 0], 1, 0.09);
+    assert.deepEqual(close, [row[0], row[1], huge, grows]); assert.deepEqual(far, [row[2], row[3]]);
+});
+
+test('Зеркало: полоса воды накрывает всё, что от неё видно, и пуста за спиной', async () => {
+    const { bandOf } = await lib('lib/mirror'); const THREE = await import('three'); const P = new THREE.Vector3(); const box = [-20, 26, -44, -6];
+    for (let k = 0; k < 16; k += 1) {
+        const camera = new THREE.PerspectiveCamera(52, 1.6, 0.1, 1400); const turn = k * 0.39; camera.position.set(Math.sin(turn) * 30, 5, Math.cos(turn) * 30 - 10); camera.lookAt(0, 3, -10); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+        const [x0, y0, x1, y1] = bandOf(camera, box, 0);
+        for (let i = 0; i <= 40; i += 1) for (let j = 0; j <= 40; j += 1) {
+            P.set(box[0] + (box[1] - box[0]) * (i / 40), 0, box[2] + (box[3] - box[2]) * (j / 40)); const ahead = P.clone().applyMatrix4(camera.matrixWorldInverse).z < -0.1; P.project(camera);
+            if (ahead && Math.abs(P.x) <= 1 && Math.abs(P.y) <= 1) assert.ok(P.x >= x0 && P.x <= x1 && P.y >= y0 && P.y <= y1, `вода вне полосы на круге ${k}`);
+        }
+    }
+    const away = new THREE.PerspectiveCamera(52, 1.6, 0.1, 1400); away.position.set(0, 5, 10); away.lookAt(0, 5, 100); away.updateMatrixWorld(); away.updateProjectionMatrix(); const [x0, , x1] = bandOf(away, box, 0); assert.ok(!(x1 > x0), 'воды в кадре нет, а полоса есть');
+});
+
+test('Очередь проходов: зеркалу первые, кадру больше, теням всё', async () => {
+    const { createSieve } = await lib('lib/inView'); const { mirror } = await lib('lib/mirror'); const THREE = await import('three');
+    const spots = [[0, 1, -30], [0, 1, 40], [0, 26, -60], [3, 1, -34]]; const sieve = createSieve(spots.length); const M = new THREE.Matrix4();
+    spots.forEach((p, i) => { M.makeTranslation(...p).toArray(sieve.matrices, i * 16); sieve.balls.set([...p, 1], i * 4); sieve.colors.set([i, 0, 0], i * 3); });
+    const camera = new THREE.PerspectiveCamera(52, 1.6, 0.1, 1400); camera.position.set(0, 4, 0); camera.lookAt(0, 8, -40); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+    const out = new Float32Array(64); const colors = new Float32Array(12); const order = () => Array.from({ length: sieve.all }, (_, i) => colors[i * 3]); const world = new THREE.Matrix4();
+    mirror.y = 0; mirror.band = [-1, -1, 1, 0.2];
+    sieve.sift(camera, world, out, colors, true); assert.deepEqual([sieve.wet, sieve.seen, sieve.all], [2, 3, 4]); assert.deepEqual(order(), [0, 3, 2, 1]);
+    sieve.sift(camera, world, out, colors); assert.deepEqual([sieve.wet, sieve.seen, sieve.all], [2, 3, 3], 'без теней невидимое не хранится');
+    mirror.y = null; mirror.band = [-1, -1, 1, 1];
+});
+
+test('Длинные звенья волокон: та же нить, меньше точек', async () => {
+    const { fiberData, longLinks } = await lib('lib/mindAssets'); const { FIBER, neurons, tracts } = await lib('data/mindPlan');
+    const fibers = tracts(0.05); const { index, position } = fiberData(fibers, neurons()); assert.deepEqual(longLinks(fibers.length, 1), index);
+    const long = longLinks(fibers.length, 3); assert.equal(long.length, fibers.length * 9 * 6); assert.ok(long.every((v) => v < position.length / 3));
+    assert.equal(Math.max(...long.subarray(0, 54)), FIBER * 2 - 1, 'нить обрывается раньше конца');
 });

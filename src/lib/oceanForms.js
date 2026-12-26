@@ -226,12 +226,12 @@ export function palmGeometry(seed, leaves = 13) {
 }
 
 /** Ветвистый коралл: ветки растут, расходясь, и светлеют к кончикам. */
-function branching(seed) {
+function branching(seed, lite) {
     const rand = seededRandom(seed * 911);
     const parts = [];
     const grow = (from, dir, size, level) => {
         const to = from.clone().addScaledVector(dir, size);
-        const g = new THREE.CylinderGeometry(size * 0.12, size * 0.17, size, 5, 1).translate(0, size / 2, 0);
+        const g = new THREE.CylinderGeometry(size * 0.12, size * 0.17, size, lite ? 3 : 5, 1, lite && level > 0).translate(0, size / 2, 0);
         g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
         g.translate(from.x, from.y, from.z);
         parts.push(g);
@@ -250,8 +250,8 @@ function branching(seed) {
 }
 
 /** Мозговик: купол в извилинах. */
-function brain(seed) {
-    let g = new THREE.IcosahedronGeometry(0.62, 6);
+function brain(seed, lite) {
+    let g = new THREE.IcosahedronGeometry(0.62, lite ? 3 : 6);
     g.deleteAttribute('normal');
     g.deleteAttribute('uv');
     g = mergeVertices(g, 1e-4);
@@ -298,7 +298,8 @@ function tubes(seed) {
     return painted(mergeGeometries(parts), '#6a6a6a', '#ffffff');
 }
 
-export const coralGeometries = () => [branching(1), branching(4), brain(2), table(3), tubes(5)];
+/** lite — те же кораллы проще: для дальнего края рифа. */
+export const coralGeometries = (lite = false) => [branching(1, lite), branching(4, lite), brain(2, lite), table(3), tubes(5)];
 
 /** Рыба: тело, хвост и спинной плавник. Плывёт вдоль +x. */
 export function fishGeometry() {

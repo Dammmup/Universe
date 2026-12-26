@@ -30,7 +30,7 @@ import {
 } from '../../lib/borealForms';
 import { boulderGeometry, tuftGeometry } from '../../lib/alpineForms';
 import { gableGeometry, hullGeometry } from '../../lib/arcticForms';
-import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -282,7 +282,7 @@ export function Taiga() {
         farGold: [aspenGeometry(3, 0)],
         shrubs: [1, 2].map(shrubGeometry),
         sedge: [1, 2].map((s) => tuftGeometry(s + 4, low ? 9 : 15)),
-        stones: [7, 8].map(boulderGeometry),
+        stones: [7, 8].map((s) => [boulderGeometry(s), boulderGeometry(s, 2)]),
         caps: [mushroomGeometry(true), mushroomGeometry(false)],
         moose: mooseGeometry(),
         log: logGeometry(),
@@ -395,7 +395,7 @@ export function Taiga() {
                 steps={low ? 16 : 32}
             />
 
-            <mesh geometry={ground} material={materials.ground} renderOrder={ORDER.ground} receiveShadow raycast={() => null} />
+            <Ground geometry={ground} material={materials.ground} receiveShadow />
             <Lake low={low} sky={sky} env={BOREAL} clouds={CLOUDS} fragment={borealLake} size={LAKE_SIZE} center={LAKE_CENTER} />
 
             {shapes.near.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.near[i]} {...shadow} />)}
@@ -405,7 +405,7 @@ export function Taiga() {
             {shapes.farGold.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.farGold[i]} castShadow={false} receiveShadow={false} />)}
             {shapes.shrubs.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.shrubs[i]} hidden={winter} castShadow={false} />)}
             {shapes.sedge.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={sedgeMat} items={woods.sedge[i]} hidden={winter} castShadow={false} />)}
-            {shapes.stones.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.stone} items={woods.stones[i]} />)}
+            {shapes.stones.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={materials.stone} items={woods.stones[i]} />)}
             {shapes.caps.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={plain} items={woods.caps[i]} hidden={winter || severed} />)}
             <InstancedSet geometry={shapes.log} material={materials.wood} items={LOG_ITEM} />
             <InstancedSet geometry={shapes.moose} material={hide} items={MOOSE_ITEM} hidden={burning || winter} />

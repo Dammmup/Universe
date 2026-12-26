@@ -15,6 +15,7 @@ import {
 } from '../../lib/shaders/lens';
 import { HUD_LAYER, optics } from '../../lib/optics';
 import { closeGate, frame, passGate } from '../../lib/frame';
+import { shadowTurn } from '../../lib/mirror';
 
 const METER = 64;
 
@@ -250,7 +251,10 @@ function Lens({
         // ─── Сцена ──────────────────────────────────────────────────────
         if (lens) camera.layers.disable(HUD_LAYER);
         gl.setRenderTarget(rig.scene);
+        // У воды тени и зеркало пересчитываются по очереди, через кадр
+        gl.shadowMap.autoUpdate = shadowTurn();
         gl.render(scene, camera);
+        gl.shadowMap.autoUpdate = true;
         camera.layers.enable(HUD_LAYER);
 
         rig.depth.uNear.value = camera.near;
