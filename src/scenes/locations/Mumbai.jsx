@@ -451,7 +451,7 @@ export function Mumbai() {
                 hemi={{ sky: '#93a6b8', ground: '#3a342e', intensity: { rain: 0.55, calm: 1.25, sick: 0.6, fair: 0.75 }[mood] }}
             />
             <Climate mood={MOOD[mood]} lost={lost} plague={plague} dark={dark} equal={equal} />
-            <SkyPanorama pano={CLOUDS} fragment={cloudFragment} uniforms={CLOUD_INPUT} clock={MUMBAI.uTime} power={1} size={low ? CLOUD_LOW : CLOUD_HIGH} strips={low ? 16 : 12} steps={low ? 16 : 32} />
+            <SkyPanorama pano={CLOUDS} fragment={cloudFragment} uniforms={CLOUD_INPUT} clock={MUMBAI.uTime} power={1} size={low ? CLOUD_LOW : CLOUD_HIGH} steps={low ? 16 : 32} />
 
             <MirrorFloor low={low} fragment={squareFragment} uniforms={MUMBAI} size={[170, 64]} position={[0, 0, 26.6]} />
             <Ground geometry={shapes.land} material={materials.land} receiveShadow />

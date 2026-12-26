@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { withLite } from '../../lib/detail';
 import { optics } from '../../lib/optics';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
@@ -274,16 +275,16 @@ export function Taiga() {
     useEffect(() => () => materials.shadow.dispose(), [materials]);
     const ground = useMemo(() => woodsGeometry(low ? 192 : 320), [low]);
     const shapes = useMemo(() => ({
-        near: [1, 2].map((s) => spruceGeometry(s, low ? 0.5 : 1)),
+        near: [1, 2].map((s) => (low ? spruceGeometry(s, 0.5) : withLite(spruceGeometry(s, 1), spruceGeometry(s, 0.5)))),
         // За озером полная подробность уже не видна
-        across: [1, 2, 3].map((s) => spruceGeometry(s, 0.5)),
+        across: [1, 2, 3].map((s) => { const plain = spruceGeometry(s, 0.25); return [low ? spruceGeometry(s, 0.5) : withLite(spruceGeometry(s, 0.5), plain), plain]; }),
         far: [4, 5].map((s) => spruceGeometry(s, 0)),
-        gold: [1, 2].map((s) => aspenGeometry(s, 1)),
+        gold: [1, 2].map((s) => { const plain = aspenGeometry(s, 0.5); return [low ? aspenGeometry(s, 1) : withLite(aspenGeometry(s, 1), plain), plain]; }),
         farGold: [aspenGeometry(3, 0)],
-        shrubs: [1, 2].map(shrubGeometry),
-        sedge: [1, 2].map((s) => tuftGeometry(s + 4, low ? 9 : 15)),
+        shrubs: [1, 2].map((s) => [shrubGeometry(s), shrubGeometry(s, true)]),
+        sedge: [1, 2].map((s) => [tuftGeometry(s + 4, low ? 9 : 15), tuftGeometry(s + 4, 6)]),
         stones: [7, 8].map((s) => [boulderGeometry(s), boulderGeometry(s, 2)]),
-        caps: [mushroomGeometry(true), mushroomGeometry(false)],
+        caps: [true, false].map((red) => { const plain = mushroomGeometry(red, true); return [withLite(mushroomGeometry(red), plain), plain]; }),
         moose: mooseGeometry(),
         log: logGeometry(),
     }), [low]);
@@ -391,7 +392,6 @@ export function Taiga() {
                 clock={BOREAL.uTime}
                 power={1}
                 size={low ? CLOUD_LOW : CLOUD_HIGH}
-                strips={low ? 16 : 12}
                 steps={low ? 16 : 32}
             />
 
@@ -399,14 +399,14 @@ export function Taiga() {
             <Lake low={low} sky={sky} env={BOREAL} clouds={CLOUDS} fragment={borealLake} size={LAKE_SIZE} center={LAKE_CENTER} />
 
             {shapes.near.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.near[i]} {...shadow} />)}
-            {shapes.across.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.across[i]} {...shadow} />)}
-            {shapes.gold.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.gold[i]} {...shadow} />)}
+            {shapes.across.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.2} material={materials.tree} items={woods.across[i]} {...shadow} />)}
+            {shapes.gold.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.2} material={materials.tree} items={woods.gold[i]} {...shadow} />)}
             {shapes.far.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.far[i]} castShadow={false} receiveShadow={false} />)}
             {shapes.farGold.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.farGold[i]} castShadow={false} receiveShadow={false} />)}
-            {shapes.shrubs.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.tree} items={woods.shrubs[i]} hidden={winter} castShadow={false} />)}
-            {shapes.sedge.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={sedgeMat} items={woods.sedge[i]} hidden={winter} castShadow={false} />)}
+            {shapes.shrubs.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.08} material={materials.tree} items={woods.shrubs[i]} hidden={winter} castShadow={false} />)}
+            {shapes.sedge.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.08} material={sedgeMat} items={woods.sedge[i]} hidden={winter} castShadow={false} />)}
             {shapes.stones.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} material={materials.stone} items={woods.stones[i]} />)}
-            {shapes.caps.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={plain} items={woods.caps[i]} hidden={winter || severed} />)}
+            {shapes.caps.map(([g, lite], i) => <DetailedSet key={g.uuid} geometry={g} lite={lite} share={0.03} material={plain} items={woods.caps[i]} hidden={winter || severed} />)}
             <InstancedSet geometry={shapes.log} material={materials.wood} items={LOG_ITEM} />
             <InstancedSet geometry={shapes.moose} material={hide} items={MOOSE_ITEM} hidden={burning || winter} />
             <Homestead winter={winter} />

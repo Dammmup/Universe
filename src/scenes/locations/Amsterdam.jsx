@@ -789,7 +789,7 @@ export function Amsterdam() {
             <group renderOrder={5}>
                 <Dome />
             </group>
-            <SkyPanorama pano={CLOUDS} fragment={cloudFragment} uniforms={CLOUD_INPUT} clock={AMS.uTime} power={1} size={low ? [768, 192] : [1536, 384]} strips={low ? 16 : 12} steps={low ? 16 : 32} />
+            <SkyPanorama pano={CLOUDS} fragment={cloudFragment} uniforms={CLOUD_INPUT} clock={AMS.uTime} power={1} size={low ? [768, 192] : [1536, 384]} steps={low ? 16 : 32} />
 
             <mesh geometry={shapes.stone} material={materials.thing} receiveShadow {...still} />
             <mesh geometry={shapes.tower} material={materials.thing} {...still} />

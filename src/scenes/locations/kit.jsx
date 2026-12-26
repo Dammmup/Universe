@@ -441,10 +441,15 @@ export function InstancedSet({
     // Кадру нужно то, что в кадре, зеркалу — что в нём отразится, теням — всё (lib/inView.js)
     const shadows = useStore((s) => s.quality !== 'low') && castShadow;
     const sieve = useMemo(() => (onClick ? null : createSieve(prepared.length)), [prepared]); // eslint-disable-line react-hooks/exhaustive-deps
-    const passes = useMemo(() => (sieve ? {
-        onBeforeRender(_gl, _scene, camera) { this.count = camera.userData.mirror ? sieve.wet : sieve.seen; },
-        onBeforeShadow() { this.count = sieve.all; },
-    } : {}), [sieve]);
+    const passes = useMemo(() => {
+        // У формы может быть простой двойник для тени и отражения (withLite в lib/detail.js)
+        const { spans } = geometry.userData;
+        const span = (lite) => { if (spans) geometry.setDrawRange(...(lite ? spans.lite : spans.full)); };
+        return sieve ? {
+            onBeforeRender(_gl, _scene, camera) { const { mirror } = camera.userData; this.count = mirror ? sieve.wet : sieve.seen; span(mirror); },
+            onBeforeShadow() { this.count = sieve.all; span(true); },
+        } : {};
+    }, [sieve, geometry]);
     useEffect(() => { if (sieve) sieve.dirty = true; }, [sieve, shadows]);
 
     const write = () => {

@@ -315,7 +315,6 @@ export function Desert() {
                 clock={DUNES.uTime}
                 power={dusty ? 0 : (night ? 0.35 : 1)}
                 size={low ? CLOUD_LOW : CLOUD_HIGH}
-                strips={low ? 16 : 12}
                 steps={low ? 16 : 32}
             />
 

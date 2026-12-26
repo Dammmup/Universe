@@ -569,6 +569,10 @@ test('Мягкие тени подходят к установленной three
     assert.equal(count(soft, 'float getShadow('), count(chunk, 'float getShadow('));
     assert.ok(soft.indexOf('pcssDisk') > soft.indexOf('SHADOWMAP_TYPE_VSM'));
     assert.equal(mods.shadows.softenShadows('void main() {}'), null);
+    // Свет по делу: каждый источник под условием, тень солнца — с наклоном, посчитанным до ветвления
+    const light = mods.shadows.thriftyLight(mods.three.ShaderChunk.lights_fragment_begin);
+    assert.equal(light.split('{ RE_Direct( directLight').length, 4); assert.ok(light.indexOf('pcssSlope( vDirectionalShadowCoord') < light.indexOf('sunShadow( directionalShadowMap')); assert.ok(soft.includes('float sunShadow('));
+    assert.equal(mods.shadows.thriftyLight('void main() {}'), null);
 });
 
 test('Пустыня: оазис в низине, лагерь на суше, караван идёт по гребню', () => {
@@ -1761,6 +1765,28 @@ test('Земля по делу: без щелей, верхом вверх, на
     }
     const bed = thinGrid(seabedGeometry(64), eye, TERRAIN.high); assert.equal(bed.attributes.aZone.count, bed.attributes.position.count, 'метки рифа потеряны');
     const city = landGeometry(false); assert.equal(thinGrid(city, eye), city, 'городскую землю не трогаем'); const odd = duneGeometry(50); assert.equal(thinGrid(odd, eye), odd, 'не делится — оставляем');
+});
+
+test('Земля по делу: отвесный лист ледника тоже без щелей, и ни одна грань не вывернута', async () => {
+    const { thinGrid, TERRAIN } = await lib('lib/terrain'); const { glacierGeometry } = await lib('lib/arcticForms');
+    const full = glacierGeometry(192, 64); const thin = thinGrid(full, [1, 6, 30], TERRAIN.low); const { array } = thin.index;
+    assert.ok(array.length < full.index.count * 0.85, `осталось ${array.length / 3} из ${full.index.count / 3}`); assert.equal(thin.attributes.aDeep.count, thin.attributes.position.count);
+    // Соседи по ребру обходят его навстречу друг другу; одинокое ребро бывает только у края листа
+    const edges = new Map(); for (let f = 0; f < array.length; f += 3) [[0, 1], [1, 2], [2, 0]].forEach(([i, j]) => { const key = `${array[f + i]}-${array[f + j]}`; assert.ok(!edges.has(key), 'грань вывернута'); edges.set(key, 1); });
+    let rim = 0; edges.forEach((_, key) => { if (!edges.has(key.split('-').reverse().join('-'))) rim += 1; }); assert.ok(rim <= 2 * (192 + 64), `рваный край: ${rim}`);
+});
+
+test('Простой двойник: сама форма — для глаз, тень и отражение рисуются вторым отрезком', async () => {
+    const { withLite } = await lib('lib/detail'); const { spruceGeometry, aspenGeometry, mushroomGeometry } = await lib('lib/borealForms'); const { weld } = await lib('lib/weld');
+    const [full, lite] = [spruceGeometry(1, 1), spruceGeometry(1, 0.25)]; const [n, m] = [full, lite].map((g) => g.attributes.position.count); const both = withLite(full, lite);
+    assert.ok(m < n * 0.2, `двойник не проще: ${m} из ${n}`); assert.deepEqual(both.userData.spans, { full: [0, n], lite: [n, m] }); assert.deepEqual(both.drawRange, { start: 0, count: n });
+    assert.deepEqual(both.attributes.aLeaf.array.slice(n * 3), lite.attributes.aLeaf.array);
+    // Сшивка вершин отрезков не сдвигает
+    const last = Array.from(both.attributes.position.array.slice(-3)); assert.ok(weld(both)); assert.equal(both.index.count, n + m); const v = both.index.getX(n + m - 1); assert.deepEqual([0, 1, 2].map((k) => both.attributes.position.array[v * 3 + k]), last);
+    // Рост у всех подробностей один: дерево не прыгает, когда меняется
+    const tall = (g) => { g.computeBoundingBox(); return g.boundingBox.max.y; };
+    [[spruceGeometry, [1, 0.5, 0.25, 0]], [aspenGeometry, [1, 0.5]]].forEach(([make, levels]) => { const [first, ...rest] = levels.map((d) => tall(make(3, d))); rest.forEach((h) => assert.ok(Math.abs(h - first) < 0.35, `${h} вместо ${first}`)); });
+    assert.ok(mushroomGeometry(true, true).attributes.position.count < mushroomGeometry(true).attributes.position.count * 0.3);
 });
 
 test('Подробность набора: близкое и крупное — полной формой, далёкое — простой', async () => {

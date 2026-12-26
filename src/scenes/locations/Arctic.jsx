@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as THREE from 'three';
 import { useStore } from '../../store';
+import { withLite } from '../../lib/detail';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
 import { createPanorama } from '../../lib/panorama';
@@ -157,14 +158,14 @@ function Sea({ mirror, sky }) {
 /** Ледник отступает: фронт уходит назад и оседает. */
 function Glacier({ material, low }) {
     const ref = useRef();
-    const geometry = useMemo(() => (low ? glacierGeometry(210, 64) : glacierGeometry(380, 104)), [low]);
+    const geometry = useMemo(() => (low ? glacierGeometry(192, 64) : glacierGeometry(384, 96)), [low]);
     useEffect(() => () => geometry.dispose(), [geometry]);
     useFrame(() => {
         const m = FROST.uMelt.value;
         ref.current.position.z = -MELT_BACK * m;
         ref.current.scale.y = 1 - 0.36 * m;
     });
-    return <mesh ref={ref} geometry={geometry} material={material} receiveShadow raycast={() => null} />;
+    return <group ref={ref}><Ground geometry={geometry} material={material} receiveShadow /></group>;
 }
 
 /** Отёл: от тающего фронта раз в несколько секунд откалывается глыба. */
@@ -397,14 +398,13 @@ export function Arctic() {
     const floeGeos = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s)), []);
     const plainFloes = useMemo(() => [1, 2, 3, 4, 5].map((s) => floeGeometry(s, true)), []);
     const bergGeos = useMemo(() => {
-        const detail = low ? 8 : 20;
-        return [
-            bergGeometry(1, { tall: 1.25, detail }),
-            bergGeometry(2, { flat: true, tall: 0.95, detail }),
-            bergGeometry(5, { tall: 0.9, detail }),
-        ];
+        const plain = (seed, shape) => bergGeometry(seed, { ...shape, detail: 8 });
+        // Тень и отражение в ряби — простым двойником
+        const berg = (seed, shape) => (low ? plain(seed, shape) : withLite(bergGeometry(seed, { ...shape, detail: 20 }).toNonIndexed(), plain(seed, shape).toNonIndexed()));
+        return [berg(1, { tall: 1.25 }), berg(2, { flat: true, tall: 0.95 }), berg(5, { tall: 0.9 })];
     }, [low]);
-    useEffect(() => () => [land, ...floeGeos, ...plainFloes, ...bergGeos].forEach((g) => g.dispose()), [land, floeGeos, plainFloes, bergGeos]);
+    const calf = useMemo(() => bergGeometry(5, { tall: 0.9, detail: low ? 8 : 16 }), [low]);
+    useEffect(() => () => [land, calf, ...floeGeos, ...plainFloes, ...bergGeos].forEach((g) => g.dispose()), [land, calf, floeGeos, plainFloes, bergGeos]);
 
     const floes = useMemo(() => {
         const rand = seededRandom(0xf10e);
@@ -470,8 +470,7 @@ export function Arctic() {
                 clock={FROST.uTime}
                 power={polarDay ? 0 : (hazed ? 0.3 : 1)}
                 size={low ? AURORA_LOW : AURORA_HIGH}
-                strips={low ? 12 : 8}
-                steps={low ? 32 : 64}
+                steps={low ? 24 : 40}
             />
 
             <Ground geometry={land} material={materials.land} receiveShadow />
@@ -485,7 +484,7 @@ export function Arctic() {
                     <InstancedSet key={g.uuid} geometry={g} material={materials.berg} items={bergs[i]} blend={melting ? 1 : 0} speed={0.4} />
                 ))}
             </group>
-            <Calving on={melting} geometry={bergGeos[2]} material={materials.berg} />
+            <Calving on={melting} geometry={calf} material={materials.berg} />
             <Village thawing={thawing} polarDay={polarDay} low={low} />
 
             {/* Метан из оттаявшей мерзлоты */}

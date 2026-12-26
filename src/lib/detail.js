@@ -15,6 +15,26 @@ function bands(values, n) {
 const bandOf = (edges, v) => { let k = 0; while (k < edges.length && v >= edges[k]) k += 1; return k; };
 
 /**
+ * Форма с простым двойником: сама она — для глаз, а тень и отражение рисуются
+ * двойником. Оба лежат в одних буферах подряд, рисуется то один отрезок, то
+ * другой (InstancedSet в kit.jsx). Обе формы — без index, с теми же атрибутами.
+ */
+export function withLite(full, lite) {
+    const geometry = new THREE.BufferGeometry();
+    Object.entries(full.attributes).forEach(([name, a]) => {
+        const b = lite.attributes[name];
+        const array = new a.array.constructor(a.array.length + b.array.length);
+        array.set(a.array);
+        array.set(b.array, a.array.length);
+        geometry.setAttribute(name, new THREE.BufferAttribute(array, a.itemSize, a.normalized));
+    });
+    const [n, m] = [full, lite].map((g) => g.attributes.position.count);
+    geometry.userData.spans = { full: [0, n], lite: [n, m] };
+    geometry.setDrawRange(0, n);
+    return geometry;
+}
+
+/**
  * Режет землю на n × n плиток. Вершины у плиток общие, свой только список
  * треугольников, поэтому швов нет и память почти не растёт. pad — запас шара;
  * lift — атрибут с высотой, на которую шейдер может поднять вершину.

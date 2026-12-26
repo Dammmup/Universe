@@ -47,31 +47,48 @@ float frostRough;
 vec3 frostGlow;
 
 /**
+ * Доли трёх сторон. Слабая сторона сходит в ноль плавно, и её можно не читать:
+ * на ровном снегу и на отвесе остаётся одна выборка из трёх.
+ */
+vec3 sidesOf(vec3 n) {
+    vec3 w = pow(abs(n), vec3(4.0));
+    w = max(w / (w.x + w.y + w.z) - 0.1, 0.0);
+    return w / (w.x + w.y + w.z);
+}
+
+/**
  * Высота (a) и её наклон в мире (rgb) — с трёх сторон, без растяжек на стенах.
- * Сторона с ничтожным весом пропускается: на ровном снегу остаётся одна
- * выборка из трёх. Производные считаются до ветвления, иначе на границах
- * веток видеокарта выбирает случайный уровень текстуры и появляются швы.
+ * На границе ветки видеокарта может взять случайный уровень текстуры, но вес
+ * стороны там ноль. Производные текстуре не передаём: такая выборка в разы дороже.
  */
 vec4 relief(vec3 p, vec3 w, float s) {
     p *= s;
-    vec3 dx = dFdx(p);
-    vec3 dy = dFdy(p);
-    // В лёгком режиме и в отражении — только главная сторона
-    if (uDetail < 0.5) w = w.y > 0.4 ? vec3(0.0, 1.0, 0.0) : (w.x > w.z ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0));
     vec3 g = vec3(0.0);
     float h = 0.0;
-    if (w.y > 0.02) {
-        vec4 t = textureGrad(uNoise, p.xz + 0.37, dx.xz, dy.xz);
+    if (uDetail < 0.5) {
+        // В лёгком режиме и в отражении — только главная сторона. Стороны
+        // сменяются скачком, поэтому уровень текстуры считаем сами
+        vec3 dx = dFdx(p);
+        vec3 dy = dFdy(p);
+        float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + 7.5;
+        vec2 uv = w.y > 0.4 ? p.xz + 0.37 : (w.x > w.z ? p.zy : p.xy + 0.71);
+        vec4 t = textureLod(uNoise, uv, lod);
+        vec2 slope = t.yz - 0.5;
+        g = w.y > 0.4 ? vec3(slope.x, 0.0, slope.y) : (w.x > w.z ? vec3(0.0, slope.y, slope.x) : vec3(slope, 0.0));
+        return vec4(g * ${SLOPE.toFixed(1)} * s, t.r);
+    }
+    if (w.y > 0.0) {
+        vec4 t = texture2D(uNoise, p.xz + 0.37);
         g.xz += (t.yz - 0.5) * w.y;
         h += t.r * w.y;
     }
-    if (w.x > 0.02) {
-        vec4 t = textureGrad(uNoise, p.zy, dx.zy, dy.zy);
+    if (w.x > 0.0) {
+        vec4 t = texture2D(uNoise, p.zy);
         g.zy += (t.yz - 0.5) * w.x;
         h += t.r * w.x;
     }
-    if (w.z > 0.02) {
-        vec4 t = textureGrad(uNoise, p.xy + 0.71, dx.xy, dy.xy);
+    if (w.z > 0.0) {
+        vec4 t = texture2D(uNoise, p.xy + 0.71);
         g.xy += (t.yz - 0.5) * w.z;
         h += t.r * w.z;
     }
@@ -85,14 +102,15 @@ vec3 bend(vec3 n, vec3 g, float amp) {
 const SURFACE = /* glsl */ `
 {
     vec3 n = normalize(vWN);
-    vec3 w = pow(abs(n), vec3(4.0));
-    w /= w.x + w.y + w.z;
+    vec3 w = sidesOf(n);
     vec4 d1 = relief(vW, w, 0.043);
     vec4 d2 = relief(vW, w, 0.29);
-    #ifdef FROST_FINE
-    vec4 d3 = relief(vW, w, 1.9);
-    #else
     vec4 d3 = vec4(0.0, 0.0, 0.0, 0.5);
+    #ifdef FROST_FINE
+    float dist = length(cameraPosition - vW);
+    // Самая мелкая рябь дальше полусотни метров мельче точки кадра
+    float close = falloff(75.0, 40.0, dist) * uDetail;
+    if (close > 0.0) d3 = mix(d3, relief(vW, w, 1.9), close);
     #endif
 
     // ── Снег ──
@@ -172,7 +190,6 @@ const SURFACE = /* glsl */ `
 
     // Искры: отдельные кристаллы ловят солнце и гаснут от малейшего поворота
     #ifdef FROST_FINE
-    float dist = length(cameraPosition - vW);
     float near = falloff(46.0, 10.0, dist) * cover * uDetail;
     if (near > 0.0) {
         vec2 cell = floor(vW.xz * 26.0);
@@ -380,6 +397,8 @@ float curtain(vec2 p, float lod) {
     float n = textureLod(uNoise, q * vec2(0.017, 0.043) + vec2(0.0, uTime * 0.0016), lod).r;
     float line = 1.0 - smoothstep(0.0, 0.05 + lod * 0.012, abs(n - 0.5));
     float soft = 1.0 - smoothstep(0.0, 0.17, abs(n - 0.53));
+    // Между лентами темно: пятна там искать незачем
+    if (line + soft <= 0.0) return 0.0;
     float patches = smoothstep(0.36, 0.62, textureLod(uNoise, p * 0.012 + vec2(uTime * 0.0021, 0.4), 1.0).r);
     return (line * line * 1.25 + soft * 0.16) * (0.25 + patches);
 }
@@ -390,6 +409,7 @@ void main() {
     float across = sqrt(1.0 - up * up);
     vec3 d = vec3(sin(turn * 6.2831853) * across, up, -cos(turn * 6.2831853) * across);
     float fade = smoothstep(0.015, 0.11, d.y);
+    if (fade <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     // Зерно случайное: регулярный узор при растяжении панорамы виден сеткой
     vec3 h3 = fract(vec3(gl_FragCoord.xyx) * 0.1031);
     h3 += dot(h3, h3.yzx + 33.33);
@@ -399,17 +419,20 @@ void main() {
     // У горизонта шаг луча крупнее складок: сглаживаем рисунок, а не рвём его
     float lod = log2(1.0 + length(slope) * 24.0 / float(STEPS));
     for (int i = 0; i < STEPS; i++) {
-        float t = (float(i) + dither) / float(STEPS);
+        // Внизу, где кромка резкая, шаги чаще, а в редеющей вышине — реже
+        float u = (float(i) + dither) / float(STEPS);
+        float t = u * (0.4 + 0.6 * u);
         vec2 p = slope * (3.4 + t * 2.1);
-        float c = curtain(p, lod);
         // Лучи зависят только от стороны света и стоят ровно вдоль поля Земли
         float rays = textureLod(uNoise, vec2(turn * 5.0 + uTime * 0.0009, length(p) * 0.011 + uTime * 0.002), 0.5).r;
         float lift = smoothstep(0.0, 0.07, t);
         // Лучи тянутся выше там, где поток частиц гуще
         float tall = exp(-t * mix(7.5, 2.3, smoothstep(0.35, 0.75, rays)));
+        if (tall < 0.012) continue;
+        float c = curtain(p, lod);
         vec3 tint = mix(vec3(0.10, 1.0, 0.42), vec3(0.16, 0.62, 0.60), smoothstep(0.08, 0.38, t));
         tint = mix(tint, vec3(0.62, 0.16, 0.66), smoothstep(0.35, 0.9, t));
-        sum += tint * c * lift * tall * (0.55 + rays * 0.9);
+        sum += tint * c * lift * tall * (0.55 + rays * 0.9) * (0.4 + 1.2 * u);
     }
     sum *= 7.0 / float(STEPS);
     gl_FragColor = vec4(sum * fade, 1.0);
