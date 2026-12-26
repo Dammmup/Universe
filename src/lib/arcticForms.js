@@ -113,6 +113,8 @@ export function glacierGeometry(nu, nv) {
     geo.setAttribute('aDeep', new THREE.BufferAttribute(deep, 1));
     geo.setIndex(index);
     geo.computeVertexNormals();
+    // По этой сетке лист прореживает lib/terrain.js
+    geo.userData.sheet = [nu, nv];
     return geo;
 }
 

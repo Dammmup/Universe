@@ -404,7 +404,6 @@ export function NewYork() {
                 clock={NYC.uTime}
                 power={1}
                 size={low ? CLOUD_LOW : CLOUD_HIGH}
-                strips={low ? 16 : 12}
                 steps={low ? 16 : 32}
             />
 

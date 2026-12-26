@@ -205,17 +205,17 @@ export function myceliumTexture(nodes, n = 512) {
 
 /**
  * Ель: мутовки поникших лап вокруг ствола. Каждая лапа — изогнутая лента,
- * хвою на ней вырезает шейдер. detail: 1 — вблизи,
- * 0.5 — вблизи в лёгком режиме, 0 — вдали: одни скрещённые силуэты.
+ * хвою на ней вырезает шейдер. detail: 1 — вблизи, 0.5 — за озером и вблизи
+ * в лёгком режиме, 0.25 — ещё дальше, тень и отражение, 0 — у горизонта:
+ * одни скрещённые силуэты. Рост и стройность у одного seed одни и те же.
  */
 export function spruceGeometry(seed, detail) {
     const rand = seededRandom(seed * 1931);
     const g = grower();
     const tall = 8.2;
     const slim = 0.8 + rand() * 0.5;
-    const whorls = detail === 1 ? 25 : 15;
-    const arms = detail === 1 ? 7 : 6;
-    g.tube([[0, 0, 0], [0.02, tall * 0.4, 0], [0, tall * 0.97, 0]], [0.15, 0.085, 0.008], detail ? 7 : 4, 0);
+    const [whorls, arms, cuts, broad] = { 1: [25, 7, 3, 0.3], 0.5: [15, 6, 2, 0.44], 0.25: [10, 5, 1, 0.62] }[detail] ?? [];
+    g.tube([[0, 0, 0], [0.02, tall * 0.4, 0], [0, tall * 0.97, 0]], [0.15, 0.085, 0.008], detail > 0.25 ? 7 : 4, 0);
     const base = 0.13 + rand() * 0.05;
     // Силуэты: вблизи закрывают просветы у ствола, вдали это всё дерево
     const cards = detail ? 2 : 3;
@@ -238,12 +238,11 @@ export function spruceGeometry(seed, detail) {
             if (rand() < 0.07) continue;
             const a = (q / arms) * Math.PI * 2 + w * 2.4 + (rand() - 0.5) * 0.5;
             const long = reach * (0.78 + rand() * 0.4);
-            const wide = (detail === 1 ? 0.3 : 0.44) * long + 0.09;
+            const wide = broad * long + 0.09;
             // Лапы лежат не плашмя: с уровня глаз видна их ширина
             const roll = (rand() - 0.5) * 1.5;
             const [cx, sz] = [Math.cos(a), Math.sin(a)];
             const lift = (rand() - 0.5) * 0.14;
-            const cuts = detail === 1 ? 3 : 2;
             const spine = (s) => {
                 const out = long * s;
                 // Лапа провисает и у конца снова приподнимается
@@ -264,15 +263,15 @@ export function spruceGeometry(seed, detail) {
     return g.done();
 }
 
-/** Осина: белый ствол, тонкие сучья и пучки дрожащих листьев. */
+/** Осина: белый ствол, тонкие сучья и пучки дрожащих листьев. detail 0.5 — без сучьев, 0 — у горизонта. */
 export function aspenGeometry(seed, detail) {
     const rand = seededRandom(seed * 677);
     const g = grower();
     const tall = 6.3;
     const lean = [(rand() - 0.5) * 0.6, (rand() - 0.5) * 0.6];
     const trunk = (t) => [lean[0] * t * t, tall * t, lean[1] * t * t];
-    const cuts = detail ? 6 : 2;
-    g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.115, 0.012, (i / cuts) ** 0.8)), detail ? 7 : 4, 3);
+    const cuts = { 1: 6, 0.5: 3 }[detail] ?? 2;
+    g.tube(Array.from({ length: cuts + 1 }, (_, i) => trunk(i / cuts)), Array.from({ length: cuts + 1 }, (_, i) => mix(0.115, 0.012, (i / cuts) ** 0.8)), detail === 1 ? 7 : 4, 3);
     const bunches = detail ? 58 : 17;
     const heart = [lean[0] * 0.5, tall * 0.7, lean[1] * 0.5];
     for (let i = 0; i < bunches; i += 1) {
@@ -281,7 +280,7 @@ export function aspenGeometry(seed, detail) {
         const out = (0.32 + rand() * 0.95) * Math.sin(Math.PI * Math.min(1, (t - 0.26) * 1.28)) ** 0.7 + 0.08;
         const from = trunk(t - 0.05);
         const at = [from[0] + Math.cos(a) * out, from[1] + 0.22 + out * 0.34, from[2] + Math.sin(a) * out];
-        if (detail && i % 2 === 0) g.tube([from, at], [0.022, 0.006], 3, 0, 1.3);
+        if (detail === 1 && i % 2 === 0) g.tube([from, at], [0.022, 0.006], 3, 0, 1.3);
         const size = (detail ? 0.33 : 0.62) * (0.8 + rand() * 0.5);
         const u = unit([rand() - 0.5, (rand() - 0.5) * 0.7, rand() - 0.5]);
         const w = unit([u[1] * 0.4 - u[2], u[2] * 0.2 + 0.7 * (rand() - 0.2), u[0] - u[1] * 0.3]);
@@ -329,8 +328,8 @@ export function logGeometry() {
     return geo;
 }
 
-/** Мухомор и подберёзовик: шляпка на ножке. */
-export function mushroomGeometry(red) {
+/** Мухомор и подберёзовик: шляпка на ножке. plain — вдали, в тени и отражении: гранёнее и без крапин. */
+export function mushroomGeometry(red, plain = false) {
     const paint = (geo, color) => {
         const flat = geo.index ? geo.toNonIndexed() : geo;
         flat.deleteAttribute('uv');
@@ -340,8 +339,8 @@ export function mushroomGeometry(red) {
     };
     const cap = [[0, 0.42], [0.1, 0.41], [0.19, 0.36], [0.245, 0.285], [0.24, 0.262], [0.13, 0.27], [0.04, 0.28]].map(([x, y]) => new THREE.Vector2(x, y));
     const stem = [[0.062, 0], [0.05, 0.06], [0.038, 0.18], [0.036, 0.29]].map(([x, y]) => new THREE.Vector2(x, y));
-    const parts = [paint(new THREE.LatheGeometry(cap.reverse(), 16), red ? '#b3200f' : '#6d4526'), paint(new THREE.LatheGeometry(stem, 9), '#e6dcc6')];
-    if (red) {
+    const parts = [paint(new THREE.LatheGeometry((plain ? [0, 2, 3, 6].map((i) => cap[i]) : cap).reverse(), plain ? 8 : 16), red ? '#b3200f' : '#6d4526'), paint(new THREE.LatheGeometry(plain ? [stem[0], stem[3]] : stem, plain ? 5 : 9), '#e6dcc6')];
+    if (red && !plain) {
         for (let i = 0; i < 17; i += 1) {
             const a = i * 2.4;
             const t = Math.sqrt((i + 0.5) / 17);
@@ -391,18 +390,19 @@ export function mooseGeometry() {
     return done();
 }
 
-/** Кустик черники: горсть листьев у самой земли. */
-export function shrubGeometry(seed) {
+/** Кустик черники: горсть листьев у самой земли. plain — вдали: листьев вдвое меньше, но крупнее. */
+export function shrubGeometry(seed, plain = false) {
     const rand = seededRandom(seed * 443);
     const g = grower();
     for (let i = 0; i < 13; i += 1) {
         const a = i * 2.4;
         const out = 0.1 + rand() * 0.3;
         const at = [Math.cos(a) * out, 0.1 + rand() * 0.26, Math.sin(a) * out];
-        if (i % 3 === 0) g.tube([[0, 0, 0], at], [0.012, 0.004], 3, 0);
-        const size = 0.13 + rand() * 0.07;
+        if (!plain && i % 3 === 0) g.tube([[0, 0, 0], at], [0.012, 0.004], 3, 0);
+        const size = (0.13 + rand() * 0.07) * (plain ? 1.36 : 1);
         const u = unit([Math.cos(a + 1.4), (rand() - 0.5) * 0.5, Math.sin(a + 1.4)]);
         const w = unit([Math.cos(a) * 0.7, 0.6 + rand() * 0.3, Math.sin(a) * 0.7]);
+        if (plain && i % 2) continue;
         const corner = (p, q) => at.map((c, k) => c + (u[k] * p + w[k] * q) * size);
         const cell = i * 5.3;
         g.quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), unit([at[0], 0.7, at[2]]), [0.6, 1.1], [cell, 0, 2], [cell + 1, 0, 2], [cell + 1, 1, 2], [cell, 1, 2]);

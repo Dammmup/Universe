@@ -190,7 +190,8 @@ const TREE_BEND = /* glsl */ `
         root = instanceMatrix[3].xyz;
     #endif
     vRoot = root;
-    vBurnt = burntAt(woodsAt(root.xz).a);
+    // Пока не горит, карту леса вершинам читать незачем
+    vBurnt = uBurn > 0.0 ? burntAt(woodsAt(root.xz).a) : -1.0;
     {
         float gust = 0.6 + 0.4 * sin(uTime * 0.4 + root.x * 0.05);
         float tall = transformed.y * transformed.y * 0.0011;
@@ -202,7 +203,7 @@ const TREE_BEND = /* glsl */ `
     }
 `;
 
-/** Прозрачность листа — общая для кадра и для тени. */
+/** Прозрачность листа. */
 const TREE_ALPHA = /* glsl */ `
 varying vec3 vLeaf;
 varying float vBurnt;
@@ -246,6 +247,37 @@ float leafAlpha() {
     leaf *= falloff(0.52, 0.36, length(c) + (dice.r - 0.5) * 0.2);
     // Осенью лист держится, зимой и после огня — нет
     return leaf * step(max(uWinter * 1.1, gone * 1.1), dice.a + 0.05);
+}
+`;
+
+/**
+ * Для тени — те же очертания без единого чтения текстуры: клетка карты теней
+ * четыре сантиметра, и рваный край хвои в неё всё равно не помещается.
+ */
+const TREE_SHADE = /* glsl */ `
+varying vec3 vLeaf;
+varying float vBurnt;
+varying vec3 vRoot;
+bool leafShades() {
+    float kind = vLeaf.z;
+    if (kind < 0.5 || (kind > 2.5 && kind < 3.5)) return true;
+    float gone = smoothstep(0.02, 0.16, vBurnt);
+    float across = abs(vLeaf.y);
+    if (kind > 3.5) {
+        float up = fract(vLeaf.x);
+        float tier = fract(up * 13.0 + across * 0.8 + vRoot.x);
+        return gone < 0.5 && across < pow(1.0 - up, 0.85) * (0.62 + 0.38 * (1.0 - tier));
+    }
+    if (kind < 1.5) {
+        float twig = abs(fract(vLeaf.x * 7.0 - across * 1.5) - 0.5) * 2.0;
+        return across < 0.94 - vLeaf.x * vLeaf.x * 0.54 && (across < 0.11 || (twig + across * 0.30 < 0.68 && gone < 0.5));
+    }
+    vec2 q = vec2(vLeaf.x, vLeaf.y) * 4.6 + vRoot.xz;
+    vec2 cell = floor(q);
+    float dice = fract(sin(dot(cell, vec2(12.99, 78.23))) * 437.5);
+    vec2 at = fract(q) - 0.5 - (vec2(dice, fract(dice * 7.3)) - 0.5) * 0.3;
+    vec2 c = vec2(fract(vLeaf.x), vLeaf.y) - 0.5;
+    return dot(at, at) < 0.109 && dot(c, c) < 0.194 && max(uWinter, gone) * 1.1 < dice + 0.05;
 }
 `;
 
@@ -337,8 +369,8 @@ export function createTreeShadow() {
         // В глубинном проходе нормаль не объявлена сама
         shader.vertexShader = shader.vertexShader.replace('transformed += normal * sin', 'transformed.y += 0.0 * sin');
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\n${MAP}\n${TREE_ALPHA}`)
-            .replace('#include <alphatest_fragment>', 'if (leafAlpha() < 0.5) discard;');
+            .replace('#include <common>', `#include <common>\n${MAP}\n${TREE_SHADE}`)
+            .replace('#include <alphatest_fragment>', 'if (!leafShades()) discard;');
     };
     material.customProgramCacheKey = () => 'boreal-tree-shadow';
     return material;
@@ -364,8 +396,10 @@ export function createStoneMaterial({ wood = false } = {}) {
                 ${wood ? 'q = vec2(vAt.x * 0.35, atan(vAt.z, vAt.y) * 0.5);' : ''}
                 vec2 dx = dFdx(vW.xz) + dFdx(vW.yy) * 0.5;
                 vec2 dy = dFdy(vW.xz) + dFdy(vW.yy) * 0.5;
-                vec4 a = textureGrad(uNoise, q * 0.55, dx * 0.55, dy * 0.55);
-                vec4 b = textureGrad(uNoise, q * 3.1, dx * 3.1, dy * 3.1);
+                // Стороны сменяются скачком: уровень текстуры считаем сами
+                float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + 7.5;
+                vec4 a = textureLod(uNoise, q * 0.55, lod - 0.86);
+                vec4 b = textureLod(uNoise, q * 3.1, lod + 1.63);
                 float grain = a.r * 0.45 + b.r * 0.4 + b.a * 0.15;
                 diffuseColor.rgb *= 0.45 + grain * 1.15;
                 ${wood ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.31, 0.22), smoothstep(0.56, 0.66, a.r * 0.6 + b.r * 0.4) * 0.65);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.085, 0.018), smoothstep(0.45, 0.9, n.y + (a.r - 0.5) * 1.2) * 0.75);\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(0.02, 0.2, vW.y));'}
