@@ -271,6 +271,7 @@ export function farCarGeometry(kind) {
 /** Форма с красками инстансов: своя копия атрибутов, вершины общие. */
 export function dressed(geometry, count, names) {
     const geo = new THREE.InstancedBufferGeometry();
+    geo.setIndex(geometry.index);
     Object.entries(geometry.attributes).forEach(([name, a]) => geo.setAttribute(name, a));
     names.forEach((name) => geo.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)));
     return geo;

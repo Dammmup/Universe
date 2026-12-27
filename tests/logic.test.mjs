@@ -1771,6 +1771,43 @@ test('Плитки земли: треугольники все на месте, 
     assert.equal(all.size, 0, `потеряно ${all.size}`); assert.equal(sum, whole.length); assert.ok(tiles.length > 12);
 });
 
+test('Люди города: три подробности целы, ноги на полу, шагает только нога, одежда не теряет цвет', async () => {
+    const { readSolids } = await lib('lib/solids'); const { gather } = await lib('lib/peopleAssets'); const { createPeople } = await lib('lib/shaders/people'); const { dressed } = mods.city;
+    const read = (name) => { const f = readFileSync(`public/models/${name}`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
+    const [full, lo, mini] = ['people.bin', 'people-lo.bin', 'people-mini.bin'].map(read); const tris = (list) => list.reduce((n, p) => n + p.indices / 3, 0);
+    [lo, mini].forEach((list) => assert.deepEqual(list.map((p) => p.name), full.map((p) => p.name)));
+    assert.ok(tris(lo) < tris(full) * 0.3 && tris(mini) < tris(full) * 0.1, `подробности: ${[full, lo, mini].map(tris)}`);
+    const names = [...new Set(full.map((p) => p.who))]; assert.deepEqual([...names].sort(), ['abaya', 'edge', 'kandura', 'lean', 'man', 'read', 'recline', 'rest', 'swim', 'woman']);
+    const walks = ['man', 'woman', 'kandura', 'abaya'];
+    [full, lo, mini].forEach((list, level) => names.forEach((who) => {
+        const parts = list.filter((p) => p.who === who); const g = gather(parts); const { position, normal, aTint, aRig, aSky } = g.attributes;
+        [position, normal].forEach((a) => assert.ok(a.array.every(Number.isFinite), `${who}: NaN`)); assert.ok([aTint, aRig, aSky].every((a) => a.normalized && a.count === position.count));
+        assert.ok(g.index.array.every((v) => v < position.count), `${who}: грань мимо вершин`); assert.equal(parts.find((p) => p.neck)?.neck.length, 3, `${who}: негде повернуть голову`);
+        g.computeBoundingBox(); const { min, max } = g.boundingBox;
+        if ([...walks, 'rest'].includes(who)) assert.ok(Math.abs(min.y) < 0.03 && max.y > 0.95 && max.y < 1.04, `${who}, подробность ${level}: от ${min.y.toFixed(3)} до ${max.y.toFixed(3)}`);
+        // Ногу ведёт свой бок, у стоящих и лежащих она на месте
+        const legs = new Set(); for (let i = 0; i < position.count; i += 1) { const side = aRig.getY(i) * 2 - 1; if (Math.abs(side) > 0.5) { legs.add(Math.sign(side)); assert.ok(Math.sign(side) === Math.sign(position.getZ(i)) && position.getY(i) < 0.7, `${who}: нога не с той стороны, ${position.getY(i).toFixed(2)}, ${position.getZ(i).toFixed(3)}`); } }
+        assert.equal(legs.size, walks.includes(who) ? 2 : 0, `${who}: ноги ${[...legs]}`);
+    }));
+    // Инстансы делят индексы модели, а не рисуют россыпь вершин
+    const g = gather(full.filter((p) => p.who === 'man')); assert.equal(dressed(g, 3, ['aLook', 'aCoat']).index, g.index);
+    const env = { uNoise: { value: null }, uTime: { value: 0 }, uSunDir: { value: null }, uSunCol: { value: null } }; const [walker, swimmer] = [createPeople(env), createPeople(env, { stroke: true })];
+    assert.notEqual(walker.material.customProgramCacheKey(), swimmer.material.customProgramCacheKey());
+    const { ShaderLib } = await import('three'); [[walker.material, 'standard'], [walker.shadow, 'depth']].forEach(([m, kind]) => { const shader = { uniforms: {}, vertexShader: ShaderLib[kind].vertexShader, fragmentShader: ShaderLib[kind].fragmentShader }; m.onBeforeCompile(shader); assert.ok(shader.vertexShader.includes('strike(') && shader.uniforms.uNeck, `${kind}: шаг не встроен`); });
+});
+
+test('Дубай: старый рынок стоит у озера, петли прогулки не задевают лежаков, парапет смотрит внутрь', () => {
+    const t = mods.dubai; const plan = t.planCity(); const old = plan.filter((b) => b.souk && !b.roof);
+    assert.ok(old.length >= 14, `домов на рынке ${old.length}`); old.forEach((b) => assert.ok(t.lakeAt(b.x, b.z) > 12 && b.x > t.coast(b.z) + 15, 'дом рынка в воде'));
+    assert.ok(plan.filter((b) => b.podium).length > 12);
+    const rows = [...new Set(t.LOUNGERS.map((l) => l.z))]; [[4.15, 5.95], [9.9, 11.7], [12.9, 14.7]].flat().forEach((z) => rows.forEach((r) => assert.ok(z < r - 0.6 || z > r + 2.0, `тропа ${z} идёт по лежакам ряда ${r}`)));
+    // Одна стена с парапетом: полка вверх, изнанка — к середине крыши
+    const box = t.cityGeometry([{ x: 0, z: 0, tone: '#ffffff', style: 4, seed: 1, shift: 0, rings: [[0, 1], [5, 1], [6, 1], [6, 0.8, true], [5.1, 0.8, true]].map(([y, k, lip]) => ({ y, lip, pts: [[4, -4], [4, 4], [-4, 4], [-4, -4]].map(([a, b]) => [a * k, b * k]) })) }]);
+    const { position: p, normal: n } = box.attributes; let [shelf, inner] = [0, 0];
+    for (let i = 0; i < p.count; i += 3) { const at = [0, 1, 2].map((k) => (p.array[i * 3 + k] + p.array[i * 3 + 3 + k] + p.array[i * 3 + 6 + k]) / 3); if (at[1] > 5.99 && n.getY(i) > 0.9) shelf += 1; else if (Math.max(Math.abs(at[0]), Math.abs(at[2])) < 3.3 && Math.abs(n.getY(i)) < 0.1 && at[1] > 5) { inner += 1; assert.ok(n.getX(i) * at[0] + n.getZ(i) * at[2] < 0, 'изнанка парапета светится наружу'); } }
+    assert.ok(shelf === 8 && inner === 8, `полка ${shelf}, изнанка ${inner}`);
+});
+
 test('Звери джунглей: обе подробности целы, волосы растут из шерсти, у ягуара розетки', async () => {
     const { readSolids } = await lib('lib/solids'); const { assemble, roots } = await lib('lib/beastAssets'); const { SPOT_ROW, coatField, spotShape } = await lib('lib/beastCoat'); const { KINDS, createBeast } = await lib('lib/shaders/beasts');
     const read = (name) => { const f = readFileSync(`public/models/${name}`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };

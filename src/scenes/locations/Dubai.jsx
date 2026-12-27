@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { dressed, farCarGeometry, farPalmGeometry, robeGeometry, walkerGeometry } from '../../lib/cityForms';
+import { farCarGeometry, farPalmGeometry } from '../../lib/cityForms';
 import { datePalmGeometry } from '../../lib/duneForms';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
@@ -33,17 +33,20 @@ import {
     mastGeometry,
     metroGeometry,
     outlineTexture,
+    passerGeometry,
     planCity,
     planJets,
     planPalms,
     planStrollers,
     railGlassGeometry,
     sailGeometry,
+    strollAt,
     terraceGeometry,
     worksGeometry,
 } from '../../lib/dubaiForms';
 import { Atmosphere, Flock, GlowLight, InstancedSet, Marker, ORDER, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd } from './People';
 import { Puffs } from './Puffs';
 import { Traffic } from './StreetLife';
 
@@ -235,99 +238,127 @@ function Highway({ low, shapes, material, dark, hot }) {
 }
 
 const SKINS = ['#f0c4a2', '#d9a582', '#b57b56', '#8a5a3c', '#5f3c28', '#e6b48c'];
-const SUMMER = ['#f3efe6', '#e0685a', '#3f8fae', '#e9b84a', '#5f9a7c', '#f3d9c4', '#d98aa6', '#26394d'];
+const SUMMER = ['#e4dfd4', '#e0685a', '#3f8fae', '#e9b84a', '#5f9a7c', '#f3d9c4', '#d98aa6', '#26394d'];
 const away = Math.atan2(SUN[2], -SUN[0]);
-const LYING = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0.94, -0.34), new THREE.Vector3(0, 0.34, 0.94), new THREE.Vector3(1, 0, 0));
+
+/** Места у перил: x и поза. Стоят парами и поодиночке, лицом к фонтану. */
+const RAIL = [[10.1, 'rest'], [11.0, 'lean'], [12.9, 'kandura'], [17.3, 'lean'], [18.1, 'rest'], [-19.6, 'kandura'], [-20.5, 'abaya'], [23.4, 'lean'], [13.8, 'abaya'], [20.2, 'rest'], [19.4, 'man'], [-18.8, 'lean'], [22.5, 'woman'], [15.0, 'man'], [-21.9, 'rest'], [16.2, 'woman']];
+/** Места на бортике бассейна: дальний от города край и правый. */
+const EDGE = [[8.16, 5.4], [8.16, 7.2], [-3.4, 17.12], [8.16, 12.6], [-9.6, 17.12], [-2.2, 17.12], [8.16, 2.6], [-14.2, 17.12]];
+/** Петли прогулки между рядами лежаков: туда по z, обратно по второму z, на концах — полукруг. */
+const WALKS = [[4.15, 5.95], [9.9, 11.7], [12.9, 14.7]];
+const WALK_X = [10.3, 22.9];
+const WALKERS = ['man', 'woman', 'kandura', 'abaya', 'woman', 'man', 'abaya', 'kandura'];
+
+/** Точка петли на пути s; side — сдвиг вбок для идущих парой. */
+function onLoop([z0, z1], s, side, at) {
+    const [r, long] = [(z1 - z0) / 2, WALK_X[1] - WALK_X[0]];
+    const bend = Math.PI * r;
+    const run = s % (2 * (long + bend));
+    const back = run >= long + bend;
+    const u = back ? run - long - bend : run;
+    const a = u < long ? 0 : (u - long) / r;
+    const x = Math.min(u, long) + Math.sin(a) * (r + side);
+    const z = Math.cos(a) * (r + side);
+    at.x = back ? WALK_X[1] - x : WALK_X[0] + x;
+    at.z = z0 + r + (back ? z : -z);
+    at.turn = -a - (back ? Math.PI : 0);
+}
 
 /**
- * Люди на террасе: у перил, на лежаках, в воде, на прогулке. Половина —
+ * Люди на террасе: у перил, на лежаках, в воде и на бортике, на прогулке. Половина —
  * extra: они приходят, когда терраса перестаёт быть только для богатых.
  */
+function planGuests(low) {
+    const rand = seededRandom(0x60e5);
+    const pick = (list) => list[Math.floor(rand() * list.length)];
+    const out = [];
+    const add = (role, who, extra, spot) => {
+        const robe = who === 'kandura' ? '#d9d5ca' : who === 'abaya' ? '#15151a' : null;
+        const tall = ['woman', 'abaya', 'rest', 'read'].includes(who) ? 1.6 + rand() * 0.12 : who === 'lean' ? 1.73 + rand() * 0.05 : 1.7 + rand() * 0.14;
+        out.push({ role, who, extra, seed: rand(), size: tall, skin: new THREE.Color(pick(SKINS)), coat: new THREE.Color(robe ?? (who === 'swim' ? pick(['#26394d', '#e0685a', '#2f8f97', '#1b1d22']) : pick(SUMMER))), ...spot });
+    };
+    const [rail, edge, walk] = low ? [6, 3, 5] : [8, 3, 9];
+    [0, 2, 3, 5, 7, 8, 9].forEach((k, i) => add('lie', i % 3 === 1 ? 'read' : i % 3 === 2 && k > 4 ? 'read' : 'recline', false, { x: LOUNGERS[k].x, z: LOUNGERS[k].z + 0.86 }));
+    for (let i = 0; i < 6; i += 1) add('swim', 'swim', false, { x: POOL.x0 + 3 + ((i * 0.618) % 1) * 19, z: 2 + rand() * 10, dir: rand() > 0.5 ? 1 : -1 });
+    RAIL.forEach(([x, who], i) => { if (i < rail || !low || i % 2) add('rail', who, i >= rail, { x, z: who === 'lean' ? -0.6 : who === 'rest' ? -0.5 : -0.4 }); });
+    EDGE.forEach(([x, z], i) => add('edge', 'edge', i >= edge, { x, z, turn: z > 16 ? Math.PI / 2 : Math.PI }));
+    // На каждой петле идут одним шагом, парами и поодиночке
+    const walkers = low ? 15 : 24;
+    for (let i = 0; i < walkers; i += 1) {
+        const [lane, order] = [i % 3, Math.floor(i / 3)];
+        const pair = order % 3 !== 2;
+        const place = Math.floor(order / 3) * 2 + (pair ? 0 : 1);
+        add('stroll', WALKERS[(order + lane * 2) % 8], i >= walk, { lane, side: pair ? (order % 3 ? 0.31 : -0.31) : 0, phase: place * 5.3 + lane * 7 });
+    }
+    return out;
+}
+
 function Guests({ low, open, hot, dry }) {
-    const total = low ? 46 : 60;
-    const usual = low ? 25 : 32;
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x60e5);
-        const shapes = [walkerGeometry(false, !low), robeGeometry(!low)];
-        const count = [0, 0];
-        const people = Array.from({ length: total }, (_, i) => {
-            const extra = i >= usual;
-            const role = extra ? ['rail', 'stroll', 'sit', 'stroll'][i % 4] : i < 7 ? 'lie' : i < 13 ? 'swim' : i < 21 ? 'rail' : 'stroll';
-            const robe = role !== 'lie' && role !== 'swim' && rand() < 0.36;
-            const kind = robe ? 1 : 0;
-            const slot = count[kind];
-            count[kind] += 1;
-            const woman = rand() < 0.5;
-            const skin = new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]);
-            const bed = LOUNGERS[[0, 2, 3, 5, 7, 8, 9][i % 7]];
-            return {
-                role, kind, slot, extra, seed: rand(), dir: rand() > 0.5 ? 1 : -1, bed, skin,
-                x: role === 'swim' ? POOL.x0 + 3 + rand() * 19 : role === 'rail' ? (rand() < 0.75 ? 9.6 + rand() * 14 : -18.4 - rand() * 3) : 9.4 + rand() * 13,
-                z: role === 'swim' ? 1.5 + rand() * 7 : role === 'rail' ? -0.42 + rand() * 0.12 : role === 'sit' ? 0.6 + rand() * 9 : [4.6, 10.4, 5.2][Math.floor(rand() * 3)] + rand() * 0.6,
-                pace: 0.8 + rand() * 0.4, size: 1.6 + rand() * 0.24,
-                coat: role === 'swim' || role === 'lie' ? (woman ? new THREE.Color(SUMMER[1 + Math.floor(rand() * 6)]) : skin.clone()) : robe ? new THREE.Color(woman ? '#15151a' : '#d9d5ca') : new THREE.Color(SUMMER[Math.floor(rand() * 8)]),
-                hair: robe ? (woman ? 0.02 : 0.95) : rand() * 0.85,
-            };
-        });
-        const geos = shapes.map((g, k) => dressed(g, count[k], ['aLook', 'aCoat']));
-        people.forEach((p) => { geos[p.kind].attributes.aLook.setXYZW(p.slot, p.skin.r, p.skin.g, p.skin.b, -1); geos[p.kind].attributes.aCoat.setXYZW(p.slot, p.coat.r, p.coat.g, p.coat.b, p.hair); });
-        return { people, geos, shapes, count, material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.9 }) };
-    }, [low, total, usual]);
-    const shade = useMemo(() => low && { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), material: createShadeMaterial() }, [low]);
-    useEffect(() => () => { rig.geos.forEach((g) => g.dispose()); rig.shapes.forEach((g) => g.dispose()); rig.material.dispose(); }, [rig]);
-    useEffect(() => () => { if (shade) { shade.geometry.dispose(); shade.material.dispose(); } }, [shade]);
-    const refs = useRef([]);
-    const shades = useRef();
+    const people = useMemo(() => planGuests(low), [low]);
     const st = useRef({ open: open ? 1 : 0, hot: hot ? 1 : 0, dry: dry ? 1 : 0 });
-    useFrame(({ clock }, delta) => {
-        const time = clock.elapsedTime;
-        const dt = Math.min(delta, 0.1);
+    const shade = useMemo(() => low && { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), material: createShadeMaterial() }, [low]);
+    useEffect(() => () => { if (shade) { shade.geometry.dispose(); shade.material.dispose(); } }, [shade]);
+    const shades = useRef();
+    useFrame((_, delta) => {
         const s = st.current;
+        const dt = Math.min(delta, 0.1);
         s.open = damp(s.open, open ? 1 : 0, 0.8, dt);
         s.hot = damp(s.hot, hot ? 1 : 0, 0.8, dt);
         s.dry = damp(s.dry, dry ? 1 : 0, 1.2, dt);
-        rig.people.forEach((p, i) => {
-            let here = p.extra ? smooth(s.open, p.seed * 0.7, p.seed * 0.7 + 0.3) : 1;
-            here *= 1 - smooth(s.hot, p.seed * 0.6, p.seed * 0.6 + 0.3);
-            if (p.role === 'swim') here *= 1 - smooth(s.dry, 0.05, 0.3);
-            const size = Math.max(p.size * here, 0.0001);
-            let { x, z } = p;
-            let gait = -1;
-            if (p.role === 'lie') M.copy(LYING).scale(V1.setScalar(size)).setPosition(p.bed.x, 0.5, p.bed.z - 0.22);
-            else {
-                let y = 0;
-                let face = Math.PI / 2 + Math.sin(time * 0.2 + p.seed * 30) * 0.5;
-                if (p.role === 'swim') {
-                    const a = time * 0.1 * p.dir + p.seed * 6.28;
-                    x += Math.cos(a) * 2;
-                    z += Math.sin(a) * 1.2;
-                    y = -0.79 * p.size + Math.sin(time * 1.3 + p.seed * 9) * 0.03;
-                    face = -a - (p.dir * Math.PI) / 2;
-                } else if (p.role === 'stroll') {
-                    // Туда и обратно вдоль лежаков
-                    const span = 13.6;
-                    const run = (time * p.pace + p.seed * span * 2) % (span * 2);
-                    const on = run < span;
-                    x = 9.4 + (on ? run : span * 2 - run);
-                    face = on ? 0 : Math.PI;
-                    gait = p.seed * 50 + time * p.pace;
-                }
-                M.compose(P.set(x, y, z), Q.setFromAxisAngle(UP, face), V1.setScalar(size));
-            }
-            refs.current[p.kind].setMatrixAt(p.slot, M);
-            rig.geos[p.kind].attributes.aLook.setW(p.slot, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-            const casts = p.role === 'rail' || p.role === 'stroll' || p.role === 'sit' ? size : 0.0001;
-            if (shades.current) shades.current.setMatrixAt(i, M.compose(P.set(x, 0.03, z), Q.setFromAxisAngle(UP, away), V1.set(casts * 1.5, 1, 0.6)));
-        });
-        refs.current.forEach((mesh, k) => { mesh.instanceMatrix.needsUpdate = true; rig.geos[k].attributes.aLook.needsUpdate = true; });
         if (shades.current) shades.current.instanceMatrix.needsUpdate = true;
     });
+    const place = useCallback((p, i, time, at) => {
+        const s = st.current;
+        at.here = p.extra ? smooth(s.open, p.seed * 0.7, p.seed * 0.7 + 0.3) : 1;
+        at.here *= 1 - smooth(s.hot, p.seed * 0.6, p.seed * 0.6 + 0.3);
+        at.x = p.x;
+        at.z = p.z;
+        at.turn = Math.PI / 2;
+        if (p.role === 'lie') at.y = 0.4;
+        else if (p.role === 'edge') { at.y = 0.04; at.turn = p.turn; at.here *= 1 - smooth(s.dry, 0.05, 0.3); } else if (p.role === 'swim') {
+            at.here *= 1 - smooth(s.dry, 0.05, 0.3);
+            const a = time * 0.1 * p.dir + p.seed * 6.28;
+            at.x += Math.cos(a) * 2;
+            at.z += Math.sin(a) * 1.2;
+            at.y = -0.05 - 0.775 * p.size + Math.sin(time * 1.3 + p.seed * 9) * 0.02;
+            at.turn = -a - (p.dir * Math.PI) / 2;
+        } else if (p.role === 'stroll') {
+            onLoop(WALKS[p.lane], time * 0.95 + p.phase, p.side, at);
+            at.gait = ((time * 0.95 + p.seed * 50) / (p.size * (p.who === 'man' || p.who === 'woman' ? 0.72 : 0.5))) * Math.PI;
+        } else if (p.who !== 'lean' && p.who !== 'rest') at.turn += Math.sin(time * 0.2 + p.seed * 30) * 0.35;
+        if (!shades.current) return;
+        const casts = p.role === 'rail' || p.role === 'stroll' ? p.size * at.here : 0.0001;
+        shades.current.setMatrixAt(i, M.compose(P.set(at.x, 0.03, at.z), Q.setFromAxisAngle(UP, away), V1.set(casts * 1.5, 1, 0.6)));
+    }, []);
     return (
         <>
-            {rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, rig.material, rig.count[k]]} castShadow={!low} receiveShadow={!low} frustumCulled={false} raycast={() => null} />)}
-            {shade && <instancedMesh ref={shades} args={[shade.geometry, shade.material, total]} frustumCulled={false} raycast={() => null} />}
+            <Crowd env={DUBAI} low={low} people={people} place={place} />
+            {shade && <instancedMesh ref={shades} args={[shade.geometry, shade.material, people.length]} frustumCulled={false} raycast={() => null} />}
         </>
     );
+}
+
+/** Прохожие у озера: далеко внизу, но идут. В зной и без воды набережная пустеет. */
+function Promenade({ geometry, material, people, away: gone }) {
+    const ref = useRef();
+    const here = useRef(gone ? 0 : 1);
+    useEffect(() => { people.forEach((p, i) => ref.current.setColorAt(i, C.set(p.c))); ref.current.instanceColor.needsUpdate = true; }, [people]);
+    useFrame(({ clock }, delta) => {
+        const mesh = ref.current;
+        here.current = damp(here.current, gone ? 0 : 1, 0.9, Math.min(delta, 0.1));
+        mesh.visible = here.current > 0.02;
+        if (!mesh.visible) return;
+        Q.identity();
+        people.forEach((p, i) => {
+            // Туда и обратно по своему отрезку берега
+            const way = p.v ? Math.asin(Math.sin(clock.elapsedTime * p.v * 0.02 + i)) * 0.45 : 0;
+            const [x, y, z] = strollAt(p.t + way, p.away);
+            mesh.setMatrixAt(i, M.compose(P.set(x, y, z), Q, V1.setScalar(Math.max(0.0001, p.s * smooth(here.current, (i % 9) * 0.08, (i % 9) * 0.08 + 0.3)))));
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+    });
+    return <instancedMesh ref={ref} args={[geometry, material, people.length]} frustumCulled={false} raycast={() => null} />;
 }
 
 /** В лёгком режиме теней нет: пятна под зонтами, лежаками и пальмами. */
@@ -393,14 +424,15 @@ export function Dubai() {
         const size = low ? 1024 : 2048;
         canvas.width = size;
         canvas.height = size;
-        drawLand(canvas.getContext('2d'), size, plan);
+        const palms = planPalms(plan);
+        drawLand(canvas.getContext('2d'), size, plan, palms);
         const land = new THREE.CanvasTexture(canvas);
         land.flipY = false;
         land.anisotropy = low ? 4 : 8;
         const skyline = outlineTexture(plan);
         DUBAI.uLand.value = land;
         DUBAI.uSkyline.value = skyline;
-        return { land, skyline, walls: cityGeometry(plan), works: worksGeometry(), cranes: cranesOf(plan), palms: planPalms(plan) };
+        return { land, skyline, walls: cityGeometry(plan), works: worksGeometry(), cranes: cranesOf(plan), palms };
     }, [low]);
     useEffect(() => () => { city.land.dispose(); city.skyline.dispose(); }, [city]);
 
@@ -420,7 +452,7 @@ export function Dubai() {
         rail: railGlassGeometry(),
         palm: farPalmGeometry(),
         palms: [1, 2].map((s) => datePalmGeometry(s, low ? 0 : 1)),
-        figure: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+        passer: passerGeometry(),
     }), [low]);
     const materials = useMemo(() => ({
         city: createCityMaterial(),
@@ -431,7 +463,7 @@ export function Dubai() {
         cloth: createThingMaterial({ side: THREE.DoubleSide, rough: 0.85 }),
         car: createThingMaterial({ form: 'car', rough: 0.35, metal: 0.1 }),
         palm: createPalmMaterial(DUBAI),
-        figure: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+        passer: new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }),
     }), []);
     const palms = useMemo(() => [0, 1].map((k) => PALMS_NEAR.filter((p) => p[2] === k).map(([x, z], i) => ({ p: [x, 0.62, z], s: [1.05, 1.05, 1.05], r: i * 2.1 + k }))), []);
     const strollers = useMemo(() => planStrollers(low ? 130 : 260), [low]);
@@ -448,10 +480,11 @@ export function Dubai() {
                     sunSize: hot ? 3 : 1.2,
                     haze: dark ? 0.1 : hot ? 0.9 : 0.35,
                     stars: dark ? 1 : 0,
+                    clouds: dark ? 0 : hot ? 0.15 : 0.75,
                 }}
-                fog={{ color: dark ? '#20283e' : hot ? '#dcc69c' : '#bfd2de', near: hot && !dark ? 60 : 180, far: hot && !dark ? 760 : 1500 }}
-                sun={{ position: [-43, 47, 48], color: dark ? '#8fa8e0' : hot ? '#fff0d0' : '#fff1d8', intensity: dark ? 0.5 : hot ? 4 : 3.7 }}
-                hemi={{ sky: dark ? '#2c3a62' : hot ? '#e0d4b8' : '#a9c8ee', ground: dark ? '#141318' : '#b59a74', intensity: dark ? 0.55 : 1.05 }}
+                fog={{ color: dark ? '#20283e' : hot ? '#dcc69c' : '#bfd2de', near: hot && !dark ? 60 : 230, far: hot && !dark ? 760 : 1750 }}
+                sun={{ position: [-43, 47, 48], color: dark ? '#8fa8e0' : hot ? '#fff0d0' : '#fff1d8', intensity: dark ? 0.5 : hot ? 4 : 4.3 }}
+                hemi={{ sky: dark ? '#2c3a62' : hot ? '#e0d4b8' : '#a9c8ee', ground: dark ? '#141318' : '#b59a74', intensity: dark ? 0.55 : hot ? 1.05 : 0.82 }}
             />
             <Climate dark={dark} dry={dry} level={level} hot={hot} />
 
@@ -466,7 +499,7 @@ export function Dubai() {
             <Highway low={low} shapes={shapes.cars} material={materials.car} dark={dark} hot={hot} />
             <Metro geometry={shapes.metro} material={materials.cloth} stopped={dark} />
             <InstancedSet geometry={shapes.palm} material={materials.palm} items={city.palms} castShadow={false} receiveShadow={false} />
-            <InstancedSet geometry={shapes.figure} material={materials.figure} items={strollers} hidden={hot || dry} castShadow={false} receiveShadow={false} />
+            <Promenade geometry={shapes.passer} material={materials.passer} people={strollers} away={hot || dry} />
             <Fountain low={low} />
             <Puffs env={DUBAI} count={low ? 26 : 54} tint="#ffffff" place={mist} on={!dark && !dry} floor={GROUND - 0.5} />
 

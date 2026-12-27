@@ -6,6 +6,7 @@ import { mix } from './cityForms';
  * tone, shift, smooth, round }. По одним и тем же телам строятся стены, тени на
  * земле и контур, который отражает вода. shift — число для вершинного шейдера:
  * у каждого города свой смысл. round — нормали купола, smooth — цилиндра.
+ * Сечение с пометкой lip — изнанка парапета: полка и стенка к крыше.
  */
 export const PLAIN = 9;
 
@@ -52,9 +53,11 @@ export function wallsGeometry(plan) {
         const along = Array.from({ length: n + 1 }, (_, i) => { const v = run; const [p, q] = [at(0, i), at(0, i + 1)]; run += Math.hypot(q[0] - p[0], q[2] - p[2]); return v; });
         for (let j = 0; j < b.rings.length - 1; j += 1) {
             if (b.rings[j + 1].cut) { cap(j, true); continue; }
+            const lip = b.rings[j + 1].lip;
             for (let i = 0; i < n; i += 1) {
                 const [p, q, r, s] = [at(j, i + 1), at(j, i), at(j + 1, i), at(j + 1, i + 1)];
                 const m = edge(j, i);
+                if (lip) { const nor = b.rings[j + 1].y < b.rings[j].y ? [-m[0], 0, -m[1]] : [0, 1, 0]; [p, q, r, p, r, s].forEach((v) => vert(v, nor, [v[0], v[2], 1, 1], PLAIN)); continue; }
                 const [before, after] = [edge(j, i - 1), edge(j, i + 1)];
                 const [low, high] = b.round ? [rise(b, j), rise(b, j + 1)] : [0, 0];
                 const blend = (a, up) => { const l = Math.hypot(m[0] + a[0], m[1] + a[1]) || 1; const k = Math.hypot(1, up); return b.smooth ? [(m[0] + a[0]) / l / k, up / k, (m[1] + a[1]) / l / k] : [m[0], 0, m[1]]; };
