@@ -130,11 +130,21 @@ const FACADE = /* glsl */ `
         float h1 = hash2(id + seed * 1.37);
         float h2 = hash2(floor(q / vec2(2.0, 1.0)) + seed * 2.11);
         // Доля стекла в грани
-        vec2 lo = villa > 0.5 ? vec2(0.30, 0.28) : fins > 0.5 ? vec2(0.26, 0.10) : balcony > 0.5 ? vec2(0.05, 0.30) : steel > 0.5 ? vec2(0.16, 0.16) : vec2(0.035, 0.17);
-        vec2 hi = villa > 0.5 ? vec2(0.70, 0.76) : fins > 0.5 ? vec2(0.74, 1.0) : balcony > 0.5 ? vec2(0.95, 0.93) : vec2(1.0) - vec2(lo.x, 0.0);
+        // Песчаный дом: простенки глухие, окна по одному и парами, резные эркеры; внизу лавки
+        float shop = villa * step(q.y, 1.0);
+        float column = hash1(id.x * 1.7 + seed * 0.61);
+        float twin = villa * step(0.62, column) * step(column, 0.84) * (1.0 - shop);
+        float oriel = villa * step(0.84, column) * (1.0 - shop) * step(1.5, q.y);
+        float blind = villa * step(column, 0.20) * (1.0 - shop);
+        vec2 lo = villa > 0.5 ? mix(vec2(0.36, 0.30), vec2(0.20, 0.0), shop) : fins > 0.5 ? vec2(0.26, 0.10) : balcony > 0.5 ? vec2(0.05, 0.30) : steel > 0.5 ? vec2(0.16, 0.16) : vec2(0.035, 0.17);
+        vec2 hi = villa > 0.5 ? mix(vec2(0.64, 0.74), vec2(0.80, 0.80), shop) : fins > 0.5 ? vec2(0.74, 1.0) : balcony > 0.5 ? vec2(0.95, 0.93) : vec2(1.0) - vec2(lo.x, 0.0);
+        // У половины балконных башен лоджии идут лентой: стена только у каждой третьей оси
+        if (balcony > 0.5 && fract(seed * 0.31) > 0.45) { float axis = mod(id.x, 3.0); if (axis > 0.5) lo.x = -0.6; if (axis < 1.5) hi.x = 1.6; }
         vec2 in2 = smoothstep(lo - fw, lo + fw, f) * (1.0 - smoothstep(hi - fw, hi + fw, f));
-        float glass = mix(in2.x, hi.x - lo.x, farX) * mix(in2.y, hi.y - lo.y, farY);
+        float glass = mix(in2.x, min(hi.x, 1.0) - max(lo.x, 0.0), farX) * mix(in2.y, hi.y - lo.y, farY);
         if (bare > 0.5) glass = 0.0;
+        if (twin > 0.5) { float g = abs(f.x - 0.5); glass = mix(smoothstep(0.07 - fw.x, 0.07 + fw.x, g) * (1.0 - smoothstep(0.22 - fw.x, 0.22 + fw.x, g)), 0.30, farX) * mix(in2.y, 0.44, farY); }
+        glass *= 1.0 - blind;
         // Высокие этажи без окон: техника и пояса жёсткости
         float belt = steel * step(0.93, fract(p.y / 46.0 + 0.1));
         glass *= 1.0 - belt;
@@ -166,14 +176,43 @@ const FACADE = /* glsl */ `
             glass = max(glass, rail * in2.x * (1.0 - farY));
         } else if (fins > 0.5) {
             float edge = (f.x - 0.5) * 2.0;
-            wall *= mix(1.0, 0.78, step(0.0, edge) * (1.0 - farX));
+            // Пилоны идут сплошь, перемычка между окнами темнее и глубже; каждые девять этажей — пояс жалюзи
+            float bayIn = mix(in2.x, 0.48, farX);
+            float louvre = step(0.90, fract((q.y + 1.0) / 10.0)) * step(2.0, q.y);
+            wall *= mix(1.0, 0.80, step(0.0, edge) * (1.0 - farX));
+            wall *= mix(1.0, 0.42 + 0.10 * h2, bayIn);
+            wall *= 1.0 - louvre * bayIn * 0.45 * step(0.5, fract(p.y * 2.2) + farY);
+            glass *= 1.0 - louvre;
             pane *= mix(1.0 - 0.45 * smoothstep(0.55, 0.30, f.x), 0.85, farX);
+            // Продухи ветролова и барабана мечети — без стекла, внутри темно
+            pane *= vWall.w < 20.0 ? 0.22 : 1.0;
         } else if (villa > 0.5) {
-            // Арки и глубокие откосы
-            float arch = smoothstep(0.0, 0.05, f.y - 0.76 + pow(abs(f.x - 0.5) * 3.4, 2.0) * 0.13);
-            glass *= 1.0 - arch * (1.0 - farY);
-            wall *= 1.0 - 0.18 * within(f.y, 0.93, 1.0, fw.y) * (1.0 - farY);
-            pane *= 0.7;
+            // Арка, светлый наличник, тень под карнизом и подоконником
+            float mid = twin > 0.5 ? abs(abs(f.x - 0.5) - 0.145) * 1.9 : abs(f.x - 0.5);
+            float arch = smoothstep(0.0, 0.05, f.y - hi.y + 0.02 + pow(mid * 3.4, 2.0) * 0.16);
+            float nearby = (1.0 - farY) * (1.0 - farX);
+            glass *= 1.0 - arch * nearby;
+            vec2 rim = smoothstep(lo - 0.07 - fw, lo - 0.07 + fw, f) * (1.0 - smoothstep(hi + 0.07 - fw, hi + 0.07 + fw, f));
+            float trim = rim.x * rim.y * (1.0 - glass) * (1.0 - blind) * (1.0 - twin) * nearby;
+            wall *= 1.0 + 0.16 * trim;
+            wall *= 1.0 - 0.32 * within(f.y, lo.y - 0.13, lo.y - 0.07, fw.y) * rim.x * (1.0 - shop) * (1.0 - blind) * nearby;
+            // В проёме тень от верхнего и левого откоса, решётка из дерева
+            pane *= mix(0.42 + 0.58 * smoothstep(hi.y - 0.02, hi.y - 0.22, f.y) * smoothstep(lo.x, lo.x + 0.10, f.x), 0.7, max(farX, farY));
+            vec2 lattice = abs(fract(p * 4.6) - 0.5);
+            float wood = max(oriel * rim.x * within(f.y, 0.14, 0.90, fw.y), step(0.55, h1) * in2.x * in2.y * (1.0 - arch) * (1.0 - shop) * (1.0 - blind) * (1.0 - twin) * step(f.y, 0.52));
+            float open = smoothstep(0.30, 0.36, max(lattice.x, lattice.y)) * falloff(0.10, 0.04, fw.x);
+            wall = mix(wall, vec3(0.24, 0.13, 0.065) * (0.55 + 0.6 * open), wood);
+            wall *= 1.0 - 0.45 * oriel * rim.x * within(f.y, 0.02, 0.14, fw.y) * nearby;
+            glass *= 1.0 - wood;
+            // Навес лавки: полосатая ткань
+            float awning = shop * within(f.y, 0.62, 0.84, fw.y) * within(f.x, 0.12, 0.88, fw.x) * step(0.35, column) * nearby;
+            vec3 cloth = mix(column < 0.6 ? vec3(0.62, 0.16, 0.10) : column < 0.8 ? vec3(0.10, 0.34, 0.36) : vec3(0.72, 0.50, 0.18), vec3(0.86, 0.80, 0.68), step(0.5, fract(f.x * 6.0)));
+            wall = mix(wall, cloth, awning);
+            glass *= 1.0 - awning;
+            // Карниз, подтёки от него, стёртая штукатурка у земли
+            float top = vWall.w - p.y;
+            wall *= 1.0 - 0.28 * within(top, 1.95, 2.35, 0.1) + 0.10 * step(top, 1.95);
+            wall *= 1.0 - 0.16 * smoothstep(0.50, 0.80, stain.b) * falloff(7.0, 1.5, top) - 0.14 * falloff(1.6, 0.2, p.y) * stain.g;
         } else if (bare > 0.5) {
             float slab = 1.0 - smoothstep(0.14 - fw.y, 0.14 + fw.y, f.y);
             float col = 1.0 - within(f.x, 0.12, 0.88, fw.x);
@@ -243,13 +282,39 @@ const LANDS = /* glsl */ `
     vec3 plot = mix(vec3(0.60, 0.51, 0.39), vec3(0.66, 0.58, 0.47), n1.r) * (0.9 + 0.2 * n2.r);
     vec2 street = abs(fract((p - vec2(-15.0, 0.0)) / vec2(60.0, 60.0)) - 0.5) * 60.0;
     float lane = max(1.0 - smoothstep(3.4 - w, 3.4 + w, street.x), 1.0 - smoothstep(3.4 - w, 3.4 + w, street.y));
-    lane *= city * step(24.0, lake) * step(40.0, shore);
+    // Парк от террасы до воды: улицы сюда не заходят
+    float park = within(p.x, -122.0, 97.0, 3.0) * within(p.y, -182.0, -40.0, 3.0);
+    lane *= city * step(24.0, lake) * step(40.0, shore) * (1.0 - park);
     vec3 tar = vec3(0.145, 0.143, 0.142) * (0.85 + 0.3 * n1.g);
     vec3 base = mix(sand, plot, city * 0.8);
     base = mix(base, vec3(0.70, 0.63, 0.53) * (0.88 + 0.2 * n2.r), smoothstep(0.30, 0.50, land.b));
     vec3 grass = mix(vec3(0.115, 0.215, 0.050), vec3(0.200, 0.310, 0.080), n1.r) * (0.75 + 0.5 * n2.r);
     grass = mix(grass, mix(vec3(0.46, 0.36, 0.17), vec3(0.56, 0.42, 0.24), n1.g), smoothstep(0.1, 0.8, uDry + (n1.b - 0.5) * 0.4));
-    base = mix(base, grass, smoothstep(0.62, 0.86, land.b));
+    float green = max(smoothstep(0.62, 0.86, land.b) * step(9.5, lake), park * step(9.5, lake));
+    vec2 tuft = vec2(0.0);
+    vec2 gx = dFdx(p);
+    vec2 gy = dFdy(p);
+    if (green > 0.01) {
+        // Дорожки: две кольцом вокруг озера и несколько поперёк, все плавно гнутся
+        float r0 = abs(lake - 25.0 - 4.0 * sin(p.x * 0.047));
+        float r1 = abs(lake - 47.0 - 6.0 * sin(p.x * 0.031 + 2.0));
+        float r2 = abs(fract((p.x + 10.0 * sin(p.y * 0.045 + 1.0)) / 52.0) - 0.5) * 52.0;
+        float trail = min(min(r0 - 1.9, r1 - 1.6), max(r2 - 1.7, 9.0 - lake));
+        // Газон: полосы косилки, проплешины, у дорожек — клумбы и стриженая изгородь
+        grass *= 0.94 + 0.12 * smoothstep(-0.3, 0.3, sin(lake * 1.25)) * falloff(0.9, 0.3, w);
+        vec4 leaf = textureGrad(uNoise, p * 0.41, gx * 0.41, gy * 0.41);
+        float bed = within(trail, 0.25, 2.1 + n1.g * 1.6, w) * step(0.40, n0.b + n1.r * 0.25) * (1.0 - uDry);
+        float kindOf = hash2(floor(p / 9.0));
+        vec3 petal = kindOf < 0.4 ? vec3(0.66, 0.07, 0.30) : kindOf < 0.7 ? vec3(0.86, 0.80, 0.72) : vec3(0.88, 0.36, 0.07);
+        vec3 bush = mix(vec3(0.035, 0.085, 0.022), vec3(0.090, 0.170, 0.045), leaf.g);
+        grass = mix(grass, mix(bush, petal, smoothstep(0.50, 0.62, n2.b) * 0.85), bed);
+        float hedge = within(lake, 9.5, 11.2, w) * (1.0 - within(r2, -1.0, 1.7, w));
+        grass = mix(grass, mix(bush, vec3(0.34, 0.27, 0.15), uDry * 0.8), hedge);
+        tuft = (leaf.xz - 0.5) * (0.25 + 1.3 * max(bed, hedge)) * falloff(0.8, 0.2, w) * green;
+        float slabs = smoothstep(0.42, 0.48, max(abs(fract(p.x / 1.6) - 0.5), abs(fract(p.y / 1.6) - 0.5))) * falloff(0.5, 0.15, w);
+        vec3 paved = mix(vec3(0.74, 0.66, 0.54), vec3(0.67, 0.56, 0.43), n1.b) * (0.90 + 0.18 * n2.r) * (1.0 - 0.22 * slabs);
+        base = mix(base, mix(grass, paved, 1.0 - smoothstep(-w, w, trail)), green);
+    }
     base = mix(base, tar, lane);
     // Пляж и мокрый песок у моря
     base = mix(base, vec3(0.86, 0.76, 0.58) * (0.92 + 0.12 * n2.r), falloff(38.0, 26.0, shore));
@@ -286,7 +351,7 @@ const LANDS = /* glsl */ `
     float dune = smoothstep(0.4, 6.0, vW.y - ${f2(GROUND)});
     base = mix(base, sand * vec3(1.02, 0.96, 0.88), dune);
     vec2 rip = (n2.yz - 0.5) * 0.5 * falloff(420.0, 80.0, dist) * (1.0 - road);
-    mN = normalize(mN - vec3(rip.x, 0.0, rip.y));
+    mN = normalize(mN - vec3(rip.x + tuft.x, 0.0, rip.y + tuft.y));
 
     if (pit) {
         // Дно: голубая плитка под водой, без воды — ил в трещинах

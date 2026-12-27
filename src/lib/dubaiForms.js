@@ -70,6 +70,12 @@ export function planCity() {
         else for (let i = 0; i <= n; i += 1) { const t = i / n; rings.push({ y: base + h * t, pts: spin(pts, turn + twist * t, mix(1, taper, t ** 1.6)) }); }
         const seed = Math.floor(rand() * 900) + 1;
         const body = { x, z, seed, shift: Math.min(0, low - h) };
+        if (!slant) {
+            // Парапет, за ним надстройка с машинами лифтов
+            const { pts: roof, y } = rings[rings.length - 1];
+            rings.push(...lipped(roof, y, 1.7, 0.93));
+            if (!rest.spire) put({ ...body, style: FINS, tone: '#b9b4a8', rings: [0.1, 5.2].map((up) => ({ y: y + up, pts: spin(roof, 0, 0.52) })) });
+        }
         put({ ...body, rings, slant, high: h, ...rest });
         // Шпиль уходит в тот же черёд и глубже, чтобы скрыться под крышей
         if (rest.spire) put({ ...body, shift: body.shift - rest.spire - 2, style: PLAIN, tone: '#d9dee0', smooth: true, rings: [[-1, 1.6], [0.4, 0.9], [0.7, 0.35], [1, 0.05]].map(([t, r]) => ({ y: base + h + rest.spire * t, pts: circle(8, r) })) });
@@ -114,6 +120,13 @@ export function planCity() {
         { x: -168, z: -450, h: 92, pts: block(11, 9), turn: 0.2, style: BARE, tone: '#b8b0a2', crane: true },
     ];
     named.forEach((b) => rise(b));
+    // У подножия — стилобаты с витринами: башня не растёт прямо из песка
+    named.filter((b) => !b.crane).forEach(({ x, z, pts, turn = 0 }, i) => {
+        // Рядом с эстакадой стилобат уже: под путями пусто
+        const reach = Math.max(...spin(pts, turn, 1.36).map(([px]) => px));
+        const foot = spin(pts, turn, x < METRO.x && x + reach > METRO.x - 8 ? 1.08 : 1.36); const y = GROUND + 7.5 + (i % 3) * 1.6;
+        put({ x, z, rings: [{ y: GROUND, pts: foot }, { y, pts: foot }, ...lipped(foot, y, 1.1, 0.95)], style: i % 2 ? BALCONY : GLASS, tone: i % 2 ? '#e9e2d4' : GLASSES[i % 5], podium: true });
+    });
     // Вдоль шоссе вдаль и марина у моря
     for (let i = 0; i < 15; i += 1) [[180 + rand() * 12, 1], [72 + rand() * 12, -1]].forEach(([x, s]) => {
         const z = -620 - i * 27;
@@ -126,12 +139,31 @@ export function planCity() {
         rise({ x, z, h: 80 + rand() * 120, pts: rand() > 0.4 ? soft(10, 9, 3) : block(10, 9), turn: rand(), style: pick([BALCONY, GLASS, FINS]), tone: pick(rand() > 0.5 ? STONES : GLASSES), twist: i === 3 ? 1.5 : 0 });
     }
 
-    // ── Старый рынок на берегу озера: песчаные дома с башнями-ветроловами ──
-    [[-138, -176, 26, 13, 9], [-150, -205, 15, 22, 11], [-112, -160, 22, 11, 8], [-154, -240, 12, 26, 8], [-86, -148, 24, 10, 7]].forEach(([x, z, a, b, h], i) => {
-        const turn = [0.35, -0.12, 0.25, 0.06, 0.1][i];
-        put({ x, z, rings: [0, h].map((y) => ({ y: GROUND + y, pts: spin(block(a / 2, b / 2), turn) })), style: SAND, tone: STONES[(i + 1) % 5], souk: true });
-        [[0.3, 0.25], [-0.32, -0.2]].forEach(([u, v]) => { const [[dx, dz]] = spin([[u * a, v * b]], turn); put({ x: x + dx, z: z + dz, rings: [h, h + 6].map((y) => ({ y: GROUND + y, pts: spin(block(1.9, 1.9), turn) })), style: SAND, tone: '#d3b98f', souk: true }); });
-    });
+    // ── Старый рынок на берегу озера: песчаные дома, ветроловы, мечеть ──
+    const house = ({ x, z, a, b, h, turn = 0, style = SAND, tone, ...rest }) => { const pts = spin(block(a, b), turn); put({ x, z, rings: [{ y: GROUND, pts }, { y: GROUND + h, pts }, ...lipped(pts, GROUND + h, 0.9, 1 - 0.8 / Math.max(a, b))], style, tone, ...rest }); };
+    /** Мелочь на крыше: будка лестницы, баки, кондиционеры. */
+    const clutter = ({ x, z, a, b, h, turn = 0 }, many) => {
+        for (let i = 0; i < many; i += 1) {
+            const [[dx, dz]] = spin([[(rand() - 0.5) * a * 1.3, (rand() - 0.5) * b * 1.3]], turn); const kind = i ? Math.floor(rand() * 3) : 0;
+            const [pts, up, tone] = [[spin(block(1.5, 1.2), turn), 2.5, '#d8c8aa'], [circle(8, 0.65), 1.5, '#f1efe8'], [spin(block(0.7, 0.45), turn), 0.9, '#c9ccce']][kind];
+            put({ x: x + dx, z: z + dz, rings: [0.1, up].map((y) => ({ y: GROUND + h + y, pts })), style: PLAIN, tone, smooth: kind === 1, roof: true });
+        }
+    };
+    const windTower = (x, z, h, turn, tone) => { const pts = spin(block(1.7, 1.7), turn); put({ x, z, rings: [{ y: GROUND, pts }, { y: GROUND + h, pts }, { y: GROUND + h, pts: spin(pts, 0, 1.14) }, { y: GROUND + h + 0.7, pts: spin(pts, 0, 1.14) }], style: FINS, tone, souk: true, roof: true }); };
+    const [mx, mz] = [-104, -152];
+    house({ x: mx, z: mz, a: 9, b: 8, h: 8.5, turn: 0.2, tone: '#efe6d2', souk: true });
+    put({ x: mx, z: mz, rings: [8.6, 11.4].map((y) => ({ y: GROUND + y, pts: circle(16, 5) })), style: FINS, tone: '#e9dcc0', smooth: true, souk: true, roof: true });
+    put({ x: mx, z: mz, rings: Array.from({ length: 7 }, (_, i) => { const t = (i / 6) * 1.5; return { y: GROUND + 11.4 + Math.sin(t) * 5.4, pts: circle(16, Math.cos(t) * 5.1) }; }), style: PLAIN, tone: '#c9a24e', smooth: true, round: true, souk: true, roof: true });
+    [[-1, 1], [1, 1]].forEach(([u, v]) => { const [[dx, dz]] = spin([[u * 9.8, v * 8.8]], 0.2); [[0, 17, 1.35, '#efe6d2'], [17, 18.2, 2.0, '#e4d5b4'], [18.2, 23, 1.0, '#efe6d2']].forEach(([y0, y1, r, tone]) => put({ x: mx + dx, z: mz + dz, rings: [y0, y1].map((y) => ({ y: GROUND + y, pts: circle(10, r) })), style: r > 1.2 && r < 1.5 ? SAND : PLAIN, tone, smooth: true, souk: true, roof: y0 > 0 })); put({ x: mx + dx, z: mz + dz, rings: [[23, 1.05], [24.2, 0.8], [26.4, 0.04]].map(([y, r]) => ({ y: GROUND + y, pts: circle(10, r) })), style: PLAIN, tone: '#c9a24e', smooth: true, round: true, souk: true, roof: true }); });
+    for (let i = 0; i < 300; i += 1) {
+        const [x, z] = [-184 + rand() * 104, -262 + rand() * 142];
+        const [a, b, h, turn] = [4 + rand() * 4.5, 3.5 + rand() * 3, 5.5 + rand() * 6.5, 0.25 - (z + 200) * 0.002 + (rand() - 0.5) * 0.12];
+        if (lakeAt(x, z) < 21 || x < coast(z) + 26 || clash(out, x, z, Math.max(a, b) + 1.6) || Math.hypot(x - mx, z - mz) < 21) continue;
+        const it = { x, z, a, b, h, turn, tone: STONES[Math.floor(rand() * 5)] };
+        house({ ...it, souk: true });
+        clutter(it, 1 + Math.floor(rand() * 2));
+        if (rand() < 0.42) { const [[dx, dz]] = spin([[(a - 2.1) * (rand() > 0.5 ? 1 : -1), (b - 2.1) * (rand() > 0.5 ? 1 : -1)]], turn); windTower(x + dx, z + dz, h + 4 + rand() * 2.5, turn, it.tone); }
+    }
 
     // ── Кварталы по сетке: дома, виллы; на пустырях — будущие ровные дома ──
     for (let gx = -210; gx < 330; gx += 30) for (let gz = -108; gz > -1000; gz -= 30) {
@@ -145,7 +177,11 @@ export function planCity() {
         const far = z < -640;
         if (u < (far ? 0.62 : 0.4)) {
             const h = 9 + rand() * (far ? 26 : 12);
-            put({ x, z, rings: [0, h].map((y) => ({ y: GROUND + y, pts: spin(block(8 + rand() * 0.01, 7), 0) })), style: rand() > 0.35 ? SAND : BALCONY, tone: pick(STONES), shift: Math.min(0, 17 - h) });
+            const it = { x, z, a: 6 + rand() * 3.5, b: 5 + rand() * 2.8, h, turn: (rand() - 0.5) * 0.12, style: rand() > 0.35 ? SAND : BALCONY, tone: pick(STONES), shift: Math.min(0, 17 - h) };
+            house(it);
+            if (!far && !it.shift) clutter(it, 1 + Math.floor(rand() * 3));
+            // Крыло пониже: дом не кубик
+            if (!far && rand() < 0.6) { const w = rand() > 0.5 ? 1 : -1; house({ ...it, x: x + w * it.a * 0.8, z: z + (rand() - 0.5) * 5, a: it.a * 0.55, b: it.b * 0.7, h: h * (0.45 + rand() * 0.3), shift: 0 }); }
         } else if (u < 0.86) {
             const h = 16 + rand() * 5;
             put({ x, z, rings: [-h - 1, -1].map((y) => ({ y: GROUND + y, pts: block(11, 8.5) })), style: rand() > 0.5 ? BALCONY : SAND, tone: pick(STONES), shift: h + 1, hidden: true });
@@ -154,9 +190,12 @@ export function planCity() {
     return out;
 }
 
+/** Парапет: стена поднимается на up над крышей, внутри — полка и стенка вниз. */
+const lipped = (pts, y, up, k) => { const inner = spin(pts, 0, k); return [{ y: y + up, pts }, { y: y + up, pts: inner, lip: true }, { y: y + 0.1, pts: inner, lip: true }]; };
+
 /** Мешает ли новому дому уже стоящий. */
 function clash(list, x, z, r) {
-    return list.some((b) => b.rings.length && !b.hidden && b.rings[0].pts.some(([px, pz]) => Math.hypot(b.x + px - x, b.z + pz - z) < r) || Math.hypot(b.x - x, b.z - z) < r * 0.9);
+    return list.some((b) => b.rings.length && !b.hidden && !b.roof && b.rings[0].pts.some(([px, pz]) => Math.hypot(b.x + px - x, b.z + pz - z) < r) || (!b.roof && Math.hypot(b.x - x, b.z - z) < r * 0.9));
 }
 
 /** Стены города, контур с озера. */
@@ -180,7 +219,7 @@ export const insideCity = (plan, x, z) => plan.some((b) => {
  * Карта земли: R — тени сейчас, G — тени ровного города, B — чем покрыто:
  * 0 песок, половина — камень, 1 — газон. Рисуется на холсте один раз.
  */
-export function drawLand(ctx, size, plan) {
+export function drawLand(ctx, size, plan, palms) {
     const k = size / LAND.size;
     const X = (x) => (x - LAND.x) * k;
     const Z = (z) => (z - LAND.z) * k;
@@ -204,6 +243,15 @@ export function drawLand(ctx, size, plan) {
     const cast = (shifted, style) => castShadows(ctx, plan, { X, Z, sun: SUN, ground: GROUND, shifted, style });
     cast(false, '#ff0000');
     cast(true, '#00ff00');
+    // Тени пальм: ствол и звезда листьев; лежат и при ровном городе
+    ctx.strokeStyle = '#c0c000';
+    ctx.lineCap = 'round';
+    palms.forEach(({ p: [x, , z], s: [s], r }) => {
+        const tall = 7.2 * s; const [cx, cz] = [x - (SUN[0] / SUN[1]) * tall, z - (SUN[2] / SUN[1]) * tall];
+        const line = (x0, z0, x1, z1, wide) => { ctx.lineWidth = wide * k; ctx.beginPath(); ctx.moveTo(X(x0), Z(z0)); ctx.lineTo(X(x1), Z(z1)); ctx.stroke(); };
+        line(x, z, cx, cz, 0.5);
+        for (let i = 0; i < 9; i += 1) { const a = r + (i / 9) * Math.PI * 2; line(cx, cz, cx + Math.cos(a) * 3 * s, cz + Math.sin(a) * 3 * s, 0.9); }
+    });
 }
 
 // ─── Озеро, берега, фонтан ──────────────────────────────────────────────────
@@ -417,34 +465,59 @@ export const LANTERNS = [[9.2, 0.4], [9.2, 4.6], [9.2, 9.4], [-18.2, 0.2], [-18.
 
 /** Мебель террасы: лежаки, зонты, кадки, беседка, перила. aGlow 45 — ткань, 0.01…: свет фонарей. */
 export function terraceGeometry() {
-    const { box, quad, turn, beam, skin, done } = packer();
+    const { box, turn, beam, skin, done } = packer();
     const [wood, linen, white, brass] = ['#8a5f38', '#d9ccb4', '#e6e0d4', '#b98c46'];
     const { x0, x1, z0, z1 } = POOL;
+    /** Свёрнутое полотенце: валик поперёк лежака. */
+    const turnX = (x, y, z, r, long, col) => skin([[0, 0.3], [0, 1], [1, 1], [1, 0.3]].map(([t, k]) => Array.from({ length: 12 }, (_, i) => { const q = (i / 12) * Math.PI * 2; return [x + t * long, y + Math.sin(q) * r * k, z + Math.cos(q) * r * k]; })), (j) => [j === 1 ? col : '#e8dfcc']);
     // Бортик из светлого камня с трёх сторон
     box(x0 - 0.2, 0, (z0 + z1) / 2, 0.4, 0.05, z1 - z0, '#e9dfcb');
     box(x1 + 0.2, 0, (z0 + z1) / 2, 0.4, 0.05, z1 - z0, '#e9dfcb');
-    LOUNGERS.forEach(({ x, z, tone }) => {
-        const cloth = ['#f6f1e6', '#f6f1e6', '#e3b04b'][tone];
-        box(x, 0.24, z + 0.35, 0.72, 0.07, 1.35, wood);
-        [[-0.3, -0.2], [0.3, -0.2], [-0.3, 0.95], [0.3, 0.95]].forEach(([a, b]) => box(x + a, 0, z + b, 0.06, 0.25, 0.06, wood));
-        box(x, 0.31, z + 0.35, 0.66, 0.1, 1.32, cloth);
-        // Спинка поднята: лежат лицом к городу
-        quad([x - 0.33, 0.36, z + 0.98], [x + 0.33, 0.36, z + 0.98], [x + 0.33, 0.92, z + 1.55], [x - 0.33, 0.92, z + 1.55], cloth);
-        quad([x + 0.33, 0.28, z + 1.05], [x - 0.33, 0.28, z + 1.05], [x - 0.33, 0.84, z + 1.64], [x + 0.33, 0.84, z + 1.64], wood);
-        quad([x - 0.33, 0.92, z + 1.55], [x + 0.33, 0.92, z + 1.55], [x + 0.33, 0.84, z + 1.64], [x - 0.33, 0.84, z + 1.64], cloth);
-        [-0.33, 0.33].forEach((d) => { const s = Math.sign(d); const p = [[x + d, 0.36, z + 0.98], [x + d, 0.92, z + 1.55], [x + d, 0.84, z + 1.64], [x + d, 0.28, z + 1.05]]; quad(...(s > 0 ? [...p].reverse() : p), cloth); });
-        box(x, 0.86, z + 1.44, 0.46, 0.1, 0.2, ['#d98b3a', '#2f8f97', '#f6f1e6'][tone]);
+    /** Мягкое: скруглённое сечение w×t вдоль ломаной way (y, z), подушка прошита поперёк. */
+    const padded = (x, way, w, t, paint, tuft = 0) => {
+        const rings = [];
+        for (let k = 0; k < way.length - 1; k += 1) {
+            const [a, b] = [way[k], way[k + 1]]; const long = Math.hypot(b[0] - a[0], b[1] - a[1]); const steps = Math.max(2, Math.round(long / 0.1));
+            for (let i = k ? 1 : 0; i <= steps; i += 1) rings.push([mix(a[0], b[0], i / steps), mix(a[1], b[1], i / steps), (b[1] - a[1]) / long, (a[0] - b[0]) / long]);
+        }
+        const last = rings.length - 1;
+        skin(rings.map(([y, z, ny, nz], j) => {
+            const end = Math.min(j, last - j); const slim = end === 0 ? 0.05 : end === 1 ? 0.86 : 1; const seam = 1 - tuft * (j % 4 === 2 ? 1 : 0);
+            return Array.from({ length: 16 }, (_, i) => { const q = (i / 16) * Math.PI * 2; const [c, s] = [Math.cos(q), Math.sin(q)]; const u = Math.sign(c) * Math.abs(c) ** 0.35 * (w / 2) * (end === 0 ? 0.9 : 1); const v = Math.sign(s) * Math.abs(s) ** 0.6 * (t / 2) * slim * seam; return [x + u, y + ny * v, z + nz * v]; });
+        }), (j, i) => paint(j / last, i));
+    };
+    LOUNGERS.forEach(({ x, z, tone }, k) => {
+        const [cloth, towel] = [['#f3ede0', '#efe7d6', '#dfa63f'][tone], ['#2f8f97', '#d8693f', '#f4efe4'][(k * 7) % 3]];
+        const [top, back] = [0.355, [[0.355, z + 0.96], [0.895, z + 1.66]]];
+        // Рама из тика: рейки поперёк, подъёмная спинка на упоре
+        [-0.33, 0.33].forEach((d) => { beam([x + d, 0.27, z - 0.34], [x + d, 0.27, z + 1.72], 0.026, wood); beam([x + d, 0.29, z + 1.0], [x + d, 0.8, z + 1.7], 0.022, wood); [-0.24, 1.6].forEach((e) => beam([x + d, 0, z + e], [x + d, 0.27, z + e], 0.026, wood)); beam([x + d * 0.9, 0.27, z + 1.62], [x + d * 0.9, 0.62, z + 1.46], 0.012, brass); });
+        for (let i = 0; i < 9; i += 1) box(x, 0.275, z - 0.32 + i * 0.155, 0.64, 0.02, 0.09, wood);
+        for (let i = 0; i < 6; i += 1) { const t = i / 5; const [y, q] = [mix(0.3, 0.8, t), mix(z + 1.04, z + 1.7, t)]; beam([x - 0.32, y, q], [x + 0.32, y, q], 0.02, wood); }
+        // Матрас в два колена и валик под голову
+        padded(x, [[top, z - 0.34], ...back], 0.66, 0.11, () => [cloth], 0.22);
+        padded(x, [[0.845, z + 1.36], [0.935, z + 1.52]], 0.5, 0.12, () => [towel]);
+        // Полотенце: на пустом лежаке свёрнуто в ногах, на занятом перекинуто через спинку
+        if ([1, 4, 6].includes(k)) [-0.12, 0.04, 0.2].forEach((d) => turnX(x + d, 0.46, z - 0.1, 0.07, 0.15, towel));
+        else skin([[0.6, 1.17], [0.78, 1.42], [0.965, 1.66], [0.975, 1.73], [0.9, 1.79], [0.62, 1.8], [0.4, 1.795]].map(([y, q], j) => Array.from({ length: 9 }, (_, i) => { const u = i / 8 - 0.5; return [x + u * 0.46, y + 0.02 + Math.sin(i * 1.9 + k) * 0.006, z + q + Math.sin(i * 2.3 + j + k) * 0.012 * (j > 3 ? 1 : 0.2)]; })), (j) => [j === 0 || j === 5 ? '#f4efe4' : towel], false);
     });
     // Столики между парами и поднос
     [[12.3, 2.4], [18.3, 2.4], [12.3, 7.6], [18.3, 7.6]].forEach(([x, z], i) => {
         turn(x, 0, z, [[0.2, 0], [0.04, 0.03], [0.04, 0.42], [0.3, 0.44], [0.3, 0.48], [0.001, 0.48]], 14, () => [white]);
         turn(x - 0.09, 0.48, z, [[0.035, 0], [0.045, 0.16], [0.001, 0.16]], 8, () => [i % 2 ? '#f08a3c' : '#e4536a']);
         turn(x + 0.11, 0.48, z + 0.05, [[0.1, 0], [0.13, 0.05], [0.001, 0.09]], 10, () => ['#e6b23c']);
-        // Квадратный зонт с провисшими краями
-        beam([x, 0, z + 0.7], [x, 2.62, z + 0.7], 0.035, wood);
-        const [r, y] = [1.75, 2.34];
-        const rim = [[-r, -r], [r, -r], [r, r], [-r, r]];
-        rim.forEach(([a, b], k) => { const [c, d] = rim[(k + 1) % 4]; const [p, q] = [[x + a, y, z + 0.7 + b], [x + c, y, z + 0.7 + d]]; const tip = [x, 2.78, z + 0.7]; quad(q, p, tip, tip, linen, 41); quad([p[0], y - 0.16, p[2]], p, q, [q[0], y - 0.16, q[2]], linen, 45); });
+        // Квадратный зонт: ткань провисает между спицами, по краю — фестоны
+        const [c, r, y] = [z + 0.7, 1.75, 2.34];
+        turn(x, 0, c, [[0.3, 0], [0.3, 0.05], [0.24, 0.08], [0.05, 0.09]], 18, () => ['#cfc6b6']);
+        turn(x, 0.08, c, [[0.034, 0], [0.03, 2.72], [0.001, 2.74]], 8, () => [wood]);
+        turn(x, 1.98, c, [[0.035, 0], [0.06, 0.02], [0.06, 0.09], [0.035, 0.11]], 10, () => [brass]);
+        const n = 48; const around = (i) => { const q = (i / n) * 4; const k = Math.floor(q) % 4; const u = q - Math.floor(q); const e = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]; return [mix(e[k][0], e[k + 1][0], u), mix(e[k][1], e[k + 1][1], u), u]; };
+        // Две спицы на грань: по углу и посередине
+        const canopy = (t, i) => { const [a, b, u] = around(i); const span = Math.abs(Math.sin(u * Math.PI * 2)); return [x - a * r * t * (1 - 0.035 * span * t), mix(2.84, y, t ** 0.9) - span * 0.085 * t * (1.15 - t * 0.5) - Math.sin(t * Math.PI) * 0.035, c + b * r * t * (1 - 0.035 * span * t)]; };
+        skin([0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1].map((t) => Array.from({ length: n }, (_, i) => canopy(t, i))), () => [linen, 41]);
+        skin([0, 0.4, 1].map((d) => Array.from({ length: n }, (_, i) => { const p = canopy(1, i); const u = around(i)[2]; return [p[0], p[1] - d * (0.12 + 0.07 * Math.abs(Math.sin(u * Math.PI * 6))), p[2]]; })), (j) => [j ? '#e9dfca' : linen, 45]);
+        // Верхний клапан, под которым выходит горячий воздух
+        skin([0.02, 0.14, 0.2].map((t) => Array.from({ length: n }, (_, i) => { const p = canopy(t, i); return [p[0], p[1] + 0.05 - t * 0.12, p[2]]; })), () => [linen, 41]);
+        for (let k = 0; k < 8; k += 1) { const p = canopy(1, k * 6); beam([x, 2.76, c], [p[0], p[1] + 0.005, p[2]], 0.011, wood); const m = canopy(0.55, k * 6); beam([x, 2.03, c], [m[0], m[1] - 0.02, m[2]], 0.009, wood); }
     });
     // Кадки под пальмами
     PALMS_NEAR.forEach(([x, z]) => { turn(x, 0, z, [[0.62, 0], [0.86, 0.75], [0.92, 0.8], [0.8, 0.8], [0.78, 0.66]], 18, () => ['#e6dccb']); turn(x, 0.64, z, [[0.8, 0], [0.001, 0.05]], 14, () => ['#5b452f']); });
@@ -481,6 +554,19 @@ export function planStrollers(count) {
     return Array.from({ length: count }, () => {
         const t = 0.25 + rand() * (Math.PI - 0.5) + (rand() < 0.3 ? Math.PI : 0);
         const r = lakeEdge(t) + 0.025 + rand() * 0.055;
-        return { p: [LAKE.x + Math.cos(t) * r * LAKE.a, GROUND, LAKE.z + Math.sin(t) * r * LAKE.b], s: [0.5, 1.7, 0.5], c: tones[Math.floor(rand() * 8)], d: rand() };
+        // Идут вдоль берега: t — где, r — как далеко от воды, v — метров в секунду
+        return { t, away: r - lakeEdge(t), v: (rand() > 0.5 ? 1 : -1) * (rand() < 0.35 ? 0 : 0.7 + rand() * 0.6), p: strollAt(t, r - lakeEdge(t)), s: 0.92 + rand() * 0.2, c: tones[Math.floor(rand() * 8)] };
     });
+}
+export const strollAt = (t, away) => { const r = lakeEdge(t) + away; return [LAKE.x + Math.cos(t) * r * LAKE.a, GROUND, LAKE.z + Math.sin(t) * r * LAKE.b]; };
+
+/** Прохожий на семь пикселей: брюки, рубашка, голова и тень на плитах. */
+export function passerGeometry() {
+    const { turn, quad, done } = packer();
+    turn(0, 0, 0, [[0.14, 0], [0.18, 0.86]], 4, () => ['#3a3a40']);
+    turn(0, 0.84, 0, [[0.19, 0], [0.27, 0.5], [0.06, 0.64]], 5, () => ['#ffffff']);
+    turn(0, 1.47, 0, [[0.05, 0], [0.12, 0.14], [0.01, 0.28]], 5, (j) => [j ? '#20160f' : '#c79a7a']);
+    const [dx, dz] = [-SUN[0] / SUN[1], -SUN[2] / SUN[1]]; const l = Math.hypot(dx, dz); const [sx, sz] = [(-dz / l) * 0.2, (dx / l) * 0.2]; const far = 1.7;
+    quad([sx, 0.04, sz], [dx * far + sx, 0.04, dz * far + sz], [dx * far - sx, 0.04, dz * far - sz], [-sx, 0.04, -sz], '#4a4238');
+    return done();
 }
