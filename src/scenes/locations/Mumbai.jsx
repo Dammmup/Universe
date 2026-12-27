@@ -258,7 +258,7 @@ function Crowd({ low, lost, plague, dark }) {
     // Ближе сорока метров камера не подходит: подробных фигур не нужно
     return <People env={MUMBAI} city={MUMBAI_FOLK} low={low} people={people} place={place} near={FAR} dull={0.6} />;
 }
-const FAR = [0, 46];
+const FAR = [0, 34];
 
 /** Танец под дождём: строй и пара впереди движутся на один счёт. */
 function Dancers({ low, off }) {
