@@ -135,11 +135,14 @@ function lightsOnBoth(o) {
     if (o.isLight) o.layers.enable(HUD_LAYER);
 }
 
+/** Столько раз поднимаем проходы после потери контекста. Дальше машине явно тесно. */
+const REVIVALS = 2;
+
 /**
- * Восстановленный контекст с чужими буферами даёт чёрный экран: цепочку
- * проходов после потери контекста не поднимаем, картинка важнее эффекта.
- * Убирать её нужно вместе с подпиской на кадр: пока подписка жива, R3F ждёт,
- * что сцену нарисует она, и экран остаётся чёрным навсегда.
+ * Восстановленный контекст с чужими буферами даёт чёрный экран, поэтому при
+ * потере цепочка проходов уходит целиком, а на новом контексте собирается с
+ * нуля. Убирать её нужно вместе с подпиской на кадр: пока подписка жива, R3F
+ * ждёт, что сцену нарисует она, и экран остаётся чёрным.
  */
 export default function PostFX(props) {
     const gl = useThree((s) => s.gl);
@@ -149,9 +152,15 @@ export default function PostFX(props) {
 
     useEffect(() => {
         const canvas = gl.domElement;
+        let left = REVIVALS;
         const onLost = () => setEnabled(false);
+        const onRestored = () => { if (left > 0) { left -= 1; setEnabled(true); } };
         canvas.addEventListener('webglcontextlost', onLost, false);
-        return () => canvas.removeEventListener('webglcontextlost', onLost);
+        canvas.addEventListener('webglcontextrestored', onRestored, false);
+        return () => {
+            canvas.removeEventListener('webglcontextlost', onLost);
+            canvas.removeEventListener('webglcontextrestored', onRestored);
+        };
     }, [gl]);
 
     // Подписи живут на своём слое: камера и лучи должны его видеть всегда,

@@ -1,26 +1,14 @@
-import React, { useEffect, useMemo } from 'react';
-import { useThree } from '@react-three/fiber';
+import React, { useMemo } from 'react';
+import { useStudio } from '../../lib/glLife';
 import { fiberGeometry } from '../../lib/mindAssets';
 import { createFiberMaterial, createMaskMaterial, createShellMaterial, createSpaceMaterial } from '../../lib/shaders/mind';
-import { buildStudio } from '../../lib/studio';
 import { still, useDispose } from '../cell/kit';
 
 /** Тьма вокруг, свет и отражения. */
 export function Space({ uniforms }) {
-    const gl = useThree((s) => s.gl);
-    const scene = useThree((s) => s.scene);
     const space = useMemo(() => createSpaceMaterial(uniforms), [uniforms]);
     useDispose(space);
-    useEffect(() => {
-        const target = buildStudio(gl);
-        const was = { map: scene.environment, k: scene.environmentIntensity };
-        scene.environment = target.texture;
-        scene.environmentIntensity = 0.34;
-        return () => {
-            if (scene.environment === target.texture) { scene.environment = was.map; scene.environmentIntensity = was.k; }
-            target.dispose();
-        };
-    }, [gl, scene]);
+    useStudio(0.34);
     return (
         <>
             <mesh material={space} renderOrder={-10} frustumCulled={false} raycast={still}><sphereGeometry args={[80, 32, 20]} /></mesh>

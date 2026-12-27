@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
-import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { useStudio } from '../../lib/glLife';
 import { sunRadius } from '../../lib/softShadows';
-import { buildStudio } from '../../lib/studio';
 import { SOLE } from './peel';
 
 /**
@@ -11,18 +10,7 @@ import { SOLE } from './peel';
  * влажных тканях даёт комната из lib/studio.js.
  */
 export function Studio({ low }) {
-    const gl = useThree((s) => s.gl);
-    const scene = useThree((s) => s.scene);
-    useEffect(() => {
-        const target = buildStudio(gl);
-        const was = { map: scene.environment, k: scene.environmentIntensity };
-        scene.environment = target.texture;
-        scene.environmentIntensity = 0.5;
-        return () => {
-            if (scene.environment === target.texture) { scene.environment = was.map; scene.environmentIntensity = was.k; }
-            target.dispose();
-        };
-    }, [gl, scene]);
+    useStudio(0.5);
 
     const floor = useMemo(() => new THREE.ShaderMaterial({
         transparent: true,

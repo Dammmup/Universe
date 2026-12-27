@@ -8,6 +8,7 @@ import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
 import { locationById } from '../../data/locations';
 import { DETAIL, byDetail, tilesOf } from '../../lib/detail';
+import { useGlLife } from '../../lib/glLife';
 import { createSieve } from '../../lib/inView';
 import { bandOf, mirror } from '../../lib/mirror';
 import { circleSprite } from '../../lib/sprites';
@@ -277,6 +278,8 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
     const scene = useThree((s) => s.scene);
     const key = `${top}|${horizon}|${bottom}|${sunColor}|${sunDir.join(',')}`;
     const kept = useRef(null);
+    const life = useGlLife();
+    const painted = useRef(life);
     useEffect(() => {
         const paint = () => {
             const envScene = new THREE.Scene();
@@ -311,13 +314,13 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
             dome.dispose();
             material.dispose();
         };
-        // Первая карта нужна сразу, до сборки шейдеров
-        if (!kept.current) { paint(); return undefined; }
+        // Первая карта нужна сразу, до сборки шейдеров; после потери контекста — тоже
+        if (!kept.current || painted.current !== life) { painted.current = life; paint(); return undefined; }
         const timer = setTimeout(paint, 900);
         return () => clearTimeout(timer);
         // Пересобираем только когда меняются цвета неба
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key, gl, scene]);
+    }, [key, gl, scene, life]);
     useEffect(() => () => {
         if (!kept.current) return;
         if (scene.environment === kept.current.texture) scene.environment = null;
