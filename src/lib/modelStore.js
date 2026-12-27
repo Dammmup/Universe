@@ -13,7 +13,7 @@ export function modelStore(name, trouble, dress) {
     function request(level = 'full') {
         pending[level] ??= fetch(`/models/${name}${level === 'full' ? '' : `-${level}`}.bin`)
             .then((r) => { if (!r.ok) throw new Error(`${trouble} — ответ ${r.status}`); return r.arrayBuffer(); })
-            .then((buffer) => { ready[level] = dress(buffer); return ready[level]; })
+            .then((buffer) => { ready[level] = dress(buffer, level); return ready[level]; })
             // Сеть могла оборваться: следующий приход попробует снова
             .catch((error) => { delete pending[level]; throw error; });
         return pending[level];

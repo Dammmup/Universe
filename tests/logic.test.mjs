@@ -551,7 +551,7 @@ test('Джунгли: формы без пустых вершин', () => {
     const forms = [
         j.wildsGeometry(40), ...[0, 0.5, 1].map((d) => j.canopyGeometry(1, d)), j.kapokGeometry(0), j.kapokGeometry(1), j.acaiGeometry(1, 0), j.acaiGeometry(1, 1),
         j.fernGeometry(1), j.broadleafGeometry(1, true), j.broadleafGeometry(2, false), j.thicketGeometry(1, 1), j.curtainGeometry(1), j.lianaGeometry(), j.lilypadGeometry(), j.nearTree(1), j.nearThicket(4), j.inBark(mods.boreal.logGeometry()),
-        j.bloomGeometry([[5, 0.3, 0.5, '#ffffff']]), j.jaguarGeometry(), j.capybaraGeometry(), j.caimanGeometry(), j.macawGeometry(true),
+        j.bloomGeometry([[5, 0.3, 0.5, '#ffffff']]),
     ];
     forms.forEach((geo) => {
         ['position', 'normal', 'color'].filter((name) => geo.attributes[name]).forEach((name) => {
@@ -1771,10 +1771,39 @@ test('Плитки земли: треугольники все на месте, 
     assert.equal(all.size, 0, `потеряно ${all.size}`); assert.equal(sum, whole.length); assert.ok(tiles.length > 12);
 });
 
+test('Звери джунглей: обе подробности целы, волосы растут из шерсти, у ягуара розетки', async () => {
+    const { readSolids } = await lib('lib/solids'); const { assemble, roots } = await lib('lib/beastAssets'); const { SPOT_ROW, coatField, spotShape } = await lib('lib/beastCoat'); const { KINDS, createBeast } = await lib('lib/shaders/beasts');
+    const read = (name) => { const f = readFileSync(`public/models/${name}`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
+    const [full, lo] = [read('beasts.bin'), read('beasts-lo.bin')]; const tris = (list) => list.reduce((n, p) => n + p.indices / 3, 0);
+    assert.deepEqual(lo.map((p) => p.name), full.map((p) => p.name)); assert.ok(tris(lo) < tris(full) * 0.62, `лёгкая копия ${tris(lo)} из ${tris(full)}`);
+    assert.deepEqual([...new Set(full.map((p) => p.beast))].sort(), Object.keys(KINDS).sort(), 'у зверя нет настроек или настройкам не досталось зверя');
+    [...full, ...lo].forEach((p) => {
+        // Файл хранит координаты в 16 битах: вылезшая за край точка ушла бы на другую сторону
+        let far = 0; for (let f = 0; f < p.index.length; f += 3) for (let c = 0; c < 3; c += 1) { const v = [0, 1, 2].map((k) => p.position[p.index[f + k] * 3 + c]); far = Math.max(far, Math.max(...v) - Math.min(...v)); }
+        assert.ok(far < 0.75, `${p.name}: треугольник ${far.toFixed(2)} м`); assert.ok([p.tint, p.rig, p.comb].every((a) => a.length === p.vertices * 4 && a.every((v) => v >= 0 && v <= 1)), p.name);
+        if (p.name === p.beast) assert.ok(p.bones?.neck && p.bones.tail && p.bones.ears, `${p.name}: нет опор`);
+    });
+    const jaguar = full.filter((p) => p.beast === 'jaguar'); const main = jaguar.find((p) => p.name === 'jaguar');
+    roots(main, 400).forEach(({ face, w }) => { assert.ok(Math.abs(w[0] + w[1] + w[2] - 1) < 1e-9); assert.ok([0, 1, 2].some((k) => main.comb[main.index[face * 3 + k] * 4 + 3] > 0.03), 'волос на голой коже'); });
+    const g = assemble(jaguar, 300); const { full: whole, lite } = g.userData.spans; assert.equal(whole[1] - lite[1], 900); assert.equal(g.index.count, whole[1]);
+    assert.ok(g.index.array.slice(0, lite[1]).every((v) => g.attributes.aHair.getY(v) === 0) && g.index.array.slice(lite[1]).every((v) => g.attributes.aHair.getY(v) > 0), 'кожа и волосы перепутаны');
+    assert.equal(assemble(jaguar).userData.spans, undefined);
+    // Голова поворачивается целиком, круп — ни на волос
+    const weight = (test) => { const list = []; for (let i = 0; i < main.vertices; i += 1) if (test(main.position[i * 3], main.position[i * 3 + 1])) list.push(main.rig[i * 4]); return list; };
+    assert.ok(weight((x, y) => x > 0.85 && y > 0.45).every((v) => v > 0.95), 'морда отстаёт от головы'); assert.ok(weight((x) => x < 0.2).every((v) => v === 0), 'за головой тянется спина');
+    // Узор: розетка — кайма вокруг рыжего нутра, пятно сплошное; каждое легло на кожу
+    const [ring, blot] = [spotShape(0, 0.06, 0.1, 0.0002, 0), spotShape(1, 0.02, 0.3, 0, 0)]; assert.ok(ring[0] < 0 && ring[1] === 1 && blot[0] > 0.01);
+    assert.ok(main.spots.length % SPOT_ROW === 0 && main.spots.length / SPOT_ROW > 300); const step = 0.02; const { data, size, lo: from } = coatField(main.spots, { lo: [-1, -0.6, -0.5], hi: [1.2, 0.9, 0.5] }, step);
+    let black = 0; for (let s = 0; s < main.spots.length; s += SPOT_ROW) if (main.spots[s + 10] === 1 && main.spots[s + 9] > 150) { const at = [0, 1, 2].map((k) => Math.round((main.spots[s + k] / 1000 - from[k]) / step)); black += data[(at[0] + size[0] * (at[1] + size[1] * at[2])) * 2] > 110 ? 1 : -9; }
+    assert.ok(black > 60, `пятна мимо кожи: ${black}`);
+    const env = { uNoise: { value: {} }, uTime: { value: 0 }, uSunDir: { value: null }, uSunCol: { value: null }, uAmbient: { value: null } };
+    const keys = Object.values(KINDS).map((kind) => createBeast(env, { rig: main.bones, ...kind }).material.customProgramCacheKey()); assert.ok(new Set(keys).size >= 5, 'разные шкуры делят один шейдер');
+});
+
 test('Сшивка: треугольники те же до бита, общих вершин больше нет, чужое не тронуто', async () => {
-    const { weld, weldScene } = await lib('lib/weld'); const { canopyGeometry, capybaraGeometry } = await lib('lib/jungleForms'); const THREE = await import('three');
+    const { weld, weldScene } = await lib('lib/weld'); const { canopyGeometry } = await lib('lib/jungleForms'); const { mooseGeometry } = await lib('lib/borealForms'); const THREE = await import('three');
     const corners = (g) => { const names = Object.keys(g.attributes).sort(); const n = (g.index ?? g.attributes.position).count; const at = (i) => (g.index ? g.index.getX(i) : i); return Array.from({ length: n }, (_, i) => names.map((k) => { const a = g.attributes[k]; return Array.from(a.array.subarray(at(i) * a.itemSize, (at(i) + 1) * a.itemSize)).join(); }).join('|')); };
-    [canopyGeometry(1, 1), capybaraGeometry()].forEach((g) => {
+    [canopyGeometry(1, 1), mooseGeometry()].forEach((g) => {
         const was = corners(g); assert.ok(weld(g)); assert.deepEqual(corners(g), was); const { count } = g.attributes.position;
         assert.ok(count < was.length * 0.7, `осталось ${count} из ${was.length}`); assert.equal(count, new Set(was).size, 'одинаковые вершины остались'); assert.equal(weld(g), false, 'вторая сшивка ничего не меняет');
     });

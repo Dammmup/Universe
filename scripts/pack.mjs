@@ -11,6 +11,13 @@ import { meshOf } from './sdf.mjs';
 import { makeRaycaster } from './raycast.mjs';
 import { smoothNormals, toTriangles } from '../src/lib/subdivide.js';
 
+/** Оставляет от массива только уцелевшие вершины. size — чисел на вершину. */
+export function pick(list, size, remap, count) {
+    const out = new list.constructor(count * size);
+    remap.forEach((to, from) => { if (to < count) for (let c = 0; c < size; c += 1) out[to * size + c] = list[from * size + c]; });
+    return out;
+}
+
 /** Сглаживание Таубина: мелкая рябь сетки уходит, а объём не усыхает. */
 function relax(pos, faces, passes) {
     const n = pos.length / 3;
@@ -37,15 +44,24 @@ async function cook(solid) {
     // finish двигает готовые вершины: так на гладкой коре прорастают извилины
     if (solid.finish) { solid.finish(flat, faces, normal); normal = smoothNormals(flat, tri); }
     await MeshoptSimplifier.ready;
-    // Допуск — в единицах фигуры: 0.001 ≈ четверть миллиметра в человеке
-    const [lod] = MeshoptSimplifier.simplify(tri, flat, 3, 36, solid.error ?? 0.0011, ['ErrorAbsolute']);
-    const [remap, count] = MeshoptSimplifier.compactMesh(lod);
-    const P = new Float32Array(count * 3); const N = new Float32Array(count * 3);
-    for (let i = 0; i < remap.length; i += 1) {
-        const o = remap[i]; if (o >= count) continue;
-        for (let c = 0; c < 3; c += 1) { P[o * 3 + c] = flat[i * 3 + c]; N[o * 3 + c] = normal[i * 3 + c]; }
+    // Кожа (skin) — байты на вершину: цвет, кости, ход шерсти. Прореживание
+    // бережёт границы цвета наравне с формой, look — их вес
+    const layers = Object.fromEntries((solid.skin?.fields ?? []).map(([k, size]) => [k, new Uint8Array((flat.length / 3) * size)]));
+    if (solid.skin) {
+        for (let i = 0; i < flat.length; i += 3) {
+            const made = solid.skin.at([flat[i], flat[i + 1], flat[i + 2]], [normal[i], normal[i + 1], normal[i + 2]]);
+            solid.skin.fields.forEach(([k, size]) => { for (let c = 0; c < size; c += 1) layers[k][(i / 3) * size + c] = Math.round(Math.min(1, Math.max(0, made[k][c])) * 255); });
+        }
     }
-    return { position: P, normal: N, index: lod };
+    // Допуск — в единицах фигуры: 0.001 ≈ четверть миллиметра в человеке
+    const [lod] = solid.skin
+        ? MeshoptSimplifier.simplifyWithAttributes(tri, flat, 3, Float32Array.from(layers.tint, (v) => v / 255), 4, solid.skin.look, null, 36, solid.error ?? 0.0011, ['ErrorAbsolute'])
+        : MeshoptSimplifier.simplify(tri, flat, 3, 36, solid.error ?? 0.0011, ['ErrorAbsolute']);
+    const [remap, count] = MeshoptSimplifier.compactMesh(lod);
+    return {
+        position: pick(flat, 3, remap, count), normal: pick(Float32Array.from(normal), 3, remap, count), index: lod,
+        ...Object.fromEntries(Object.entries(layers).map(([k, list]) => [k, pick(list, list.length / (flat.length / 3), remap, count)])),
+    };
 }
 
 /**
@@ -102,7 +118,7 @@ export function shade(parts, { rays = 28, reach = 0.7 } = {}) {
 /**
  * Пишет файл: длина заголовка, заголовок JSON, затем массивы по смещениям.
  * range — до какой координаты достаёт модель; bytes — поля частей, где на
- * каждую вершину по байту (слой мембраны, время импульса).
+ * каждую вершину по байту (слой мембраны, время импульса) или по четыре (цвет).
  */
 export function writeSolids(file, parts, keys = [], { range = 4.2, bytes = [] } = {}) {
     const chunks = []; let offset = 0;
@@ -123,4 +139,30 @@ export function writeSolids(file, parts, keys = [], { range = 4.2, bytes = [] } 
     fs.writeFileSync(file, Buffer.concat([size, json, ...chunks]));
     const tris = parts.reduce((s, p) => s + (p.index.length / 3) * (p.mirror ? 2 : 1), 0);
     console.log(`${file}: частей ${parts.reduce((s, p) => s + (p.mirror ? 2 : 1), 0)}, треугольников на экране ${tris}, ${Math.round(fs.statSync(file).size / 1024)} КБ`);
+}
+
+/**
+ * Лёгкая копия готовой части (как её отдаёт readSolids): сетка упрощается с
+ * оглядкой на нормали и поля вершин (bytes: имя → чисел на вершину), чтобы
+ * срезы и границы цвета остались на своих местах.
+ */
+export function lighten(part, bytes, { keep, error, near = 0.03, dye = 0.12 }) {
+    const count = part.position.length / 3;
+    const layers = Object.entries(bytes).filter(([k]) => part[k]);
+    // Упрощению хватает цвета: кости и ход шерсти и так меняются плавно
+    const seen = layers.filter(([k, size]) => size === 1 || k === 'tint').flatMap(([k, size]) => Array.from({ length: size }, (_, c) => [k, size, c]));
+    const stride = 3 + seen.length;
+    const look = new Float32Array(count * stride);
+    for (let i = 0; i < count; i += 1) {
+        for (let c = 0; c < 3; c += 1) look[i * stride + c] = part.normal[i * 3 + c];
+        seen.forEach(([k, size, c], j) => { look[i * stride + 3 + j] = part[k][i * size + c]; });
+    }
+    const goal = Math.floor((part.index.length * keep) / 3) * 3;
+    const [lod] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(part.index), part.position, 3, look, stride, [near, near, near, ...seen.map(() => dye)], null, goal, error, ['ErrorAbsolute']);
+    const [remap, left] = MeshoptSimplifier.compactMesh(lod);
+    const byte = (list, size) => Uint8Array.from(pick(list, size, remap, left), (v) => Math.round(v * 255));
+    return {
+        ...part, index: lod, position: pick(part.position, 3, remap, left), normal: pick(part.normal, 3, remap, left), sky: byte(part.sky, 1),
+        ...Object.fromEntries(layers.map(([k, size]) => [k, byte(part[k], size)])),
+    };
 }

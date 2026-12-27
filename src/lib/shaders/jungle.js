@@ -440,41 +440,6 @@ export function createLilypad() {
     return material;
 }
 
-/** Шкура ягуара: розетки по телу, мелкие пятна на лапах и морде. */
-export function createJaguarCoat() {
-    JUNGLE.uNoise.value = noiseTexture();
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: true });
-    material.onBeforeCompile = (shader) => {
-        shader.uniforms.uNoise = JUNGLE.uNoise;
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec3 vAt;')
-            .replace('#include <color_fragment>', `#include <color_fragment>
-            {
-                float body = smoothstep(0.75, 0.45, abs(vAt.x + 0.05)) * smoothstep(0.10, 0.22, vAt.y);
-                vec2 q = vec2(vAt.x, vAt.y * 0.8 + abs(vAt.z) * 0.9) * mix(15.0, 8.5, body);
-                vec2 cell = floor(q);
-                float d = 9.0;
-                float id = 0.0;
-                for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-                    vec2 o = cell + vec2(float(i), float(j));
-                    vec2 h = texture2D(uNoise, (o + 40.5) / 256.0).ar;
-                    float r = length(o + 0.2 + 0.6 * h - q);
-                    if (r < d) { d = r; id = h.x; }
-                }
-                float wob = (texture2D(uNoise, q * 0.06).r - 0.5) * 0.25;
-                float ring = smoothstep(0.17, 0.23, d + wob) * (1.0 - smoothstep(0.36, 0.42, d + wob));
-                float dot1 = 1.0 - smoothstep(0.22, 0.30, d + wob);
-                float black = mix(dot1, max(ring, (1.0 - smoothstep(0.05, 0.09, d)) * step(0.5, id)), body);
-                diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.72, body * (1.0 - smoothstep(0.17, 0.23, d))), vec3(0.018, 0.012, 0.008), black * 0.94);
-            }`);
-    };
-    material.customProgramCacheKey = () => 'jungle-jaguar';
-    return material;
-}
-
 // ─── Река ───────────────────────────────────────────────────────────────────
 
 export const jungleRiver = lakeFragment({
