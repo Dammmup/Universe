@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from './store';
 import { locationById } from './data/locations';
+import { leaveBoot } from './lib/boot';
 import { STAGE, STAGE_TITLES, isEarthStage, isMapStage } from './lib/stages';
 import { SHOTS, earthWorld, fovForAspect } from './lib/journey';
 import { BODY_OVERVIEW } from './data/bodyLayers';
@@ -642,6 +643,8 @@ export default function App() {
         import('./lib/mindAssets').then(({ requestMind }) => requestMind('mini').then(() => requestMind('lo'))).catch(() => {});
         import('./lib/cellAssets').then(({ requestCell }) => requestCell('mini').then(() => requestCell('lo'))).catch(() => {});
     }, [nearFinale]);
+
+    useEffect(() => leaveBoot(), []);
 
     // Сцены подгружаем заранее: иначе чанк грузится в момент перехода и вместо
     // кинематографичной стыковки зритель видит спиннер Suspense.

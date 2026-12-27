@@ -9,11 +9,16 @@ import { SKY_TEXTURE_PATHS, TEXTURE_ANISOTROPY } from './quality';
 /** Карты с одним каналом: вчетверо меньше видеопамяти, цвет даёт шейдер. */
 const GRAY = ['sun', 'mercury', 'venus', 'venusGround'];
 
-/** Карты неба. Уходя со слоя, освобождаем их место на видеокарте. */
-export function useSkyTextures() {
+// Уже одетые карты второй раз на видеокарту не отправляем
+const dressed = new WeakSet();
+
+/** Карты неба, готовые к отправке на видеокарту. */
+export function useSkyMaps() {
     const maps = useTexture(SKY_TEXTURE_PATHS);
     useMemo(() => {
         Object.entries(maps).forEach(([name, tex]) => {
+            if (dressed.has(tex)) return;
+            dressed.add(tex);
             const gray = GRAY.includes(name);
             if (gray) tex.format = THREE.RedFormat;
             tex.colorSpace = gray ? THREE.NoColorSpace : THREE.SRGBColorSpace;
@@ -23,6 +28,12 @@ export function useSkyTextures() {
             tex.needsUpdate = true;
         });
     }, [maps]);
+    return maps;
+}
+
+/** Они же для самого космоса. Уходя со слоя, освобождаем их место на видеокарте. */
+export function useSkyTextures() {
+    const maps = useSkyMaps();
     useEffect(() => () => Object.values(maps).forEach((tex) => tex.dispose()), [maps]);
     return maps;
 }

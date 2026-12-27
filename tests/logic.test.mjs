@@ -1933,3 +1933,21 @@ test('Длинные звенья волокон: та же нить, меньш
     const long = longLinks(fibers.length, 3); assert.equal(long.length, fibers.length * 9 * 6); assert.ok(long.every((v) => v < position.length / 3));
     assert.equal(Math.max(...long.subarray(0, 54)), FIBER * 2 - 1, 'нить обрывается раньше конца');
 });
+
+test('Взрыв: кадр не закрашивается десятки раз и заполнен со всех сторон', async () => {
+    const { PARTICLES, buildParticles, paint, wideFor } = await lib('lib/bang');
+    for (let run = 0; run < 3; run += 1) {
+        const cloud = buildParticles();
+        for (const [t, k] of [[0, 0], [0.016, 0.005], [0.05, 0.015], [0.1, 0.03], [0.2, 0.06], [0.35, 0.1], [0.6, 0.18], [1, 0.3], [2, 0.6], [3.4, 1]]) {
+            const z = 5 + 45 * (1 - (1 - k) ** 4);
+            for (const [w, h] of [[1920, 1080], [3840, 2160], [780, 1560]]) { const times = paint(cloud, t, z, w, h); assert.ok(times < 14, `через ${t} с экран ${w}×${h} закрашен ${times.toFixed(0)} раз`); }
+        }
+        // К концу разлёта в каждой четверти кадра — своя доля вещества
+        const parts = [0, 0, 0, 0]; const wide = wideFor(16 / 9); let edge = 0;
+        for (let i = 0; i < PARTICLES; i += 1) {
+            const far = cloud.rnd[i * 4] * 12.3; const x = cloud.dir[i * 3] * far * wide; const y = cloud.dir[i * 3 + 1] * far;
+            parts[(x > 0 ? 1 : 0) + (y > 0 ? 2 : 0)] += 1 / PARTICLES; if (Math.abs(x) > 34) edge += 1 / PARTICLES;
+        }
+        parts.forEach((p, i) => assert.ok(p > 0.16, `четверть ${i} почти пуста: ${(p * 100).toFixed(0)} %`)); assert.ok(edge > 0.02, `края широкого экрана пусты: ${(edge * 100).toFixed(1)} %`);
+    }
+});

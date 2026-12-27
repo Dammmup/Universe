@@ -8,17 +8,15 @@ import { veilPreset } from '../../lib/veilPresets';
 import { HUD_LAYER } from '../../lib/optics';
 import { GATE_LIMIT, closeGate, frame } from '../../lib/frame';
 
-const FORWARD = new THREE.Vector3();
-
 // Кадр длиннее полсекунды gsap засчитывает за 33 мс, и там, где все кадры
 // такие, вуаль висела бы полминуты. 120 мс: рывок не проглотит анимацию, а
 // медленная машина откроет слой за десяток кадров
 gsap.ticker.lagSmoothing(500, 120);
 
 /**
- * Полноэкранная вуаль. Плоскость не висит в сцене, а каждый кадр
- * переставляется вплотную к камере: так она накрывает кадр при любом ракурсе,
- * а depthTest = false держит её поверх всей геометрии.
+ * Полноэкранная вуаль. Плоскость не висит в сцене: шейдер кладёт её сразу на
+ * экран, и кадр накрыт при любом броске камеры, а depthTest = false держит её
+ * поверх всей геометрии.
  *
  * Снимается она не по часам, а когда новый слой готов: модели приехали и
  * шейдеры собраны (lib/frame.js). Пока ждём, стоят все анимации сразу — вуаль
@@ -99,14 +97,6 @@ export default function SceneVeil() {
 
         uniforms.uTime.value = state.clock.elapsedTime;
         uniforms.uAspect.value = camera.aspect || 1.6;
-
-        // Плоскость ровно по фрустуму на ближней дистанции
-        const dist = camera.near * 2.5 + 0.05;
-        const height = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * dist;
-        camera.getWorldDirection(FORWARD);
-        mesh.position.copy(camera.position).addScaledVector(FORWARD, dist);
-        mesh.quaternion.copy(camera.quaternion);
-        mesh.scale.set(height * (camera.aspect || 1.6) * 1.12, height * 1.12, 1);
     });
 
     return (

@@ -13,6 +13,8 @@ import { EARTH_TEXTURE_PATHS, TEXTURE_ANISOTROPY } from './quality';
  */
 export { EARTH_TEXTURE_PATHS };
 
+const dressed = new WeakSet();
+
 /**
  * Текстуры остаются в линейном цветовом пространстве: декодирование sRGB делает
  * сам шейдер, поэтому картинка не зависит от того, как драйвер трактует формат.
@@ -21,6 +23,9 @@ export function useEarthTextures() {
     const textures = useTexture(EARTH_TEXTURE_PATHS);
 
     return useMemo(() => {
+        // Уже одетые карты второй раз на видеокарту не отправляем
+        if (dressed.has(textures.day)) return textures;
+        dressed.add(textures.day);
         // Одноканальные карты держим одним каналом: вчетверо меньше видеопамяти
         [textures.night, textures.water, textures.clouds, textures.height].forEach((tex) => { tex.format = THREE.RedFormat; });
         Object.values(textures).forEach((tex) => {
