@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo } from 'react';
+import React, { Suspense, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../store';
@@ -6,7 +6,7 @@ import { withEchoes } from '../data/consequences';
 import { SCENARIOS } from '../data/scenarios';
 import { WORLDS, layoutFor } from '../data/finalePlan';
 import { useSkyTextures } from '../lib/skyAssets';
-import { buildStudio } from '../lib/studio';
+import { useStudio } from '../lib/glLife';
 import { Heavens } from './cosmos/DeepSky';
 import { Conductor } from './finale/Conductor';
 import { Globe } from './finale/Globe';
@@ -23,12 +23,7 @@ function Sky({ scattered, low }) {
 
 /** Свет стола: те же софтбоксы, что отражаются в стекле. */
 function Lamps() {
-    const gl = useThree((s) => s.gl); const scene = useThree((s) => s.scene);
-    useEffect(() => {
-        const target = buildStudio(gl); const was = { map: scene.environment, k: scene.environmentIntensity };
-        scene.environment = target.texture; scene.environmentIntensity = 0.42;
-        return () => { if (scene.environment === target.texture) { scene.environment = was.map; scene.environmentIntensity = was.k; } target.dispose(); };
-    }, [gl, scene]);
+    useStudio(0.42);
     return (
         <>
             <hemisphereLight args={['#dfe8ff', '#3a2a30', 0.28]} />

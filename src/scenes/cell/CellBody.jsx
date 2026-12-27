@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { buildStudio } from '../../lib/studio';
+import { useStudio } from '../../lib/glLife';
 import { sunRadius } from '../../lib/softShadows';
 import { createCellMaterial, createFarMaterial, createTissueBackdrop } from '../../lib/shaders/cell';
 import { still, useDispose } from './kit';
@@ -13,23 +13,16 @@ const HAZE = '#0a1a2b';
  * идёт холодный контровой свет — на нём видно, что ткань полупрозрачна.
  */
 export function Medium({ uniforms, far }) {
-    const gl = useThree((s) => s.gl);
     const scene = useThree((s) => s.scene);
+    useStudio(0.3);
     const backdrop = useMemo(() => createTissueBackdrop(uniforms), [uniforms]);
     const dim = useMemo(() => createFarMaterial(), []);
     useDispose(backdrop, dim);
     useEffect(() => {
-        const target = buildStudio(gl);
-        const was = { map: scene.environment, k: scene.environmentIntensity, fog: scene.fog };
-        scene.environment = target.texture;
-        scene.environmentIntensity = 0.3;
+        const was = scene.fog;
         scene.fog = new THREE.Fog(HAZE, 12, 21);
-        return () => {
-            if (scene.environment === target.texture) { scene.environment = was.map; scene.environmentIntensity = was.k; }
-            scene.fog = was.fog;
-            target.dispose();
-        };
-    }, [gl, scene]);
+        return () => { scene.fog = was; };
+    }, [scene]);
     // Дымка отсчитывается от клетки, а не от камеры: отойди — и клетка всё
     // равно чистая, а даль за ней по-прежнему тонет
     const sun = useRef(); const count = useRef(0);

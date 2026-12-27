@@ -116,6 +116,9 @@ export function sheet(rows, thick) {
     };
 }
 
+/** Насколько точка вне коробки части: дальнюю часть считать незачем, она уже ничего не меняет. */
+const apart = ({ lo, hi }, x, y, z) => Math.hypot(Math.max(lo[0] - x, 0, x - hi[0]), Math.max(lo[1] - y, 0, y - hi[1]), Math.max(lo[2] - z, 0, z - hi[2]));
+
 /** Собирает тело: части сливаются с мягкостью k, вычитания режут с мягкостью c. */
 export function clay(parts, { k = 0.03, cut = [], c = 0.015, warp } = {}) {
     const lo = [0, 1, 2].map((i) => Math.min(...parts.map((p) => p.lo[i])) - k);
@@ -124,8 +127,8 @@ export function clay(parts, { k = 0.03, cut = [], c = 0.015, warp } = {}) {
         lo, hi,
         d(x, y, z) {
             let d = 1e3;
-            for (const p of parts) d = smin(d, p.d(x, y, z), p.k ?? k);
-            for (const p of cut) d = smax(d, -p.d(x, y, z), p.k ?? c);
+            for (const p of parts) { const r = p.k ?? k; if (d > 900 || apart(p, x, y, z) < (Math.max(d, 0) + r) * 1.6) d = smin(d, p.d(x, y, z), r); }
+            for (const p of cut) { const r = p.k ?? c; if (apart(p, x, y, z) < (Math.max(-d, 0) + r) * 1.6) d = smax(d, -p.d(x, y, z), r); }
             return warp ? d + warp(x, y, z) : d;
         },
     };

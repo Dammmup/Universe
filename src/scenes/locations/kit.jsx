@@ -8,6 +8,7 @@ import { FACTORS_DATA } from '../../data/factors';
 import { isEffectivelyReversed } from '../../data/consequences';
 import { locationById } from '../../data/locations';
 import { DETAIL, byDetail, tilesOf } from '../../lib/detail';
+import { useGlLife } from '../../lib/glLife';
 import { createSieve } from '../../lib/inView';
 import { bandOf, mirror } from '../../lib/mirror';
 import { circleSprite } from '../../lib/sprites';
@@ -277,6 +278,8 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
     const scene = useThree((s) => s.scene);
     const key = `${top}|${horizon}|${bottom}|${sunColor}|${sunDir.join(',')}`;
     const kept = useRef(null);
+    const life = useGlLife();
+    const painted = useRef(life);
     useEffect(() => {
         const paint = () => {
             const envScene = new THREE.Scene();
@@ -311,13 +314,13 @@ function SkyEnvironment({ top = '#3f7fc4', horizon = '#bcd6ea', bottom = '#6a7a8
             dome.dispose();
             material.dispose();
         };
-        // Первая карта нужна сразу, до сборки шейдеров
-        if (!kept.current) { paint(); return undefined; }
+        // Первая карта нужна сразу, до сборки шейдеров; после потери контекста — тоже
+        if (!kept.current || painted.current !== life) { painted.current = life; paint(); return undefined; }
         const timer = setTimeout(paint, 900);
         return () => clearTimeout(timer);
         // Пересобираем только когда меняются цвета неба
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key, gl, scene]);
+    }, [key, gl, scene, life]);
     useEffect(() => () => {
         if (!kept.current) return;
         if (scene.environment === kept.current.texture) scene.environment = null;
@@ -950,9 +953,13 @@ export function Flock({
     size = 0.7,
     seed = 5,
     emissive = false,
+    /** Настоящая птица вместо галочки: { geometry, material } — крыльями машет её шейдер, смотрит она вдоль +x. */
+    bird = null,
+    /** Порхание: на сколько метров бросает вверх-вниз и вбок. */
+    flutter = 0,
 }) {
     const ref = useRef();
-    const geometry = useMemo(() => {
+    const wedge = useMemo(() => {
         // Два крыла, приподнятые галочкой: при взмахе масштаб по Y даёт движение
         const geo = new THREE.BufferGeometry();
         const v = new Float32Array([
@@ -999,7 +1006,8 @@ export function Flock({
         const lx = center[0] + Math.cos(k.t) * radius[0];
         const lz = center[2] + Math.sin(k.t) * radius[1];
         const ly = center[1] + Math.sin(k.t * 2) * 1.5;
-        const heading = Math.atan2(-Math.sin(k.t) * radius[0], Math.cos(k.t) * radius[1]);
+        const way = Math.sign(speed) || 1;
+        const heading = Math.atan2(-Math.sin(k.t) * radius[0] * way, Math.cos(k.t) * radius[1] * way);
         const ch = Math.cos(heading);
         const sh = Math.sin(heading);
 
@@ -1014,9 +1022,15 @@ export function Flock({
                 lz + fz + Math.sin(wa) * spread,
             );
             const yaw = heading + k.scatter * (wa - heading) * 0.8;
-            e.set(0, yaw, 0);
+            const toss = time * (flutter ? 2.1 : 0.7) + b.phase;
+            if (bird) {
+                // Строй живой: каждый чуть плавает и кренится в вираж
+                const loose = flutter || 0.5;
+                p.x += Math.sin(toss * 0.61) * loose; p.y += (Math.sin(toss) + 0.5 * Math.sin(toss * 2.7)) * loose * 0.6; p.z += Math.cos(toss * 0.47) * loose;
+                e.set((formation === 'v' ? 0.1 : 0.22) * way + Math.sin(toss * 0.8) * 0.12, yaw - Math.PI / 2 + (flutter ? Math.sin(toss * 0.9) * 0.7 : 0), Math.cos(toss) * (flutter ? 0.35 : 0.08), 'YZX');
+            } else e.set(0, yaw, 0);
             q.setFromEuler(e);
-            const flap = 0.25 + 0.75 * Math.abs(Math.sin(time * 7 + b.phase));
+            const flap = bird ? 1 : 0.25 + 0.75 * Math.abs(Math.sin(time * 7 + b.phase));
             s.set(size * k.life, size * flap * k.life, size * k.life);
             m.compose(p, q, s);
             mesh.setMatrixAt(i, m);
@@ -1025,10 +1039,10 @@ export function Flock({
     });
 
     return (
-        <instancedMesh ref={ref} args={[geometry, undefined, count]} frustumCulled={false} raycast={() => null}>
-            {emissive
+        <instancedMesh key={bird ? 'bird' : 'wedge'} ref={ref} args={[bird?.geometry ?? wedge, bird?.material, count]} frustumCulled={false} raycast={() => null}>
+            {!bird && (emissive
                 ? <meshBasicMaterial color={color} side={THREE.DoubleSide} toneMapped={false} />
-                : <meshStandardMaterial color={color} side={THREE.DoubleSide} roughness={0.8} />}
+                : <meshStandardMaterial color={color} side={THREE.DoubleSide} roughness={0.8} />)}
         </instancedMesh>
     );
 }

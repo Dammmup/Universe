@@ -7,7 +7,7 @@ import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
-import { JUNGLE, createFoliage, createFoliageShadow, createJaguarCoat, createLilypad, createWildsGround, hangLeaves, jungleRiver } from '../../lib/shaders/jungle';
+import { JUNGLE, createFoliage, createFoliageShadow, createLilypad, createWildsGround, hangLeaves, jungleRiver } from '../../lib/shaders/jungle';
 import {
     BRIDGE,
     CUT,
@@ -19,18 +19,14 @@ import {
     acaiGeometry,
     bloomGeometry,
     broadleafGeometry,
-    caimanGeometry,
     canopyGeometry,
-    capybaraGeometry,
     curtainGeometry,
     cutAt,
     fernGeometry,
     inBark,
-    jaguarGeometry,
     kapokGeometry,
     lianaGeometry,
     lilypadGeometry,
-    macawGeometry,
     nearThicket,
     nearTree,
     plantWilds,
@@ -43,8 +39,8 @@ import {
     wildsTexture,
 } from '../../lib/jungleForms';
 import { logGeometry } from '../../lib/borealForms';
-import { dolphinGeometry } from '../../lib/oceanForms';
-import { Atmosphere, DetailedSet, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Beasts } from './JungleBeasts';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
@@ -143,22 +139,6 @@ function slashAt(p, i, t) {
     p.age = t * 0.02 + age;
 }
 
-/** Розовый речной дельфин: раз в полминуты показывает спину. */
-function Boto({ gone, material }) {
-    const ref = useRef();
-    const geometry = useMemo(() => dolphinGeometry(), []);
-    useFrame((state) => {
-        const t = (state.clock.elapsedTime + 4) % 21;
-        const u = (t % 2.6) / 2.6;
-        const mesh = ref.current;
-        mesh.visible = !gone && t < 7.8;
-        if (!mesh.visible) return;
-        mesh.position.set(9.5 - t * 0.75, JUNGLE.uSea.value - 0.62 + Math.sin(Math.PI * u) * 0.62, 8 + t * 0.35);
-        mesh.rotation.set(0, Math.PI + 0.43, Math.cos(Math.PI * u) * 0.55, 'YXZ');
-    });
-    return <mesh ref={ref} geometry={geometry} material={material} scale={0.95} visible={false} castShadow raycast={() => null} />;
-}
-
 /** Всё, что держится на воде, поднимается и опускается вместе с рекой. */
 function Afloat({ children }) {
     const ref = useRef();
@@ -223,7 +203,7 @@ export function Jungle() {
 
     const materials = useMemo(() => {
         noiseTexture().anisotropy = low ? 4 : 8;
-        return { ground: createWildsGround(), leaf: createFoliage(!low), shadow: createFoliageShadow(), jaguar: createJaguarCoat(), pad: createLilypad() };
+        return { ground: createWildsGround(), leaf: createFoliage(!low), shadow: createFoliageShadow(), pad: createLilypad() };
     }, [low]);
     useEffect(() => () => materials.shadow.dispose(), [materials]);
     useLeafAtlas(low ? 1024 : 2048);
@@ -247,11 +227,7 @@ export function Jungle() {
         pads: lilypadGeometry(),
         lotus: bloomGeometry([[9, 0.34, 0.45, '#f4dfe2'], [8, 0.3, 0.85, '#f7ecea'], [6, 0.22, 1.2, '#e9a9bb']]),
         torch: bloomGeometry([[6, 0.42, 0.55, '#c0200f'], [5, 0.36, 0.95, '#d8341a'], [4, 0.28, 1.25, '#e8641f']]),
-        log: inBark(logGeometry()),
-        jaguar: jaguarGeometry(),
-        capybara: capybaraGeometry(),
-        caiman: caimanGeometry(),
-        macaws: [macawGeometry(false), macawGeometry(true)],
+        log: inBark(logGeometry({ snags: 6, reach: 0.42, blunt: 0.026 })),
         dozer: dozerGeometry(),
         stump: new THREE.CylinderGeometry(0.3, 0.42, 0.62, 9).translate(0, 0.25, 0),
     }), [low]);
@@ -286,14 +262,13 @@ export function Jungle() {
         // Без теней лёгкий режим не знает, что у зрителя над головой сейба
         const roof = (color) => (p) => color(p).multiplyScalar(low ? 0.5 : 1);
         const glade = (x, z) => z > 17 && Math.abs(x + 2) < 9;
-        const edge = strewWilds(0x7b1, low ? 300 : 620, [-40, 50, -80, 38], 1.25, (w, x, z) => w < -0.045 && w > -0.34 && !glade(x, z));
+        const edge = strewWilds(0x7b1, low ? 300 : 620, [-40, 50, -80, 38], 1.25, (w, x, z) => w < -0.045 && w > -0.34 && !glade(x, z) && !HERD.some(([, hx, hz]) => Math.hypot(x - hx + 0.6, z - hz - 0.8) < 2.3));
         // Подлесок в глубине: за стволами темно, а не светится дымка
         const depth = strewWilds(0x3d9, low ? 90 : 190, [-46, 52, -62, 40], 2.6, (w, x, z) => w < -0.5 && w > -1.9 && !glade(x, z) && Math.hypot(x - KAPOK.x, z - KAPOK.z) > 4);
         const hung = trees.filter((t) => t.kind === 'tree' && !t.giant && !t.young && t.z > -60 && river(t.x, t.z) > -0.5);
         const floor = (seed, count, gap) => strewWilds(seed, count, [-15, 3, 19, 34], gap, (w, x, z) => w < -0.05 && Math.hypot(x - KAPOK.x, z - KAPOK.z) > 1.6 && Math.hypot(x + 3, z - 37) > 3.6);
         const heliconia = [...floor(0x4e1, 9, 2.4).filter((p) => Math.abs(p.x + 3) > 2.6), { x: -8.2, z: 31.4, u: 0.9, v: 0.3, r: 1 }, { x: -6.9, z: 33.4, u: 0.95, v: 0.8, r: 3 }].map((p) => ({ ...p, y: wildsHeight(p.x, p.z) }));
         const pads = strewWilds(0x9ad, low ? 26 : 44, [-9, 5.5, 4, 19], 0.95, (w, x, z) => w > 0.06 && Math.hypot(x - BRIDGE.x, (z - BRIDGE.z) * 1.4) > 3.4);
-        const herd = strewWilds(0xca9, 6, [18, 30, 5, 17], 1.3, (w) => w < -0.02 && w > -0.13);
         const felled = trees.filter((t) => t.cut < CUT_EDGE);
         return {
             map,
@@ -318,17 +293,13 @@ export function Jungle() {
             torches: heliconia.map((p) => ({ p: [p.x + 0.12, p.y + 1.15 + p.u * 0.4, p.z + 0.1], s: [0.55, 0.9, 0.55], r: p.r, d: p.v })),
             pads: pads.map((p) => { const s = 0.38 + p.u * 0.55; return { p: [p.x, 0.05 + p.v * 0.01, p.z], s: [s, s, s], r: p.r, d: p.v, c: new THREE.Color().setHSL(0.18 + p.v * 0.09, 0.32, 0.56 + p.u * 0.2) }; }),
             lotus: pads.filter((_, i) => i % 6 === 0).map((p) => ({ p: [p.x + 0.75, 0.05, p.z + 0.35], s: [0.75, 0.75, 0.75], r: p.r, d: p.v })),
-            herd: herd.map((p) => at(p.x, p.z, 0.75 + p.u * 0.35, p.r)),
             stumps: felled.map((t) => ({ p: [t.x, t.y + 0.08, t.z], s: [t.k * (t.giant ? 1.5 : 1.1), t.k, t.k * (t.giant ? 1.5 : 1.1)], r: t.r, d: Math.min(1, t.cut), c: new THREE.Color(0.26, 0.17, 0.10).multiplyScalar(0.7 + t.v * 0.5) })),
         };
     }, [low, shapes]);
     useEffect(() => () => wilds.map.dispose(), [wilds]);
 
     const plain = useVertexMaterial({ roughness: 0.55 });
-    const fur = useVertexMaterial({ roughness: 0.95 });
-    const scales = useVertexMaterial({ roughness: 0.35 });
     const petals = useVertexMaterial({ roughness: 0.6, side: THREE.DoubleSide });
-    const pink = useVertexMaterial({ roughness: 0.25, color: '#ff9fa8' });
     const wood = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.95 }), []);
 
     const sky = {
@@ -386,13 +357,9 @@ export function Jungle() {
             <Afloat>
                 <InstancedSet geometry={shapes.pads} material={materials.pad} items={wilds.pads} hidden={drought || withered} castShadow={false} />
                 <InstancedSet geometry={shapes.lotus} material={petals} items={wilds.lotus} hidden={drought || withered} castShadow={false} />
-                <InstancedSet geometry={shapes.caiman} material={scales} items={CAIMANS} hidden={extinct} castShadow={false} />
             </Afloat>
 
-            <InstancedSet geometry={shapes.jaguar} material={materials.jaguar} items={JAGUAR_ITEM} hidden={extinct || logged} />
-            <InstancedSet geometry={shapes.capybara} material={fur} items={wilds.herd} hidden={extinct || logged} />
-            {shapes.macaws.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={plain} items={MACAWS[i]} hidden={extinct} />)}
-            <Boto gone={extinct || drought} material={pink} />
+            <Beasts env={JUNGLE} low={low} places={PLACES} extinct={extinct} logged={logged} drought={drought} />
 
             <InstancedSet geometry={shapes.stump} material={wood} items={wilds.stumps} hidden={!logged} castShadow={false} />
             <InstancedSet geometry={shapes.dozer} material={plain} items={DOZER_ITEM} hidden={!logged} />
@@ -404,9 +371,6 @@ export function Jungle() {
             <Particles mode="fall" count={low ? 90 : 190} area={[50, 14, 40]} center={[0, 7, 14]} size={0.17} speed={0.9} wind={0.7} color="#a8743a" amount={withered ? 1 : 0} additive={false} opacity={0.95} />
             <Particles mode="float" count={70} area={[22, 4, 16]} center={[-4, 2.6, 24]} size={0.07} color="#e9ff9a" opacity={0.8} amount={extinct ? 0 : 1} speed={0.6} seed={4} />
 
-            <Flock count={9} formation="swarm" center={[4, 11.5, -4]} radius={[13, 6]} color="#d3200f" size={0.5} gone={extinct} seed={3} />
-            <Flock count={7} formation="swarm" center={[10, 13, -22]} radius={[15, 8]} color="#1f6ad8" size={0.5} gone={extinct} seed={8} speed={0.12} />
-            <Flock count={6} formation="swarm" center={[-2.5, 3.1, 26]} radius={[3.6, 2.4]} color="#2f8dff" size={0.13} gone={extinct} seed={6} speed={0.16} />
 
             <Marker id="photosynthesis" position={[-9.5, 6, 11]} color="#6dff7a" reverseColor="#e0a060" />
             <Marker id="tropicalRain" position={[5, 14, -24]} color="#9fd4ff" reverseColor="#ffcc70" />
@@ -423,7 +387,15 @@ const LOG_FERNS = [[-4.7, 0.12, 0.62], [-3.9, -0.16, 0.42], [-2.6, 0.2, 0.5], [2
     p: [BRIDGE.x + Math.cos(BRIDGE.turn) * a + Math.sin(BRIDGE.turn) * b, LOG_TOP + 0.24, BRIDGE.z - Math.sin(BRIDGE.turn) * a + Math.cos(BRIDGE.turn) * b],
     s: [s, s, s], r: i * 1.9, c: new THREE.Color().setHSL(0.225 + i * 0.008, 0.46, 0.17),
 }));
-const JAGUAR_ITEM = [{ p: [BRIDGE.x + 0.1, LOG_TOP + 0.2, BRIDGE.z], s: [1.2, 1.2, 1.2], r: BRIDGE.turn }];
-const CAIMANS = [{ p: [6.2, -0.05, 20.5], s: [1.1, 1.1, 1.1], r: 2.7 }, { p: [11.5, -0.07, 11], s: [0.9, 0.9, 0.9], r: 0.4 }];
-const MACAWS = [[0, 2], [1]].map((list) => list.map((i) => ({ p: PERCH[i], s: [1.25, 1.25, 1.25], r: [-1.1, -2.2, -0.7][i] })));
+/** Капибары на том берегу: [поза, x, z, рост, поворот]. */
+const HERD = [['capybara', 21.6, 10.6, 1.06, 2.7], ['resting', 22.3, 9.3, 1.1, 3.5], ['resting', 21.9, 7.4, 0.98, 0.5], ['capybara', 22.4, 6.1, 1.12, 3.9], ['capybara', 22.1, 4.9, 0.6, 3.0], ['resting', 21.8, 2.9, 1.04, 2.4]];
+const herdOf = (pose) => HERD.filter(([p]) => p === pose).map(([, x, z, size, r]) => at(x, z, size, r));
+const macaw = (i) => ({ p: PERCH[i], s: [1.25, 1.25, 1.25], r: [-1.1, -2.2, -0.7][i] });
+const PLACES = {
+    jaguar: [{ p: [BRIDGE.x + 0.1, LOG_TOP + 0.27, BRIDGE.z], s: [1.2, 1.2, 1.2], r: BRIDGE.turn }],
+    capybara: herdOf('capybara'), resting: herdOf('resting'),
+    swimmers: [{ p: [14.2, -0.56, 12.6], s: [1.05, 1.05, 1.05], r: 0.15 }, { p: [12.9, -0.58, 13.3], s: [0.98, 0.98, 0.98], r: 0.05 }],
+    caiman: [{ p: [6.2, -0.03, 20.5], s: [1.1, 1.1, 1.1], r: 2.7 }, { p: [11.5, -0.05, 9], s: [0.95, 0.95, 0.95], r: 0.4 }],
+    macaw: [macaw(0), macaw(2)], ararauna: [macaw(1)],
+};
 const DOZER_ITEM = [at(DOZER.x, DOZER.z, 1.15, DOZER.turn)];

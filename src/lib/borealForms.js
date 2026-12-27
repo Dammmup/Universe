@@ -294,7 +294,7 @@ export function aspenGeometry(seed, detail) {
 }
 
 /** Поваленный ствол: кора клочьями, обломки сучьев, сверху мох. Лежит вдоль x. */
-export function logGeometry() {
+export function logGeometry({ snags = 9, reach = 1, blunt = 0.012 } = {}) {
     const { add, limb, done } = sculptor();
     const long = 6.4;
     const trunk = new THREE.CylinderGeometry(0.2, 0.31, long, 18, 40).rotateZ(Math.PI / 2);
@@ -307,11 +307,11 @@ export function logGeometry() {
     }
     trunk.computeVertexNormals();
     add(trunk, '#4b3a2c');
-    for (let i = 0; i < 9; i += 1) {
-        const x = -2.7 + i * 0.66;
+    for (let i = 0; i < snags; i += 1) {
+        const x = -2.7 + (i * 5.28) / Math.max(1, snags - 1);
         const a = -1.1 + ((i * 2.4) % 2.2);
-        const l = 0.42 + ((i * 0.37) % 0.4);
-        limb([x, Math.cos(a) * 0.2, Math.sin(a) * 0.2], [x + 0.14, Math.cos(a) * l, Math.sin(a) * l], 0.04, 0.012, '#6a5a4b');
+        const l = 0.2 + (0.22 + ((i * 0.37) % 0.4)) * reach;
+        limb([x, Math.cos(a) * 0.2, Math.sin(a) * 0.2], [x + 0.14, Math.cos(a) * l, Math.sin(a) * l], 0.04, blunt, '#6a5a4b');
     }
     const geo = done();
     // Мох нарастает сверху и пятнами

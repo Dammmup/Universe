@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import * as THREE from 'three';
 import { quadVertex } from '../../lib/shaders/lens';
+import { useGlLife } from '../../lib/glLife';
 import { panoramaSkyFragment, skyDomeVertex } from '../../lib/shaders/sky';
 import { freeze, refresh } from '../../lib/snapshot';
 
@@ -63,6 +64,13 @@ export function SkyPanorama({ pano, fragment, uniforms, clock, power, size, step
         rig.sky.dispose();
         rig.quad.dispose();
     }, [rig]);
+
+    // Видеокарта забыла панорамы: начинаем с одной целой, как при входе
+    const life = useGlLife();
+    useEffect(() => {
+        const [a, b, c] = rig.maps;
+        Object.assign(rig, { shown: [a, a], spare: [b, c], strip: 0, lap: 0, ready: false });
+    }, [rig, life]);
 
     const paint = (map, from, count) => {
         const width = Math.ceil(w / STRIPS);
