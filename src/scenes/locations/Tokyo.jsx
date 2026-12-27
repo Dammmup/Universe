@@ -348,7 +348,8 @@ export function Tokyo() {
         parking: parkingGeometry(),
         sakura: [1, 2].map((s) => sakuraGeometry(s, !low)),
         trains: [trainGeometry(0, false), trainGeometry(0, true), trainGeometry(1, false), trainGeometry(1, true)],
-        cars: [0, 1, 2, 3].map(carGeometry),
+        cars: [0, 1, 2, 3].map((k) => carGeometry(k)),
+        plainCars: [0, 1, 2, 3].map((k) => carGeometry(k, { plain: true })),
         carp: carpGeometry(),
     }), [low]);
     const materials = useMemo(() => ({
@@ -402,7 +403,7 @@ export function Tokyo() {
 
             <Train kind={0} track={RAIL.tracks[0]} dir={1} speed={16} every={620} shift={90} shapes={shapes.trains} material={materials.train} stopped={collapsed} />
             <Train kind={1} track={RAIL.tracks[1]} dir={-1} speed={34} every={1500} shift={1300} shapes={shapes.trains} material={materials.train} stopped={collapsed} />
-            <Traffic shapes={shapes.cars} material={materials.car} jam={collapsed} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={createBeamMaterial} />
+            <Traffic shapes={shapes.cars} plain={shapes.plainCars} material={materials.car} jam={collapsed} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={createBeamMaterial} />
             <SignalLights off={stagnant} />
             <Crowd low={low} boom={boom} aged={boom ? 1.15 : 1} />
             <InstancedSet geometry={shapes.carp} material={materials.carp} items={CARPS} hidden={!boom} castShadow={false} receiveShadow={false} />

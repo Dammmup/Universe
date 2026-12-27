@@ -5,7 +5,7 @@ import { useStore } from '../../store';
 import { farCarGeometry, farPalmGeometry } from '../../lib/cityForms';
 import { datePalmGeometry } from '../../lib/duneForms';
 import { noiseTexture } from '../../lib/noiseTexture';
-import { optics } from '../../lib/optics';
+import { optics, DRY } from '../../lib/optics';
 import { DUBAI, createCityMaterial, createDeckMaterial, createJetMaterial, createLandMaterial, createRailMaterial, createRainbowMaterial, createThingMaterial, poolFragment, seaFragment } from '../../lib/shaders/dubai';
 import { createPalmMaterial } from '../../lib/shaders/dunes';
 import { lakeVertex } from '../../lib/shaders/lake';
@@ -488,18 +488,26 @@ export function Dubai() {
             />
             <Climate dark={dark} dry={dry} level={level} hot={hot} />
 
-            <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND, 0]} raycast={() => null} />
-            <mesh geometry={shapes.bed} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
+            <group userData={DRY}>
+                <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND, 0]} raycast={() => null} />
+                <mesh geometry={shapes.bed} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
+            </group>
             <Sheet geometry={shapes.lake} y={GROUND - 0.5} drop={LAKE.deep - 0.45} />
             <Sheet geometry={shapes.sea} sea y={GROUND - 1.4} />
             <mesh geometry={city.walls} material={materials.city} raycast={() => null} />
-            <mesh geometry={city.works} material={materials.cloth} raycast={() => null} />
+            <group userData={DRY}>
+                <mesh geometry={city.works} material={materials.cloth} raycast={() => null} />
+            </group>
             <Cranes list={city.cranes} jib={shapes.jib} mast={shapes.mast} material={materials.thing} stopped={dark} />
             <Shore boats={shapes.boats} sail={shapes.sail} material={materials.cloth} level={level} />
-            <Highway low={low} shapes={shapes.cars} material={materials.car} dark={dark} hot={hot} />
+            <group userData={DRY}>
+                <Highway low={low} shapes={shapes.cars} material={materials.car} dark={dark} hot={hot} />
+            </group>
             <Metro geometry={shapes.metro} material={materials.cloth} stopped={dark} />
             <InstancedSet geometry={shapes.palm} material={materials.palm} items={city.palms} castShadow={false} receiveShadow={false} />
-            <Promenade geometry={shapes.passer} material={materials.passer} people={strollers} away={hot || dry} />
+            <group userData={DRY}>
+                <Promenade geometry={shapes.passer} material={materials.passer} people={strollers} away={hot || dry} />
+            </group>
             <Fountain low={low} />
             <Puffs env={DUBAI} count={low ? 26 : 54} tint="#ffffff" place={mist} on={!dark && !dry} floor={GROUND - 0.5} />
 

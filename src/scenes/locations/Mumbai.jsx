@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { dressed } from '../../lib/cityForms';
+import { byAway, withLite } from '../../lib/detail';
+import { DRY } from '../../lib/optics';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { lotOf } from '../../lib/peopleAssets';
 import { BOARDS, drawBoards } from '../../lib/posters';
@@ -30,6 +32,7 @@ import {
     COWS,
     CROSS,
     DANCERS,
+    EYE,
     RAIL,
     SEA,
     SET,
@@ -176,7 +179,8 @@ function Train({ track, dir, speed, every, shift, shapes, material, people, stop
         }
         refs.current.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
     });
-    return [[shapes.car, cars - 2, material], [shapes.head, 2, material], [shapes.hangers, cars, people]].map(([g, n, mat], k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, mat, n]} frustumCulled={false} raycast={() => null} />);
+    // Люди на подножках в отражении неразличимы
+    return [[shapes.car, cars - 2, material], [shapes.head, 2, material], [shapes.hangers, cars, people]].map(([g, n, mat], k) => <instancedMesh key={g.uuid} {...(k === 2 ? { userData: DRY } : {})} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, mat, n]} frustumCulled={false} raycast={() => null} />);
 }
 
 const SKINS = ['#8a5a3a', '#6f452c', '#9c6a44', '#7d5033', '#5f3a26'];
@@ -258,7 +262,7 @@ function Crowd({ low, lost, plague, dark }) {
     // Ближе сорока метров камера не подходит: подробных фигур не нужно
     return <People env={MUMBAI} city={MUMBAI_FOLK} low={low} people={people} place={place} near={FAR} dull={0.6} />;
 }
-const FAR = [0, 34];
+const FAR = 30;
 
 /** Танец под дождём: строй и пара впереди движутся на один счёт. */
 function Dancers({ low, off }) {
@@ -314,6 +318,21 @@ function Roofs({ geometry, material }) {
 
 const PLASTIC = ['#c8263a', '#2f6fc0', '#e0a01c', '#2f8f5a', '#d8d4c8', '#5a3a7a'];
 const paintOf = (kind, u) => new THREE.Color(PLASTIC[Math.floor(u * PLASTIC.length)]);
+/** Баньян трёх подробностей; отражается самая простая. */
+function banyans(low) {
+    const [near, mid, far] = (low ? [1, 2, 4] : [1, 3, 8]).map((keep) => banyanGeometry(1, !low, keep));
+    return low ? [near, mid, far] : [withLite(near, far), withLite(mid, far), far];
+}
+/** Деревья поясами: чем дальше, тем меньше у них листьев. Дальний пояс в мокрой мостовой не отражается. */
+function Banyans({ shapes, material, belts, hidden, speed }) {
+    return shapes.map((g, i) => {
+        if (!belts[i].length) return null;
+        const set = <InstancedSet key={g.uuid} geometry={g} material={material} items={belts[i]} hidden={hidden} castShadow={false} receiveShadow={false} speed={speed} />;
+        return i === 2 ? <group key={g.uuid} userData={DRY}>{set}</group> : set;
+    });
+}
+/** Границы поясов, где у баньяна всё меньше листьев: метры на единицу роста. */
+const BELTS = [50, 100];
 const always = () => true;
 function Street({ low, shapes, material, quiet }) {
     const usual = low ? 6 : 8;
@@ -385,7 +404,7 @@ export function Mumbai() {
         MUMBAI.uSkyline.value = skyline;
         MUMBAI.uGlowCinema.value = cinema;
         MUMBAI.uGlowTown.value = town;
-        return { textures: [boards, skyline, cinema, town], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), forest: planForest(), gardens: planGardens(plan) };
+        return { textures: [boards, skyline, cinema, town], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), forest: byAway(planForest(), EYE, BELTS), gardens: byAway(planGardens(plan), EYE, BELTS) };
     }, [low]);
     useEffect(() => () => city.textures.forEach((t) => t.dispose()), [city]);
 
@@ -404,7 +423,7 @@ export function Mumbai() {
         rides: [0, 1, 2, 3].map(rideGeometry),
         ambulance: ambulanceGeometry(),
         ward: wardGeometry(),
-        banyan: banyanGeometry(1, !low),
+        banyan: banyans(low),
         bridge: bridgeGeometry(low),
     }), [low]);
     const materials = useMemo(() => ({
@@ -443,10 +462,14 @@ export function Mumbai() {
             <MirrorFloor low={low} fragment={squareFragment} uniforms={MUMBAI} size={[170, 64]} position={[0, 0, 26.6]} />
             <Ground geometry={shapes.land} material={materials.land} receiveShadow />
             <Bay />
-            <mesh geometry={shapes.bridge} material={materials.thing} raycast={() => null} />
+            <group userData={DRY}>
+                <mesh geometry={shapes.bridge} material={materials.thing} raycast={() => null} />
+            </group>
             {/* Карта теней кончается у путей: крышам отбрасывать тень некуда */}
             <mesh geometry={city.walls} material={materials.city} receiveShadow raycast={() => null} />
-            <Roofs geometry={city.roofs} material={materials.cloth} />
+            <group userData={DRY}>
+                <Roofs geometry={city.roofs} material={materials.cloth} />
+            </group>
             <mesh geometry={shapes.pipes} material={materials.thing} raycast={() => null} />
             <mesh geometry={shapes.rail} material={materials.cloth} castShadow receiveShadow raycast={() => null} />
             <Train track={RAIL.tracks[0]} dir={1} speed={13} every={620} shift={210} shapes={shapes.train} material={materials.train} people={materials.people} stopped={lost} empty={lost || plague} />
@@ -469,8 +492,8 @@ export function Mumbai() {
             </Comes>
             <Crowd low={low} lost={lost} plague={plague} dark={dark} />
             <Street low={low} shapes={shapes.rides} material={materials.car} quiet={quiet} />
-            <InstancedSet geometry={shapes.banyan} material={materials.cloth} items={city.forest} hidden={!lost} castShadow={false} receiveShadow={false} speed={0.6} />
-            <InstancedSet geometry={shapes.banyan} material={materials.cloth} items={city.gardens} hidden={!equal || lost} castShadow={false} receiveShadow={false} speed={0.7} />
+            <Banyans shapes={shapes.banyan} material={materials.cloth} belts={city.forest} hidden={!lost} speed={0.6} />
+            <Banyans shapes={shapes.banyan} material={materials.cloth} belts={city.gardens} hidden={!equal || lost} speed={0.7} />
 
             <Puffs env={MUMBAI} count={low ? 34 : 64} tint="#8d9ba6" place={wrap} on={!equal} />
             <Puffs env={MUMBAI} count={low ? 22 : 46} tint="#8f9aa2" place={steam} on={!lost && !equal} />

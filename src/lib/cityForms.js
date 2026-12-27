@@ -15,6 +15,19 @@ export const toWorld = ({ x, z, turn }, [a, y, b]) => [x + a * Math.cos(turn) + 
 
 // ─── Сборщик: положение, нормаль, цвет и свечение вершин ────────────────────
 
+/** Тоньше миллиметра грани не видно: полюс диска, четырёхугольник со сложенным углом. */
+const THIN = 0.0012;
+/** Номера граней, у которых есть площадь. */
+function solidFaces(p) {
+    const out = [];
+    for (let i = 0; i < p.length; i += 9) {
+        const [ux, uy, uz, vx, vy, vz] = [p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2], p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]];
+        const long = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz));
+        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > THIN * long) out.push(i / 9);
+    }
+    return out;
+}
+
 /** glow — во сколько раз вершина ярче своего цвета; меньше нуля — мигает. */
 export function packer() {
     const [position, normal, color, glow] = [[], [], [], []];
@@ -87,11 +100,13 @@ export function packer() {
         return [x + Math.cos(a) * r, y + h, z + Math.sin(a) * r];
     })), paint);
     const done = () => {
+        const kept = solidFaces(position);
         const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-        geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-        geo.setAttribute('aGlow', new THREE.Float32BufferAttribute(glow, 1));
+        [['position', position, 3], ['normal', normal, 3], ['color', color, 3], ['aGlow', glow, 1]].forEach(([name, list, size]) => {
+            const array = new Float32Array(kept.length * 3 * size);
+            kept.forEach((face, i) => { for (let k = 0; k < 3 * size; k += 1) array[i * 3 * size + k] = list[face * 3 * size + k]; });
+            geo.setAttribute(name, new THREE.BufferAttribute(array, size));
+        });
         return geo;
     };
     return { vert, quad, box, beam, skin, turn, done };
@@ -108,6 +123,10 @@ export const ring = (x, a, y0, y1, n, power = 0.32) => Array.from({ length: n },
     return [x, (y0 + y1) / 2 + e(s) * ((y1 - y0) / 2), -e(c) * a];
 });
 
+/** Колесо у борта s: диск и шина. plain — семь граней вместо четырнадцати. */
+export const wheelRings = (x, s, wheel, a, plain) => (plain ? [[0.001, 0.12], [wheel * 0.6, 0.11], [wheel, 0.09], [wheel, -0.1]] : [[0.001, 0.13], [wheel * 0.55, 0.13], [wheel * 0.62, 0.1], [wheel, 0.09], [wheel, -0.1]])
+    .map(([r, d]) => { const n = plain ? 7 : 14; return Array.from({ length: n }, (_, i) => { const t = (i / n) * Math.PI * 2 * s; return [x + Math.cos(t) * r, wheel + Math.sin(t) * r, s * (a - 0.1 + d)]; }); });
+
 /** Рука или нога: кольца вокруг оси из точек [x, y, z, радиус]. */
 export function turnLimb(skin, joints, sides, tone, part) {
     skin(joints.map(([x, y, z, r]) => Array.from({ length: sides }, (_, i) => {
@@ -116,14 +135,17 @@ export function turnLimb(skin, joints, sides, tone, part) {
     })), () => [tone, part]);
 }
 
-/** Машина вдоль x, нос к +x. kind: 0 седан, 1 такси, 2 кей-кар, 3 автобус. aGlow > 20 — стоп-сигнал. */
-export function carGeometry(kind) {
+/**
+ * Машина вдоль x, нос к +x. kind: 0 седан, 1 такси, 2 кей-кар, 3 автобус. aGlow > 20 — стоп-сигнал.
+ * plain — та же машина втрое проще: для дали, теней и отражений.
+ */
+export function carGeometry(kind, { plain = false } = {}) {
     const { box, skin, turn, quad, done } = packer();
     const [long, a, roof] = [[4.5, 0.86, 1.42], [4.4, 0.85, 1.72], [3.4, 0.74, 1.76], [10.4, 1.24, 3.1]][kind];
     const h = long / 2;
     const paint = new THREE.Color(1, 1, 1);
     const glass = '#0f1519';
-    const N = 16;
+    const N = plain ? 8 : 16;
     const bus = kind === 3;
     const hood = bus ? 1.2 : 0.86;
     // Кузов: низ, крылья, капот и багажник
@@ -133,7 +155,7 @@ export function carGeometry(kind) {
     // Кабина: стёкла тёмные, крыша в цвет
     const cab = bus ? [[-h + 0.05, 1], [-h + 0.25, 1], [h - 0.4, 1], [h - 0.05, 0.94]] : [[[-1.75, 0.02], [-1.2, 0.96], [-0.2, 1], [0.35, 0.97], [1.3, 0.02]], [[-2.0, 0.02], [-1.85, 0.94], [-0.3, 1], [0.65, 0.97], [1.45, 0.02]], [[-1.62, 0.02], [-1.55, 0.95], [-0.2, 1], [0.85, 0.97], [1.3, 0.02]]][kind];
     const cabin = cab.map(([x, k]) => ring(x, a * mix(0.94, 0.84, bus ? 0.2 : k), hood - 0.12, mix(hood + 0.04, roof, k), N, 0.36));
-    skin(cabin, (j, i) => { const side = Math.sin(((i + 0.5) / N) * Math.PI * 2); return side > 0.93 && (bus || (j > 0 && j < cab.length - 2)) ? [paint] : [glass, bus && side < 0.9 ? 0 : 0]; });
+    skin(cabin, (j, i) => { const side = Math.sin(((i + 0.5) / N) * Math.PI * 2); return side > 0.9 && (bus || (j > 0 && j < cab.length - 2)) ? [paint] : [glass, bus && side < 0.9 ? 0 : 0]; });
     if (bus) for (let x = -h + 0.6; x < h - 1; x += 1.35) [-1, 1].forEach((s) => quad([x, 1.55, s * a * 0.985], ...(s > 0 ? [[x + 1.15, 1.55, a * 0.985], [x + 1.15, 2.55, a * 0.95], [x, 2.55, a * 0.95]] : [[x, 2.55, -a * 0.95], [x + 1.15, 2.55, -a * 0.95], [x + 1.15, 1.55, -a * 0.985]]), '#ffeccb', 0.6));
     // Лобовое и заднее стёкла автобуса: кабина у него — открытая труба
     if (bus) [cabin[0], cabin[cabin.length - 1]].forEach((r, j) => r.forEach((p, i) => { const q = r[(i + 1) % N]; quad([p[0], (hood + roof) / 2, 0], ...(j ? [q, p, p] : [p, q, q]), glass); }));
@@ -143,17 +165,15 @@ export function carGeometry(kind) {
     const axle = bus ? 3.1 : h - 0.85;
     const wheel = bus ? 0.48 : 0.32;
     [-axle, axle].forEach((x) => [-1, 1].forEach((s) => {
-        const rim = [[0.001, 0.13], [wheel * 0.55, 0.13], [wheel * 0.62, 0.1], [wheel, 0.09], [wheel, -0.1]];
-        const pts = rim.map(([r, d]) => Array.from({ length: 14 }, (_, i) => { const t = (i / 14) * Math.PI * 2 * s; return [x + Math.cos(t) * r, wheel + Math.sin(t) * r, s * (a - 0.1 + d)]; }));
-        skin(pts, (j) => [j < 2 ? '#8b9094' : '#101214']);
+        skin(wheelRings(x, s, wheel, a, plain), (j) => [j < (plain ? 1 : 2) ? '#8b9094' : '#101214']);
     }));
     // Фары, стоп-сигналы, номер
     [-1, 1].forEach((s) => {
         // Огни светят только в свою сторону: коробки сияли бы и сверху
         const [zf, zr, tall] = [s * a * 0.66, s * a * 0.7, bus ? 0.4 : 0.17];
-        box(h - 0.12, 0.54, zf, 0.16, 0.19, 0.4, '#23282c');
+        if (!plain) box(h - 0.12, 0.54, zf, 0.16, 0.19, 0.4, '#23282c');
         quad([h - 0.03, 0.56, zf + 0.17], [h - 0.03, 0.56, zf - 0.17], [h - 0.03, 0.71, zf - 0.17], [h - 0.03, 0.71, zf + 0.17], '#fff3dc', 3.6);
-        box(-h + 0.12, 0.6, zr, 0.16, tall + 0.04, 0.32, '#23282c');
+        if (!plain) box(-h + 0.12, 0.6, zr, 0.16, tall + 0.04, 0.32, '#23282c');
         quad([-h + 0.03, 0.62, zr - 0.14], [-h + 0.03, 0.62, zr + 0.14], [-h + 0.03, 0.62 + tall, zr + 0.14], [-h + 0.03, 0.62 + tall, zr - 0.14], '#ff1a0c', 24);
     });
     box(-h - 0.02, 0.5, 0, 0.03, 0.17, 0.36, '#e8e8e0', 0.5);

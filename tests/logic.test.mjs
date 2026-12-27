@@ -6,7 +6,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'vite';
 
 let vite;
@@ -1771,21 +1771,21 @@ test('Плитки земли: треугольники все на месте, 
     assert.equal(all.size, 0, `потеряно ${all.size}`); assert.equal(sum, whole.length); assert.ok(tiles.length > 12);
 });
 
-test('Люди городов: три подробности целы, ноги на полу, шагает только нога, у каждого города все свои', async () => {
-    const { readSolids } = await lib('lib/solids'); const { gather, lotOf, pickWho } = await lib('lib/peopleAssets'); const { createPeople } = await lib('lib/shaders/people'); const { dressed } = mods.city;
-    const read = (name) => { const f = readFileSync(`public/models/people/${name}.bin`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
-    const files = readdirSync('public/models/people'); const names = files.filter((f) => !f.includes('-lite')).map((f) => f.replace('.bin', ''));
-    assert.ok(names.length >= 30 && files.length === names.length * 2, `файлов ${files.length} на ${names.length} человек`);
+test('Люди городов: три копии целы, ноги на полу, шагает только нога, у каждого города все свои', async () => {
+    const { readSolids } = await lib('lib/solids'); const { gather, LEVELS, lotOf, pickWho } = await lib('lib/peopleAssets'); const { createPeople } = await lib('lib/shaders/people'); const { dressed } = mods.city;
+    const read = (name) => { const f = readFileSync(`public/models/crowd/${name}.bin`); return readSolids(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); };
+    const names = readdirSync('public/models/crowd').map((f) => f.replace('.bin', '')); assert.ok(names.length >= 30, `людей ${names.length}`);
+    assert.ok(!existsSync('public/models/people'), 'прежние тяжёлые люди лежат без дела');
     // Всё, что названо в сценах, вылеплено, и ничего не лежит без дела
     const scenes = ['Dubai', 'NewYork', 'Tokyo', 'Cairo', 'Mumbai', 'Shenzhen', 'Amsterdam'].map((f) => readFileSync(`src/scenes/locations/${f}.jsx`, 'utf8')).join('\n');
     names.forEach((who) => assert.ok(new RegExp(`['\\s{]${who}['\\s:]`).test(scenes), `${who} нигде не живёт`));
     const still = ['lean', 'rest', 'recline', 'read', 'edge', 'sit', 'ladysit', 'squat', 'ladysquat', 'swim']; const low = ['recline', 'read', 'edge', 'sit', 'ladysit', 'squat', 'ladysquat', 'swim', 'lean'];
     const tris = (list) => list.reduce((n, p) => n + p.indices / 3, 0);
     names.forEach((who) => {
-        const full = read(who); const lite = read(`${who}-lite`); const [lo, mini] = ['lo', 'mini'].map((k) => lite.filter((p) => p.level === k));
-        [lo, mini].forEach((list) => assert.deepEqual(list.map((p) => p.name), full.map((p) => p.name)));
-        assert.ok(tris(full) < 9500 && tris(lo) < tris(full) * 0.3 && tris(mini) < tris(full) * 0.1, `${who}, подробности: ${[full, lo, mini].map(tris)}`);
-        [full, lo, mini].forEach((parts, level) => {
+        const all = read(who); const copies = LEVELS.map((k) => all.filter((p) => p.level === k)); const [lo, mini, dot] = copies;
+        copies.forEach((list) => assert.deepEqual(list.map((p) => p.name), lo.map((p) => p.name))); assert.equal(all.length, lo.length * 3, `${who}: лишние части`);
+        assert.ok(tris(lo) < 2100 && tris(mini) < tris(lo) * 0.5 && tris(dot) < tris(mini) * 0.55, `${who}, треугольников: ${copies.map(tris)}`);
+        copies.forEach((parts, level) => {
             const g = gather(parts); const { position, normal, aTint, aRig, aSky } = g.attributes;
             [position, normal].forEach((a) => assert.ok(a.array.every(Number.isFinite), `${who}: NaN`)); assert.ok([aTint, aRig, aSky].every((a) => a.normalized && a.count === position.count));
             assert.ok(g.index.array.every((v) => v < position.count), `${who}: грань мимо вершин`); assert.ok(bulk({ position: position.array, index: g.index.array }) > 0.01, `${who}: вывернут наизнанку`); assert.equal(parts.find((p) => p.neck)?.neck.length, 3, `${who}: негде повернуть голову`);
@@ -1799,7 +1799,7 @@ test('Люди городов: три подробности целы, ноги 
         });
     });
     // Инстансы делят индексы модели, а не рисуют россыпь вершин
-    const g = gather(read('man')); assert.equal(dressed(g, 3, ['aLook', 'aCoat']).index, g.index);
+    const g = gather(read('man').filter((p) => p.level === 'lo')); assert.equal(dressed(g, 3, ['aLook', 'aCoat']).index, g.index);
     // Седина достаётся старикам, а доли в наборе — кому сказано
     let dice = 1; const rand = () => { dice = (dice * 16807) % 2147483647; return dice / 2147483647; };
     for (let i = 0; i < 200; i += 1) { const lot = lotOf(rand, true); assert.ok(lot >= 0 && lot < 1 && (lot * 7) % 1 > 0.9, `жребий старика ${lot}`); }
@@ -1947,6 +1947,52 @@ test('Очередь проходов: зеркалу первые, кадру �
     sieve.sift(camera, world, out, colors, true); assert.deepEqual([sieve.wet, sieve.seen, sieve.all], [2, 3, 4]); assert.deepEqual(order(), [0, 3, 2, 1]);
     sieve.sift(camera, world, out, colors); assert.deepEqual([sieve.wet, sieve.seen, sieve.all], [2, 3, 3], 'без теней невидимое не хранится');
     mirror.y = null; mirror.band = [-1, -1, 1, 1];
+});
+
+test('Движущиеся по проходам: кадру — кто виден, воде — кто отразится, теням — чья тень в кадре', async () => {
+    const { createWatch, ECHOED, PASS, SHOWN, sortOut } = await lib('lib/inView'); const { mirror } = await lib('lib/mirror'); const THREE = await import('three');
+    const camera = new THREE.PerspectiveCamera(52, 1.6, 0.1, 1400); camera.position.set(0, 4, 0); camera.lookAt(0, 4, -40); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+    // Низкое солнце справа: тень тянется влево
+    const sun = new THREE.DirectionalLight(); sun.position.set(60, 30, -20); sun.target.position.set(0, 0, -20); Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 });
+    sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.updateMatrices(sun);
+    const watch = createWatch(); mirror.y = 0; mirror.band = [-1, -1, 1, 0]; const see = (x, z, tall = 1.8) => watch.passes(x, 0.9, z, 0.9, tall);
+    try {
+        watch.aim(camera, sun); assert.equal(see(0, -20), PASS.frame + PASS.water + PASS.shade); assert.equal(see(0, 20), 0, 'за спиной');
+        assert.equal(see(24, -20, 6), PASS.shade, 'сам за краем, а тень в кадре'); assert.equal(see(-24, -20, 6), 0, 'и сам за краем, и тень уходит прочь');
+        watch.aim(camera, null); assert.equal(see(24, -20, 6), 0); assert.equal(see(0, -20) & PASS.shade, 0, 'теней нет, а места заняты');
+        mirror.y = null; watch.aim(camera, null); assert.equal(see(0, -20), PASS.frame);
+    } finally { mirror.y = null; mirror.band = [-1, -1, 1, 1]; }
+    // Один набор рисует в каждом проходе своё число копий, отражённые лежат первыми
+    const mesh = (hooks) => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 4); return Object.assign(m, hooks); }; const [frame, echo] = [mesh(SHOWN), mesh(ECHOED)]; const lie = [[], []];
+    sortOut([frame, echo], [PASS.frame, PASS.shade, PASS.frame + PASS.water + PASS.shade, 0], { show: () => frame, echo: () => echo, put: (m, slot, i) => { lie[m === echo ? 1 : 0][slot] = i; } });
+    assert.deepEqual(lie, [[0, 2], [2, 1]]); const eye = { userData: {} }; const glass = { userData: { mirror: true } }; const drawn = (m, c) => { m.onBeforeRender(null, null, c); return m.count; };
+    assert.deepEqual([drawn(frame, eye), drawn(frame, glass), drawn(echo, eye), drawn(echo, glass)], [2, 0, 0, 1]); echo.onBeforeShadow(); assert.equal(echo.count, 2);
+    sortOut([frame, echo], [0], { show: () => frame, echo: () => echo, put: () => {} }); assert.ok(!frame.visible && !echo.visible, 'пустой набор рисуется');
+});
+
+test('Зеркало и тени по очереди: в городе без воды тени через кадр, помеченное DRY не отражается', async () => {
+    const { easeMirror, mirror, shadowTurn } = await lib('lib/mirror'); const { frame } = await lib('lib/frame'); const { DRY } = await lib('lib/optics'); const THREE = await import('three'); const was = frame.drawn;
+    const scene = new THREE.Scene(); const [wet, dry] = [new THREE.Group(), new THREE.Group()]; dry.userData = DRY; scene.add(wet, dry); let seen = null;
+    const water = easeMirror({ camera: new THREE.PerspectiveCamera(), getRenderTarget: () => ({ width: 10, height: 10, scissor: new THREE.Vector4() }), onBeforeRender: () => { seen = [wet.visible, dry.visible]; } });
+    try {
+        frame.drawn = 2; assert.ok(shadowTurn(true) && shadowTurn(), 'первые кадры — целиком');
+        frame.drawn = 11; assert.ok(!shadowTurn(true) && shadowTurn(false)); frame.drawn = 12; assert.ok(shadowTurn(true));
+        mirror.y = 0; water.onBeforeRender(null, scene); assert.equal(seen, null, 'чужая очередь'); frame.drawn = 13; assert.ok(!shadowTurn()); water.onBeforeRender(null, scene);
+        assert.deepEqual(seen, [true, false]); assert.ok(dry.visible, 'спрятанное не вернулось');
+    } finally { mirror.y = null; frame.drawn = was; }
+});
+
+test('Простые копии: машина тех же размеров втрое легче, тень с крупных граней, пояса по росту', async () => {
+    const { cabGeometry } = await lib('lib/newyorkForms'); const { boldFirst, byAway, spanned } = await lib('lib/detail'); const { carGeometry } = mods.city; const size = (g) => { g.computeBoundingBox(); const { min, max } = g.boundingBox; return [...min, ...max]; };
+    [...[0, 1, 2, 3].map((k) => [carGeometry, k]), ...[1, 2, 4].map((k) => [cabGeometry, k])].forEach(([shape, k]) => {
+        const [full, plain] = [shape(k), shape(k, { plain: true })]; const [a, b] = [size(full), size(plain)]; a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.09, `${shape.name} ${k}: габарит ${v.toFixed(2)} стал ${b[i].toFixed(2)}`));
+        assert.ok(plain.attributes.position.count < full.attributes.position.count * 0.55, `${shape.name} ${k}: ${plain.attributes.position.count} против ${full.attributes.position.count}`);
+        const p = full.attributes.position.array; for (let i = 0; i < p.length; i += 9) assert.ok(Math.hypot((p[i + 4] - p[i + 1]) * (p[i + 8] - p[i + 2]) - (p[i + 5] - p[i + 2]) * (p[i + 7] - p[i + 1]), (p[i + 5] - p[i + 2]) * (p[i + 6] - p[i]) - (p[i + 3] - p[i]) * (p[i + 8] - p[i + 2]), (p[i + 3] - p[i]) * (p[i + 7] - p[i + 1]) - (p[i + 4] - p[i + 1]) * (p[i + 6] - p[i])) > 1e-9, 'грань без площади');
+    });
+    const { packer } = mods.city; const t = packer(); t.box(0, 0, 0, 0.1, 0.1, 0.1, '#ff0000'); t.box(5, 0, 0, 4, 4, 4, '#00ff00'); const g = t.done(); const before = [...g.attributes.position.array].sort((a, b) => a - b); boldFirst(g, [0, 2, 20], 0.05);
+    assert.deepEqual([...g.attributes.position.array].sort((a, b) => a - b), before, 'грани потерялись'); assert.deepEqual(g.userData.spans, { full: [0, 72], lite: [0, 36] }); assert.ok(g.attributes.color.getY(0) > 0.9 && g.attributes.color.getX(71) > 0.9, 'краска не пошла за гранью');
+    const pass = spanned(g); pass.onBeforeShadow(); assert.equal(g.drawRange.count, 36); pass.onBeforeRender(); assert.equal(g.drawRange.count, 72);
+    assert.deepEqual(byAway([{ p: [0, 0, -40], s: [1, 1, 1] }, { p: [0, 0, -40], s: [0.5, 0.5, 0.5] }, { p: [0, 0, -300] }], [0, 0, 0], [50, 100]).map((l) => l.length), [1, 1, 1]);
 });
 
 test('Длинные звенья волокон: та же нить, меньше точек', async () => {

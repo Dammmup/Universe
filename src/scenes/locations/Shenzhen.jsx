@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { dressed, farCarGeometry, toWorld } from '../../lib/cityForms';
+import { DRY } from '../../lib/optics';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { SIGNS, drawSigns } from '../../lib/portSigns';
@@ -349,7 +350,7 @@ const SUITS = ['#8fb6d8', '#a9c6de', '#7fa8cc', '#c9d8e2'];
 const COATS = ['#2a3040', '#6a7078', '#8f2f2a', '#3f6f58', '#c9b89a', '#22262c', '#41618a', '#7a6a8a', '#d8d4c8'];
 /** Рукава под оранжевым жилетом. */
 const OVERALLS = ['#2f4f78', '#33506e', '#3f4a58', '#28405f'];
-const NEAR = [0, 40];
+const NEAR = 32;
 const pick = (rand, list) => new THREE.Color(list[Math.floor(rand() * list.length)]);
 
 /** Кто где: смена в цехе, докеры, очередь за булочками, носильщики, читатели объявлений. */
@@ -653,7 +654,7 @@ export function Shenzhen() {
             <Climate mood={MOOD[mood]} eco={eco} idle={idle} manual={manual} offline={offline} />
             {/* Порядок — от ближнего к дальнему: закрытое не считается дважды */}
             <group renderOrder={1}>
-                <InstancedSet geometry={shapes.box} material={materials.box} items={city.yard} hidden={idle} hideFilter={(b) => b.d > 0.18} speed={0.5} castShadow={!low} />
+                <group renderOrder={1} userData={DRY}><InstancedSet geometry={shapes.box} material={materials.box} items={city.yard} hidden={idle} hideFilter={(b) => b.d > 0.18} speed={0.5} castShadow={!low} /></group>
                 <Cranes low={low} shapes={shapes} material={materials.thing} boxMaterial={materials.box} idle={idle} stopped={offline} slow={manual} />
                 <Gantries geometry={shapes.gantry} material={materials.thing} stopped={still} />
             </group>
@@ -667,7 +668,7 @@ export function Shenzhen() {
             </group>
             <group renderOrder={3}>
                 <mesh geometry={city.walls} material={materials.city} raycast={() => null} />
-                <mesh geometry={shapes.power} material={materials.thing} raycast={() => null} />
+                <group renderOrder={3} userData={DRY}><mesh geometry={shapes.power} material={materials.thing} raycast={() => null} /></group>
                 <InstancedSet geometry={shapes.farShip} material={materials.free} items={ROADSTEAD} hidden={!offline || idle} hideFilter={(s) => s.late || idle} speed={0.5} castShadow={false} receiveShadow={false} />
             </group>
             <group renderOrder={4}>
@@ -678,11 +679,13 @@ export function Shenzhen() {
                 <Dawn />
             </group>
 
-            <group position={[HALL.x, 0, HALL.z]} rotation={[0, HALL.turn, 0]}>
+            <group position={[HALL.x, 0, HALL.z]} rotation={[0, HALL.turn, 0]} userData={DRY}>
                 <mesh geometry={shapes.hall} material={materials.hall} castShadow receiveShadow raycast={() => null} />
                 <Comes on={eco} drop={2.6} speed={0.7}><mesh geometry={shapes.solar} material={materials.leaf} raycast={() => null} /></Comes>
             </group>
-            <Factory low={low} shapes={shapes} materials={materials} idle={idle} manual={manual} />
+            <group userData={DRY}>
+                <Factory low={low} shapes={shapes} materials={materials} idle={idle} manual={manual} />
+            </group>
             <points geometry={shapes.sparks} material={materials.spark} frustumCulled={false} raycast={() => null} />
             <mesh geometry={shapes.signs} material={materials.sign} raycast={() => null} />
             <mesh geometry={shapes.props} material={materials.thing} castShadow receiveShadow raycast={() => null} />

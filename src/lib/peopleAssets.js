@@ -4,7 +4,7 @@ import { modelStore } from './modelStore';
 import { readSolids } from './solids';
 
 /**
- * Люди из public/models/people (scripts/build-people.mjs): каждый — одна
+ * Люди из public/models/crowd (scripts/build-people.mjs): каждый — одна
  * форма ростом в единицу, лицом к +x. Красит и двигает lib/shaders/people.js.
  */
 export const gather = (parts) => {
@@ -26,36 +26,33 @@ export const gather = (parts) => {
     return g;
 };
 
-/** Файл одного человека: кто.bin — подробный, кто-lite.bin — средняя и дальняя копии. */
+/** Копии человека: для середины сцены, для полусотни пикселей и для дали, теней и отражений. */
+export const LEVELS = ['lo', 'mini', 'dot'];
+
 const stores = new Map();
 const storeOf = (who) => {
     if (!stores.has(who)) {
-        stores.set(who, modelStore(`people/${who}`, 'Люди города не загрузились', (buffer, level) => {
+        stores.set(who, modelStore(`crowd/${who}`, 'Люди города не загрузились', (buffer) => {
             const parts = readSolids(buffer);
-            const levels = level === 'full' ? { full: gather(parts) } : Object.fromEntries(['lo', 'mini'].map((k) => [k, gather(parts.filter((p) => p.level === k))]));
-            return { ...levels, neck: parts.find((p) => p.neck)?.neck };
+            return { ...Object.fromEntries(LEVELS.map((k) => [k, gather(parts.filter((p) => p.level === k))])), neck: parts.find((p) => p.neck)?.neck };
         })[0]);
     }
     return stores.get(who);
 };
 
-/** Все названные люди: { кто: { full?, lo, mini, neck } }. low — без подробных. */
-export const requestPeople = (list, low = false) => Promise.all(list.map(async (who) => {
-    const [lite, full] = await Promise.all([storeOf(who)('lite'), low ? null : storeOf(who)('full')]);
-    return [who, { ...lite, ...full }];
-})).then(Object.fromEntries);
+/** Все названные люди: { кто: { lo, mini, dot, neck } }. */
+export const requestPeople = (list) => Promise.all(list.map(async (who) => [who, await storeOf(who)()])).then(Object.fromEntries);
 
 /** Люди города или null, пока едут; ошибку ловит SceneBoundary. names — имена через пробел. */
-export function usePeople(names, low = false) {
-    const [state, setState] = useState({ key: null, value: null, error: null });
-    const key = `${names}:${low}`;
+export function usePeople(names) {
+    const [state, setState] = useState({ names: null, value: null, error: null });
     useEffect(() => {
         let alive = true;
-        requestPeople(names.split(' '), low).then((value) => { if (alive) setState({ key, value, error: null }); }, (error) => { if (alive) setState({ key, value: null, error }); });
+        requestPeople(names.split(' ')).then((value) => { if (alive) setState({ names, value, error: null }); }, (error) => { if (alive) setState({ names, value: null, error }); });
         return () => { alive = false; };
-    }, [key, names, low]);
+    }, [names]);
     if (state.error) throw state.error;
-    return state.key === key ? state.value : null;
+    return state.names === names ? state.value : null;
 }
 
 /** Жребий человека: от него брюки, зонт и волосы. old — волосы седые. */

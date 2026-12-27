@@ -1,19 +1,22 @@
 /**
- * Лепит людей (scripts/people.mjs) в public/models/people: на человека два
- * файла. кто.bin — подробный, кто-lite.bin — две лёгкие копии сразу: средняя
- * даль и человек ростом в полсотни пикселей. Город грузит только своих.
+ * Лепит людей (scripts/people.mjs) в public/models/crowd: файл на человека, в
+ * нём три копии — для середины сцены (lo), для полусотни пикселей (mini) и для
+ * дали, теней и отражений (dot). Подробной нет: ближе восьми метров камера в
+ * городах не подходит. Город грузит только своих.
  *
  *   node scripts/build-people.mjs                             # всех
  *   ONLY=man,suit ROUGH=1.5 OUT=папка node scripts/build-people.mjs   # посмотреть
  */
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { readSolids } from '../src/lib/solids.js';
 import { cookAll, lighten, shade, writeSolids } from './pack.mjs';
 import { PEOPLE } from './people.mjs';
 
 const only = process.env.ONLY?.split(',') ?? Object.keys(PEOPLE);
 const rough = Number(process.env.ROUGH ?? 1);
-const dir = process.env.OUT ?? 'public/models/people';
+const dir = process.env.OUT ?? 'public/models/crowd';
 const crowd = only.flatMap((who) => PEOPLE[who]().map((s) => ({ ...s, h: s.h * rough, who })));
 const started = Date.now();
 const parts = await cookAll(import.meta.url, crowd);
@@ -27,11 +30,14 @@ const puff = (p, by) => (/-(hair|scarf|turban|cap|top|low|gown|coat|hood|vest|bl
 const light = (list, level, keep, error, dye, by) => list.map((p) => ({ ...lighten(puff(p, by), { tint: 4, rig: 4 }, { keep, error, near: 0.01, dye }), level }));
 fs.mkdirSync(dir, { recursive: true });
 const size = (file) => Math.round(fs.statSync(file).size / 1024); const tris = (list) => list.reduce((n, p) => n + p.index.length / 3, 0);
+// Подробная форма нужна только на время сборки: с неё снимают копии
+const sketch = path.join(os.tmpdir(), `people-${process.pid}.bin`);
 only.forEach((who) => {
-    const file = `${dir}/${who}.bin`; writeSolids(file, parts.filter((p) => p.who === who), ['who', 'neck'], how);
-    const packed = fs.readFileSync(file); const whole = readSolids(packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength));
-    const [lo, mini] = [light(whole, 'lo', 0.24, 0.006, 0.012, 0.0015), light(whole, 'mini', 0.075, 0.02, 0.006, 0.0065)];
-    writeSolids(`${dir}/${who}-lite.bin`, [...lo, ...mini], ['who', 'neck', 'level'], how);
-    console.log(who.padEnd(11), [tris(whole), tris(lo), tris(mini)].map(Math.round).join(' / '), 'треугольников,', size(file), '+', size(`${dir}/${who}-lite.bin`), 'КБ');
+    writeSolids(sketch, parts.filter((p) => p.who === who), ['who', 'neck'], how);
+    const packed = fs.readFileSync(sketch); const whole = readSolids(packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength));
+    const copies = [light(whole, 'lo', 0.24, 0.006, 0.012, 0.0015), light(whole, 'mini', 0.075, 0.02, 0.006, 0.0065), light(whole, 'dot', 0.026, 0.05, 0.004, 0.011)];
+    const file = `${dir}/${who}.bin`; writeSolids(file, copies.flat(), ['who', 'neck', 'level'], how);
+    console.log(who.padEnd(11), copies.map((list) => Math.round(tris(list))).join(' / '), 'треугольников,', size(file), 'КБ');
 });
+fs.rmSync(sketch);
 console.log(`${only.length} человек — ${Math.round((Date.now() - started) / 1000)} с`);

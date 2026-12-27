@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { farCarGeometry, farPalmGeometry } from '../../lib/cityForms';
+import { boldFirst, spanned } from '../../lib/detail';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { lotOf } from '../../lib/peopleAssets';
 import { drawStele, STELE_ART } from '../../lib/scripts';
@@ -13,6 +14,7 @@ import {
     BOATS,
     DANCER,
     DROP,
+    EYE,
     GROUND,
     LOFT,
     PLATEAU,
@@ -284,7 +286,7 @@ export function Cairo() {
         CAIRO.uLand.value = land;
         CAIRO.uScript.value = script;
         CAIRO.uSkyline.value = skyline;
-        return { textures: [land, script, skyline], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), palms: planPalms(plan) };
+        return { textures: [land, script, skyline], walls: cityGeometry(plan), roofs: boldFirst(roofsGeometry(plan, low), EYE, BOLD), palms: planPalms(plan) };
     }, [low]);
     useEffect(() => () => city.textures.forEach((t) => t.dispose()), [city]);
 
@@ -372,6 +374,8 @@ export function Cairo() {
 }
 
 /** Мелочь на крышах: в руинах её нет, крыши под ней обвалились. */
+/** Грань мельче этой доли расстояния тени на крышах не бросает: в карте теней она тоньше точки. */
+const BOLD = 0.003;
 function Roofs({ geometry, material }) {
     const ref = useRef();
     useFrame(() => {
@@ -379,5 +383,5 @@ function Roofs({ geometry, material }) {
         ref.current.visible = k < 0.6;
         ref.current.position.y = -k * 3;
     });
-    return <mesh ref={ref} geometry={geometry} material={material} castShadow receiveShadow raycast={() => null} />;
+    return <mesh ref={ref} geometry={geometry} material={material} castShadow receiveShadow raycast={() => null} {...spanned(geometry)} />;
 }

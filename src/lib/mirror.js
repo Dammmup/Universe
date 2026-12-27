@@ -36,15 +36,19 @@ export function bandOf(camera, box, y, out = []) {
     return out;
 }
 
-/** Первые кадры слоя рисуются целиком, дальше тени и зеркало — по очереди. */
+/**
+ * Первые кадры слоя рисуются целиком, дальше тени и зеркало — по очереди.
+ * В городе и на природе (outdoors) тени и без воды идут через кадр.
+ */
 const settled = () => frame.drawn > 4 && mirror.y !== null;
-export const shadowTurn = () => !settled() || frame.drawn % 2 === 0;
+export const shadowTurn = (outdoors = false) => !(settled() || (outdoors && frame.drawn > 4)) || frame.drawn % 2 === 0;
 const mirrorTurn = () => !settled() || frame.drawn % 2 === 1;
 
 /**
  * Приучает зеркало к порядку. Пропуск кадра незаметен: отражение хранится
  * вместе со своим ракурсом и привязано к точкам воды. crop — красить только
  * полосу воды; там, где отражение размывают уменьшенные копии, нельзя.
+ * Помеченное DRY (lib/optics.js) зеркало не рисует вовсе.
  */
 export function easeMirror(mesh, { crop = true } = {}) {
     const paint = mesh.onBeforeRender;
@@ -60,7 +64,14 @@ export function easeMirror(mesh, { crop = true } = {}) {
             const left = Math.floor((x0 * 0.5 + 0.5) * w); const low = Math.floor((y0 * 0.5 + 0.5) * h);
             target.scissor.set(left, low, Math.ceil((x1 * 0.5 + 0.5) * w) - left, Math.ceil((y1 * 0.5 + 0.5) * h) - low);
         }
-        paint.apply(mesh, args);
+        const hidden = [];
+        args[1].traverseVisible((o) => { if (o.userData.dry) hidden.push(o); });
+        hidden.forEach((o) => { o.visible = false; });
+        try {
+            paint.apply(mesh, args);
+        } finally {
+            hidden.forEach((o) => { o.visible = true; });
+        }
     };
     return mesh;
 }

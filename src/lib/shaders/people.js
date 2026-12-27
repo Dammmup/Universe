@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { noiseTexture } from '../noiseTexture';
 
 /**
- * Люди из public/models/people (scripts/people.mjs) в любом городе.
+ * Люди из public/models/crowd (scripts/people.mjs) в любом городе.
  * env — общие величины города: uNoise, uTime, uSunDir, uSunCol.
  *
  * На человека: aLook — цвет кожи и фаза шага (меньше нуля — стоит), aCoat —

@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { carGeometry, dressed } from '../../lib/cityForms';
+import { withLite } from '../../lib/detail';
+import { DRY } from '../../lib/optics';
 import { PRESS, drawPress } from '../../lib/latin';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { lotOf, pickWho } from '../../lib/peopleAssets';
@@ -160,6 +162,7 @@ function SignalLights({ off }) {
 const PAINTS = ['#a2a6a9', '#17191b', '#6f767b', '#b8b2a4', '#2a3440', '#6a1a1a', '#23405c', '#8d8674', '#3d4a3c'];
 const paintOf = (kind, u) => new THREE.Color(kind === 1 ? '#f2a200' : kind === 3 ? '#8398a8' : kind === 4 ? ['#b0a996', '#8c4a22', '#3a5a4a'][Math.floor(u * 3)] : PAINTS[Math.floor(u * PAINTS.length)]);
 const lanesFor = () => makeLanes(0x2f1);
+const fleet = (how) => [carGeometry, cabGeometry, cabGeometry, carGeometry, cabGeometry].map((shape, kind) => shape(kind, how));
 const greenFor = (lane, time) => signalAt(time).who === 0;
 const underCar = () => new THREE.PlaneGeometry(6.4, 3.4).rotateX(-Math.PI / 2).translate(-2.2, 0.03, 0.2);
 
@@ -349,9 +352,11 @@ export function NewYork() {
         barrier: barrierGeometry(),
         wire: wireGeometry(),
         buoy: buoyGeometry(),
-        trees: [1, 2].map((s) => planeTreeGeometry(s, !low)),
+        // Тень от листвы не различает, треть там листьев или все
+        trees: [1, 2].map((s) => (low ? planeTreeGeometry(s, false) : withLite(planeTreeGeometry(s, true), planeTreeGeometry(s, true, 3)))),
         ships: [0, 1, 2, 3].map(shipGeometry),
-        cars: [carGeometry(0), cabGeometry(1), cabGeometry(2), carGeometry(3), cabGeometry(4)],
+        cars: fleet(),
+        plainCars: fleet({ plain: true }),
     }), [low]);
     const materials = useMemo(() => ({
         town: createTownMaterial(!low),
@@ -391,9 +396,13 @@ export function NewYork() {
             <mesh geometry={town.trim} material={materials.trim} castShadow receiveShadow raycast={() => null} />
             <mesh geometry={shapes.bridge} material={materials.bridge} raycast={() => null} />
             <mesh geometry={shapes.quay} material={materials.thing} castShadow receiveShadow raycast={() => null} />
-            <InstancedSet geometry={shapes.escape} material={materials.thing} items={town.escapes} />
+            <group userData={DRY}>
+                <InstancedSet geometry={shapes.escape} material={materials.thing} items={town.escapes} />
+            </group>
             <InstancedSet geometry={shapes.tank} material={materials.thing} items={town.tanks} hidden={ruined} />
-            {shapes.trees.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.cloth} items={trees[i]} />)}
+            <group userData={DRY}>
+                {shapes.trees.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.cloth} items={trees[i]} />)}
+            </group>
 
             <mesh geometry={town.frames} material={materials.cloth} castShadow raycast={() => null} />
             <Screens screens={town.screens} />
@@ -403,8 +412,10 @@ export function NewYork() {
 
             <InstancedSet geometry={shapes.garland} material={materials.cloth} items={ONE} hidden={split || ruined} receiveShadow={false} />
             <InstancedSet geometry={shapes.cart} material={materials.cloth} items={CARTS} hidden={closed || ruined} />
-            {!ruined && <Traffic shapes={shapes.cars} material={materials.car} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={low ? createShadeMaterial : undefined} beamGeometry={underCar} shadows={!low} />}
-            <ParkedCars shapes={shapes.cars} material={materials.car} hidden={false} />
+            <group userData={DRY}>
+                {!ruined && <Traffic shapes={shapes.cars} plain={shapes.plainCars} material={materials.car} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={low ? createShadeMaterial : undefined} beamGeometry={underCar} shadows={!low} />}
+                <ParkedCars shapes={shapes.cars} material={materials.car} hidden={false} />
+            </group>
             {!ruined && <Crowd low={low} />}
             {low && !ruined && <StillShades />}
             {VOYAGES.map((voyage) => <Ship key={voyage.shift} voyage={voyage} geometry={shapes.ships[voyage.kind]} material={materials.cloth} closed={closed || ruined} />)}

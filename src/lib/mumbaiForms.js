@@ -691,14 +691,18 @@ export function wardGeometry() {
     return done();
 }
 
-/** Дерево города, который забыли: воздушные корни и плотная крона. */
-export function banyanGeometry(seed, detail) {
+/**
+ * Дерево города, который забыли: воздушные корни и плотная крона. keep — остаётся
+ * каждый keep-й лист, зато крупнее: крона той же густоты, но для дали.
+ */
+export function banyanGeometry(seed, detail, keep = 1) {
     const rand = seededRandom(seed * 911);
     const { beam, vert, done } = packer();
     const tips = [];
     const grow = (p, d, long, r, depth) => {
         const q = p.map((v, i) => v + d[i] * long);
-        beam(p, q, r, depth > 2 ? '#5d5244' : '#4c4438');
+        // Последних веточек за листвой не видно
+        if (depth || keep < 3) beam(p, q, r, depth > 2 ? '#5d5244' : '#4c4438');
         if (depth < 3) tips.push(q);
         if (depth === 2 && rand() < 0.5) beam(q, [q[0] + (rand() - 0.5) * 0.4, 0, q[2] + (rand() - 0.5) * 0.4], 0.035, '#6b5f4e');
         if (!depth) return;
@@ -717,7 +721,7 @@ export function banyanGeometry(seed, detail) {
         for (let i = 0; i < each; i += 1) {
             const v = new THREE.Vector3(rand() - 0.5, (rand() - 0.4) * 0.7, rand() - 0.5).normalize().multiplyScalar(0.3 + rand() ** 0.7 * 1.25);
             const at = [p[0] + v.x, p[1] + v.y, p[2] + v.z];
-            const s = (detail ? 0.2 : 0.36) * (0.7 + rand() * 0.6);
+            const s = (detail ? 0.2 : 0.36) * (0.7 + rand() * 0.6) * Math.sqrt(keep) * (keep > 1 ? 0.94 : 1);
             const [a, t] = [rand() * 6.283, rand() * 1.2];
             const u = [Math.cos(a), Math.sin(t) * 0.4, Math.sin(a)];
             const w = [-Math.sin(a) * Math.cos(t), Math.sin(t) * 0.6, Math.cos(a) * Math.cos(t)];
@@ -725,6 +729,7 @@ export function banyanGeometry(seed, detail) {
             c.copy(tones[Math.floor(rand() * 5)]).multiplyScalar(0.62 + 0.5 * Math.min(1, Math.max(0, (v.y + 0.8) / 1.6)) + rand() * 0.2);
             const n = new THREE.Vector3(v.x, Math.abs(v.y) + 0.5, v.z).normalize();
             const g = 60 + rand();
+            if (i % keep) continue;
             [[-0.9, -0.5], [0.9, -0.5], [0.1, 1], [-0.9, -0.5], [0.1, 1], [-0.6, 0.5]].forEach(([x, y]) => vert(at.map((o, k) => o + (u[k] * x + w[k] * y) * s), n.toArray(), c, g));
         }
     });

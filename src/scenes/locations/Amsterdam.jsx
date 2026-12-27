@@ -81,6 +81,8 @@ import {
 } from '../../lib/amsterdamForms';
 import { SIGNS, drawSigns } from '../../lib/canalSigns';
 import { carGeometry, dressed, farCarGeometry, toWorld } from '../../lib/cityForms';
+import { createFleet } from '../../lib/fleet';
+import { createWatch, shadowLight } from '../../lib/inView';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { DRY } from '../../lib/optics';
@@ -107,6 +109,7 @@ import { MirrorFloor } from './MirrorFloor';
 import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
+import { FleetSets } from './StreetLife';
 
 /**
  * АМСТЕРДАМ — майский полдень над каналом: узкие фасады, горбатый мост, поток
@@ -139,11 +142,16 @@ const close = ({ p }) => Math.hypot(p[0] - EYE[0], p[1] - EYE[1], p[2] - EYE[2])
 function createCast(shapes, n, names) {
     const geos = shapes.map((shape) => dressed(shape, n, names));
     const used = [0, 0];
+    const watch = createWatch();
     return {
         geos,
         n,
-        begin: () => used.fill(0),
-        seat: (camera, x, y, z) => { const k = P.set(x, y, z).distanceTo(camera.position) < NEAR ? 0 : 1; used[k] += 1; return [k, used[k] - 1]; },
+        begin: (camera, sun) => { used.fill(0); watch.aim(camera, sun); },
+        /** Место тому, кто едет здесь; кого не видно ни самого, ни по тени, тому null. */
+        seat: (camera, x, y, z) => {
+            if (!watch.passes(x, y + 0.9, z, 1.2, 1.9)) return null;
+            const k = P.set(x, y, z).distanceTo(camera.position) < NEAR ? 0 : 1; used[k] += 1; return [k, used[k] - 1];
+        },
         end: (meshes) => meshes.forEach((mesh, k) => {
             mesh.count = used[k];
             mesh.visible = used[k] > 0;
@@ -324,16 +332,20 @@ function Riders({ low, shapes, material, on, rare }) {
     useEffect(() => () => rig.cast.dispose(), [rig]);
     const refs = useRef([]);
     const k = useRef(on ? (rare ? 0.12 : 1) : 0);
-    useFrame(({ clock, camera }, delta) => {
+    const sun = useRef(null);
+    useFrame(({ clock, camera, scene }, delta) => {
         k.current = damp(k.current, on ? (rare ? 0.12 : 1) : 0, 0.9, Math.min(delta, 0.1));
         const t = clock.elapsedTime;
-        rig.cast.begin();
+        if (!low && !sun.current?.parent) sun.current = shadowLight(scene);
+        rig.cast.begin(camera, low ? null : sun.current);
         if (k.current > 0.005) rig.list.forEach((r) => {
             const u = (r.u0 + t * r.pace) % r.lane.long;
             const seen = smooth(k.current, r.d * 0.9, r.d * 0.9 + 0.1) * smooth(u, 0, 2) * (1 - smooth(u, r.lane.long - 2, r.lane.long));
             if (seen < 0.01) return;
             const [x, y, z, turn] = laneAt(r.lane, u);
-            const [tier, i] = rig.cast.seat(camera, x, y, z);
+            const spot = rig.cast.seat(camera, x, y, z);
+            if (!spot) return;
+            const [tier, i] = spot;
             const { aLook, aCoat, aBike } = rig.cast.geos[tier].attributes;
             E.set(Math.sin(t * 1.7 + r.turn) * 0.035, turn, 0);
             // На горбу моста велосипед задирает нос
@@ -352,23 +364,21 @@ function Riders({ low, shapes, material, on, rare }) {
 
 const DARKNESS = 'max(clamp(1.0 - uLit * 1.4, 0.0, 1.0), uFlood)';
 const PAINTS = ['#c9ccd0', '#1b1e22', '#7d8287', '#8f2420', '#22406a', '#e8e6e0', '#4a4f54', '#b0a48c', '#2f5a48'].map((c) => new THREE.Color(c));
-/** Город машин: стоянка на месте канала и пробка, которая едва ползёт. */
-function Cars({ low, shapes, material, on, bridge }) {
+/** Длиннее машин в этом потоке нет, метров. */
+const CAR_LONG = 5;
+/** Город машин: стоянка на месте канала и пробка, которая едва ползёт. plain — простые копии тех же форм. */
+function Cars({ low, shapes, plain, material, on, bridge }) {
     const rig = useMemo(() => {
         const plan = planCars(low);
         const all = [...plan.parked.map((c) => ({ ...c, still: true })), ...plan.lanes.flatMap((lane) => lane.cars.map((c, i) => ({ ...c, lane, u0: ((i + c.gap * 0.16) * lane.long) / lane.cars.length, d: c.gap })))];
-        return shapes.map((shape, kind) => {
-            const list = all.filter((c) => c.kind === kind);
-            const geo = dressed(shape, Math.max(1, list.length), ['aPaint']);
-            list.forEach((c, i) => { const p = PAINTS[c.tone]; geo.attributes.aPaint.setXYZW(i, p.r, p.g, p.b, c.still ? 0 : 1); });
-            return { list, geo };
-        });
-    }, [low, shapes]);
-    useEffect(() => () => rig.forEach((r) => r.geo.dispose()), [rig]);
+        return { all, fleet: createFleet(shapes, plain, all.map((c) => c.kind)) };
+    }, [low, shapes, plain]);
+    useEffect(() => () => rig.fleet.dispose(), [rig]);
     const refs = useRef([]);
+    const sun = useRef(null);
     const st = useRef({ k: on ? 1 : 0, s: 0 });
     const bridged = useRef(bridge ? 1 : 0);
-    useFrame(({ clock }, delta) => {
+    useFrame(({ clock, camera, scene }, delta) => {
         const s = st.current;
         const dt = Math.min(delta, 0.1);
         s.k = damp(s.k, on ? 1 : 0, 0.7, dt);
@@ -376,26 +386,20 @@ function Cars({ low, shapes, material, on, bridge }) {
         // Рывок на корпус и снова стоп-сигналы
         const go = smooth(Math.sin(clock.elapsedTime * 0.42), 0.35, 0.8);
         s.s += dt * go * 2.1;
-        rig.forEach(({ list, geo }, n) => {
-            const mesh = refs.current[n];
-            mesh.visible = s.k > 0.02;
-            mesh.count = list.length;
-            if (!mesh.visible) return;
-            list.forEach((c, i) => {
-                const here = smooth(s.k, 0.35 + c.d * 0.4, 0.55 + c.d * 0.42);
-                if (c.still) { place(mesh, i, c.x, 0, c.z, c.turn, here); return; }
-                const u = (c.u0 + s.s) % c.lane.long;
-                const p = at(c.lane.dir > 0 ? c.lane.from + u : c.lane.from + c.lane.long - u, c.lane.off);
-                // Если мост стоит, под ним не проехать
-                const gap = Math.abs(c.lane.off) < 5 ? 1 - bridged.current * (1 - smooth(Math.abs(-p.z - 4), 6, 8)) : 1;
-                place(mesh, i, p.x, 0, p.z, p.turn + (c.lane.dir * Math.PI) / 2, here * gap * smooth(u, 0, 3) * (1 - smooth(u, c.lane.long - 3, c.lane.long)));
-                geo.attributes.aPaint.setW(i, go < 0.4 ? 1 : 0);
-            });
-            mesh.instanceMatrix.needsUpdate = true;
-            geo.attributes.aPaint.needsUpdate = true;
+        if (!low && !sun.current?.parent) sun.current = shadowLight(scene);
+        rig.fleet.aim(camera, low ? null : sun.current);
+        if (s.k > 0.02) rig.all.forEach((c, i) => {
+            const here = smooth(s.k, 0.35 + c.d * 0.4, 0.55 + c.d * 0.42);
+            if (c.still) { rig.fleet.park(i, c.x, 0, c.z, c.turn, CAR_LONG, PAINTS[c.tone], 0, here); return; }
+            const u = (c.u0 + s.s) % c.lane.long;
+            const p = at(c.lane.dir > 0 ? c.lane.from + u : c.lane.from + c.lane.long - u, c.lane.off);
+            // Если мост стоит, под ним не проехать
+            const gap = Math.abs(c.lane.off) < 5 ? 1 - bridged.current * (1 - smooth(Math.abs(-p.z - 4), 6, 8)) : 1;
+            rig.fleet.park(i, p.x, 0, p.z, p.turn + (c.lane.dir * Math.PI) / 2, CAR_LONG, PAINTS[c.tone], go < 0.4 ? 1 : 0, here * gap * smooth(u, 0, 3) * (1 - smooth(u, c.lane.long - 3, c.lane.long)));
         });
+        rig.fleet.show(refs.current);
     });
-    return rig.map(({ list, geo }, n) => <instancedMesh key={geo.uuid} ref={(m) => { if (m) refs.current[n] = m; }} args={[geo, material, Math.max(1, list.length)]} castShadow={!low} receiveShadow {...still} />);
+    return <FleetSets fleet={rig.fleet} refs={refs} material={material} shadows={!low} receiveShadow />;
 }
 
 const mill = MILLS.map((m) => ({ ...m, turn: Math.atan2(-m.x - 8, 44 - m.z) }));
@@ -487,8 +491,8 @@ function planFolk(rand, low, plan) {
     return out;
 }
 
-/** Камера не ближе двух десятков метров: подробных фигур не нужно. */
-const AFAR = [0, 50];
+/** До скольких метров стоят средние копии людей. */
+const AFAR = 32;
 const WEAR = { hood: 4, coat: 3, ladycoat: 4, woman: 3, man: 2, kid: 1 };
 /** Одежда по роли: цепь — в форме, за столиками сидят, остальные — кто в чём. */
 function dress(rand, p) {
@@ -715,6 +719,8 @@ export function Amsterdam() {
         farElm: elmGeometry(4, false),
         sedan: carGeometry(0),
         small: carGeometry(2),
+        plainSedan: carGeometry(0, { plain: true }),
+        plainSmall: carGeometry(2, { plain: true }),
         farSedan: farCarGeometry(0),
         farJeep: farCarGeometry(2),
         flotsam0: flotsamGeometry(0),
@@ -729,6 +735,7 @@ export function Amsterdam() {
     useEffect(() => () => Object.values(shapes).forEach((g) => g.dispose()), [shapes]);
     const riderShapes = useMemo(() => [shapes.rider, shapes.farRider], [shapes]);
     const carShapes = useMemo(() => [shapes.sedan, shapes.small, shapes.farSedan, shapes.farJeep], [shapes]);
+    const plainCars = useMemo(() => [shapes.plainSedan, shapes.plainSmall, shapes.farSedan, shapes.farJeep], [shapes]);
     const patrol = useMemo(() => {
         const geo = dressed(shapes.patrol, PATROL.length, ['aPaint']);
         PATROL.forEach((_, i) => geo.attributes.aPaint.setXYZW(i, 0.012, 0.014, 0.018, 1));
@@ -807,7 +814,7 @@ export function Amsterdam() {
                 {town.grove.map((items, k) => <InstancedSet key={k} geometry={k ? shapes.tinyElm : shapes.farElm} material={materials.cloth} items={items} hidden={cars} hideFilter={(e) => e.d < 0.5} castShadow={false} receiveShadow={false} />)}
                 {parked.map((items, k) => <InstancedSet key={k} geometry={k ? shapes.farBike : shapes.bike} material={materials.thing} items={items} hidden={cars} hideFilter={(b) => b.d > 0.06} castShadow={!low && !k} />)}
                 <Riders low={low} shapes={riderShapes} material={materials.rider} on={quiet} rare={force || dim} />
-                <Cars low={low} shapes={carShapes} material={materials.car} on={cars && !flood} bridge={force} />
+                <Cars low={low} shapes={carShapes} plain={plainCars} material={materials.car} on={cars && !flood} bridge={force} />
                 <Crowd low={low} plan={town.plan} cars={cars} flood={flood} dim={dim} force={force} />
                 {STALLS.map((b) => <group key={b.s} position={[b.x, 0, b.z]} rotation={[0, b.turn, 0]}><Comes on={!dim}><mesh geometry={shapes.stall} material={materials.cloth} castShadow={!low} receiveShadow {...still} /></Comes></group>)}
                 <Mills tower={shapes.mill} sails={shapes.sails} material={materials.cloth} storm={flood} />
