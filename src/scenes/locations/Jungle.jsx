@@ -1,12 +1,13 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
+import { createLeafAtlas, printLeaves } from '../../lib/leafAtlas';
 import { noiseTexture } from '../../lib/noiseTexture';
 import { optics } from '../../lib/optics';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
-import { JUNGLE, createFoliage, createFoliageShadow, createJaguarCoat, createWildsGround, jungleRiver } from '../../lib/shaders/jungle';
+import { JUNGLE, createFoliage, createFoliageShadow, createJaguarCoat, createLilypad, createWildsGround, hangLeaves, jungleRiver } from '../../lib/shaders/jungle';
 import {
     BRIDGE,
     CUT,
@@ -24,11 +25,14 @@ import {
     curtainGeometry,
     cutAt,
     fernGeometry,
+    inBark,
     jaguarGeometry,
     kapokGeometry,
     lianaGeometry,
     lilypadGeometry,
     macawGeometry,
+    nearThicket,
+    nearTree,
     plantWilds,
     river,
     strewWilds,
@@ -192,6 +196,19 @@ function dozerGeometry() {
 
 const at = (x, z, size, r, lift = 0) => ({ p: [x, wildsHeight(x, z) + lift, z], s: [size, size, size], r });
 
+/** Печатает лист-атлас при входе и заново, если видеокарта потеряла картинки. */
+function useLeafAtlas(size) {
+    const gl = useThree((s) => s.gl);
+    const atlas = useMemo(() => createLeafAtlas(size, size > 1024 ? 6 : 2), [size]);
+    useLayoutEffect(() => {
+        const print = () => printLeaves(gl, atlas);
+        hangLeaves(atlas);
+        print();
+        gl.domElement.addEventListener('webglcontextrestored', print);
+        return () => { gl.domElement.removeEventListener('webglcontextrestored', print); atlas.dispose(); };
+    }, [gl, atlas]);
+}
+
 /** Ара сидят на провисшей лиане. */
 const PERCH = [0.3, 0.38, 0.47].map((t) => { const [x, y, z] = swingAt(t); return [x, y + 0.04, z]; });
 const LOG_TOP = 0.36;
@@ -206,21 +223,22 @@ export function Jungle() {
 
     const materials = useMemo(() => {
         noiseTexture().anisotropy = low ? 4 : 8;
-        return { ground: createWildsGround(), leaf: createFoliage(!low), shadow: createFoliageShadow(), jaguar: createJaguarCoat() };
+        return { ground: createWildsGround(), leaf: createFoliage(!low), shadow: createFoliageShadow(), jaguar: createJaguarCoat(), pad: createLilypad() };
     }, [low]);
     useEffect(() => () => materials.shadow.dispose(), [materials]);
+    useLeafAtlas(low ? 1024 : 2048);
     const ground = useMemo(() => wildsGeometry(low ? 192 : 320), [low]);
     const shapes = useMemo(() => ({
-        near: [1, 2].map((s) => canopyGeometry(s, low ? 0.5 : 1)),
-        across: [3, 4, 5].map((s) => canopyGeometry(s, 0.5)),
-        far: [6, 7].map((s) => canopyGeometry(s, 0)),
-        crest: [8, 9].map((s) => canopyGeometry(s, -1)),
+        near: [1, 2, 3].map((s) => (low ? canopyGeometry(s, 0.5) : nearTree(s))),
+        across: [4, 5, 6, 7].map((s) => canopyGeometry(s, 0.5)),
+        far: [6, 7, 8].map((s) => canopyGeometry(s, 0)),
+        crest: [8, 9, 10].map((s) => canopyGeometry(s, -1)),
         kapok: [kapokGeometry(low ? 0 : 1)],
         giants: [kapokGeometry(0)],
         palms: [1, 2].map((s) => acaiGeometry(s, 1)),
         farPalms: [acaiGeometry(3, 0)],
-        thickets: [1, 2].map((s) => thicketGeometry(s, low ? 0 : 1)),
-        plainThickets: [1, 2].map((s) => thicketGeometry(s, low ? 0 : 0.5)),
+        thickets: [1, 2, 4].map((s) => (low ? thicketGeometry(s, 0) : nearThicket(s))),
+        plainThickets: [1, 2, 4].map((s) => thicketGeometry(s, low ? 0 : 0.5)),
         curtains: [1, 2].map(curtainGeometry),
         ferns: [1, 2].map((s) => fernGeometry(s)),
         tall: [1, 2].map((s) => broadleafGeometry(s, true)),
@@ -229,7 +247,7 @@ export function Jungle() {
         pads: lilypadGeometry(),
         lotus: bloomGeometry([[9, 0.34, 0.45, '#f4dfe2'], [8, 0.3, 0.85, '#f7ecea'], [6, 0.22, 1.2, '#e9a9bb']]),
         torch: bloomGeometry([[6, 0.42, 0.55, '#c0200f'], [5, 0.36, 0.95, '#d8341a'], [4, 0.28, 1.25, '#e8641f']]),
-        log: logGeometry(),
+        log: inBark(logGeometry()),
         jaguar: jaguarGeometry(),
         capybara: capybaraGeometry(),
         caiman: caimanGeometry(),
@@ -248,13 +266,13 @@ export function Jungle() {
         const paint = (t) => {
             // Изредка в пологе цветёт дерево — жёлтым или розовым
             if (t.kind === 'tree' && t.v > 0.972) return new THREE.Color().setHSL(t.u > 0.5 ? 0.125 : 0.92, 0.72, 0.5);
-            return new THREE.Color().setHSL(0.235 + t.v * 0.1, 0.46 + t.u * 0.18, 0.14 + ((t.u * 7.3) % 1) * 0.1);
+            return new THREE.Color().setHSL(0.205 + t.v * 0.085, 0.4 + t.u * 0.16, 0.13 + ((t.u * 7.3) % 1) * 0.1);
         };
         const split = (list, sets, scale = 1) => {
             const out = sets.map(() => []);
             list.forEach((t) => {
                 const w = t.k * scale * (0.92 + ((t.v * 5.1) % 1) * 0.3);
-                out[Math.floor(t.v * 97) % sets.length].push({ p: [t.x, t.y, t.z], s: [w, t.k * scale, w], r: t.r, c: paint(t), d: t.u });
+                out[Math.floor(t.v * 97) % sets.length].push({ p: [t.x, t.y, t.z], s: [w, t.k * scale, w], r: t.r, c: paint(t).multiplyScalar(map.userData.light(t.x, t.y + 9.6 * t.k * scale, t.z)), d: t.u });
             });
             return out;
         };
@@ -262,11 +280,15 @@ export function Jungle() {
         const palms = trees.filter((t) => t.kind === 'palm');
         const spread = (points, sets, size, color) => sets.map((_, i) => points.filter((_p, j) => j % sets.length === i).map((p) => {
             const s = size(p);
-            return { p: [p.x, p.y - 0.04, p.z], s: [s, s, s], r: p.r, d: p.v, c: color(p) };
+            return { p: [p.x, p.y - 0.04, p.z], s: [s, s, s], r: p.r, d: p.v, c: color(p).multiplyScalar(map.userData.light(p.x, p.y + s, p.z)) };
         }));
-        const leafy = (p) => new THREE.Color().setHSL(0.24 + p.v * 0.09, 0.5, 0.12 + p.u * 0.1);
+        const leafy = (p) => new THREE.Color().setHSL(0.21 + p.v * 0.08, 0.43, 0.12 + p.u * 0.09);
+        // Без теней лёгкий режим не знает, что у зрителя над головой сейба
+        const roof = (color) => (p) => color(p).multiplyScalar(low ? 0.5 : 1);
         const glade = (x, z) => z > 17 && Math.abs(x + 2) < 9;
         const edge = strewWilds(0x7b1, low ? 300 : 620, [-40, 50, -80, 38], 1.25, (w, x, z) => w < -0.045 && w > -0.34 && !glade(x, z));
+        // Подлесок в глубине: за стволами темно, а не светится дымка
+        const depth = strewWilds(0x3d9, low ? 90 : 190, [-46, 52, -62, 40], 2.6, (w, x, z) => w < -0.5 && w > -1.9 && !glade(x, z) && Math.hypot(x - KAPOK.x, z - KAPOK.z) > 4);
         const hung = trees.filter((t) => t.kind === 'tree' && !t.giant && !t.young && t.z > -60 && river(t.x, t.z) > -0.5);
         const floor = (seed, count, gap) => strewWilds(seed, count, [-15, 3, 19, 34], gap, (w, x, z) => w < -0.05 && Math.hypot(x - KAPOK.x, z - KAPOK.z) > 1.6 && Math.hypot(x + 3, z - 37) > 3.6);
         const heliconia = [...floor(0x4e1, 9, 2.4).filter((p) => Math.abs(p.x + 3) > 2.6), { x: -8.2, z: 31.4, u: 0.9, v: 0.3, r: 1 }, { x: -6.9, z: 33.4, u: 0.95, v: 0.8, r: 3 }].map((p) => ({ ...p, y: wildsHeight(p.x, p.z) }));
@@ -283,17 +305,18 @@ export function Jungle() {
             palms: split(palms.filter(inView), shapes.palms),
             farPalms: split(palms.filter((t) => !inView(t)), shapes.farPalms),
             thickets: spread(edge, shapes.thickets, (p) => 0.75 + p.u * 0.75, leafy),
+            depth: spread(depth, shapes.plainThickets, (p) => 1.7 + p.u * 1.2, (p) => leafy(p).multiplyScalar(0.62)),
             curtains: shapes.curtains.map((_, i) => hung.filter((_t, j) => j % 2 === i).map((t) => {
                 // Лианы висят с той стороны кроны, что ближе к воде
                 const side = river(t.x + 2, t.z) > river(t.x - 2, t.z) ? 1 : -1;
                 const s = 0.8 + t.v * 0.5;
-                return { p: [t.x + side * 1.7 * t.k, t.y + 7.6 * t.k, t.z + 0.6], s: [s, s, s], r: Math.PI / 2 + (t.u - 0.5), c: new THREE.Color().setHSL(0.24 + t.v * 0.08, 0.5, 0.15 + t.u * 0.07), d: t.u };
+                return { p: [t.x + side * 1.7 * t.k, t.y + 7.6 * t.k, t.z + 0.6], s: [s, s, s], r: Math.PI / 2 + (t.u - 0.5), c: new THREE.Color().setHSL(0.21 + t.v * 0.07, 0.42, 0.13 + t.u * 0.07), d: t.u };
             })),
-            ferns: spread(floor(0xfe2, low ? 60 : 130, 0.55), shapes.ferns, (p) => 0.7 + p.u * 0.75, leafy),
-            tall: spread(heliconia, shapes.tall, (p) => 0.95 + p.u * 0.7, (p) => new THREE.Color().setHSL(0.26 + p.v * 0.05, 0.55, 0.16)),
-            wide: spread(floor(0x61d, low ? 34 : 62, 0.8), shapes.wide, (p) => 0.75 + p.u * 0.6, (p) => new THREE.Color().setHSL(0.27 + p.v * 0.07, 0.55, 0.11 + p.u * 0.05)),
+            ferns: spread(floor(0xfe2, low ? 60 : 130, 0.55), shapes.ferns, (p) => 0.7 + p.u * 0.75, roof(leafy)),
+            tall: spread(heliconia, shapes.tall, (p) => 0.95 + p.u * 0.7, roof((p) => new THREE.Color().setHSL(0.235 + p.v * 0.045, 0.48, 0.16))),
+            wide: spread(floor(0x61d, low ? 34 : 62, 0.8), shapes.wide, (p) => 0.75 + p.u * 0.6, roof((p) => new THREE.Color().setHSL(0.245 + p.v * 0.06, 0.48, 0.115 + p.u * 0.05))),
             torches: heliconia.map((p) => ({ p: [p.x + 0.12, p.y + 1.15 + p.u * 0.4, p.z + 0.1], s: [0.55, 0.9, 0.55], r: p.r, d: p.v })),
-            pads: pads.map((p) => { const s = 0.38 + p.u * 0.55; return { p: [p.x, 0.05 + p.v * 0.01, p.z], s: [s, s, s], r: p.r, d: p.v, c: new THREE.Color().setHSL(0.2 + p.v * 0.08, 0.35, 0.62 + p.u * 0.2) }; }),
+            pads: pads.map((p) => { const s = 0.38 + p.u * 0.55; return { p: [p.x, 0.05 + p.v * 0.01, p.z], s: [s, s, s], r: p.r, d: p.v, c: new THREE.Color().setHSL(0.18 + p.v * 0.09, 0.32, 0.56 + p.u * 0.2) }; }),
             lotus: pads.filter((_, i) => i % 6 === 0).map((p) => ({ p: [p.x + 0.75, 0.05, p.z + 0.35], s: [0.75, 0.75, 0.75], r: p.r, d: p.v })),
             herd: herd.map((p) => at(p.x, p.z, 0.75 + p.u * 0.35, p.r)),
             stumps: felled.map((t) => ({ p: [t.x, t.y + 0.08, t.z], s: [t.k * (t.giant ? 1.5 : 1.1), t.k, t.k * (t.giant ? 1.5 : 1.1)], r: t.r, d: Math.min(1, t.cut), c: new THREE.Color(0.26, 0.17, 0.10).multiplyScalar(0.7 + t.v * 0.5) })),
@@ -351,15 +374,17 @@ export function Jungle() {
             {leaves(shapes.farPalms, wilds.farPalms, quiet)}
             {leaves(shapes.kapok, KAPOK_ITEMS, shadow)}
             {shapes.thickets.map((g, i) => <DetailedSet key={g.uuid} geometry={g} lite={shapes.plainThickets[i]} share={0.2} material={materials.leaf} items={wilds.thickets[i]} castShadow={false} />)}
+            {leaves(shapes.plainThickets, wilds.depth, quiet)}
             {leaves(shapes.curtains, wilds.curtains, { castShadow: false })}
             {leaves(shapes.ferns, wilds.ferns, { castShadow: false })}
             {leaves(shapes.tall, wilds.tall, shadow)}
             {leaves(shapes.wide, wilds.wide, shadow)}
             <mesh geometry={shapes.lianas} material={materials.leaf} castShadow customDepthMaterial={materials.shadow} raycast={() => null} />
             <InstancedSet geometry={shapes.torch} material={petals} items={wilds.torches} hidden={withered} castShadow={false} />
-            <InstancedSet geometry={shapes.log} material={fur} items={LOG_ITEM} />
+            <InstancedSet geometry={shapes.log} material={materials.leaf} items={LOG_ITEM} />
+            <InstancedSet geometry={shapes.ferns[1]} material={materials.leaf} items={LOG_FERNS} castShadow={false} />
             <Afloat>
-                <InstancedSet geometry={shapes.pads} material={petals} items={wilds.pads} hidden={drought || withered} castShadow={false} />
+                <InstancedSet geometry={shapes.pads} material={materials.pad} items={wilds.pads} hidden={drought || withered} castShadow={false} />
                 <InstancedSet geometry={shapes.lotus} material={petals} items={wilds.lotus} hidden={drought || withered} castShadow={false} />
                 <InstancedSet geometry={shapes.caiman} material={scales} items={CAIMANS} hidden={extinct} castShadow={false} />
             </Afloat>
@@ -392,7 +417,12 @@ export function Jungle() {
 }
 
 const KAPOK_ITEMS = [[{ p: [KAPOK.x, wildsHeight(KAPOK.x, KAPOK.z) - 0.1, KAPOK.z], s: [1, 1, 1], r: 0.35, c: new THREE.Color().setHSL(0.27, 0.5, 0.17) }]];
-const LOG_ITEM = [{ p: [BRIDGE.x, LOG_TOP - 0.1, BRIDGE.z], s: [1.75, 1.45, 1.45], r: BRIDGE.turn, c: new THREE.Color(1.5, 1.5, 1.4) }];
+const LOG_ITEM = [{ p: [BRIDGE.x, LOG_TOP - 0.1, BRIDGE.z], s: [1.75, 1.45, 1.45], r: BRIDGE.turn }];
+/** Папоротники, проросшие на упавшем стволе: [вдоль ствола, вбок, рост]. */
+const LOG_FERNS = [[-4.7, 0.12, 0.62], [-3.9, -0.16, 0.42], [-2.6, 0.2, 0.5], [2.1, 0.14, 0.46], [2.9, -0.1, 0.66], [4.4, 0.1, 0.5]].map(([a, b, s], i) => ({
+    p: [BRIDGE.x + Math.cos(BRIDGE.turn) * a + Math.sin(BRIDGE.turn) * b, LOG_TOP + 0.24, BRIDGE.z - Math.sin(BRIDGE.turn) * a + Math.cos(BRIDGE.turn) * b],
+    s: [s, s, s], r: i * 1.9, c: new THREE.Color().setHSL(0.225 + i * 0.008, 0.46, 0.17),
+}));
 const JAGUAR_ITEM = [{ p: [BRIDGE.x + 0.1, LOG_TOP + 0.2, BRIDGE.z], s: [1.2, 1.2, 1.2], r: BRIDGE.turn }];
 const CAIMANS = [{ p: [6.2, -0.05, 20.5], s: [1.1, 1.1, 1.1], r: 2.7 }, { p: [11.5, -0.07, 11], s: [0.9, 0.9, 0.9], r: 0.4 }];
 const MACAWS = [[0, 2], [1]].map((list) => list.map((i) => ({ p: PERCH[i], s: [1.25, 1.25, 1.25], r: [-1.1, -2.2, -0.7][i] })));
