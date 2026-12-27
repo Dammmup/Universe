@@ -134,10 +134,13 @@ vec4 bricksAt(vec2 p, float seed, float seen) {
 const AIR = '{ vec4 haze = hazeAt(vW); gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(haze.rgb, 1.0)).rgb, haze.a); }';
 const surface = (options, { key, vertex = '', ...rest }) => surfaceMaterial(options, { key: `amsterdam-${key}`, env: AMS, common: AMS_COMMON, vertex: `uniform float uForce;\nuniform float uDim;\nuniform float uFlood;\n${vertex}`, air: AIR, ...rest });
 
+/** Как город освещает людей: тень домов и дымка. */
+export const AMS_FOLK = { key: 'amsterdam', common: AMS_COMMON, air: AIR, light: '{ float dusk = duskAt(vW); diffuseColor.rgb *= dusk; mGlow *= dusk; }' };
+
 /** Предметы: тень рядов, мокрая полоса у воды. dark — что гасит их свет. */
 export const createThingMaterial = ({ form = '', dark = '0.0', paint = '', ...rest } = {}) => thingMaterial({
     key: 'amsterdam', env: AMS, common: AMS_COMMON, dark, form, air: AIR,
-    paint: `${form === 'people' ? '' : 'diffuseColor.rgb *= vGlow > 0.02 ? 1.0 : 0.82 + 0.32 * texture2D(uNoise, vec2((vW.x + vW.z) * 0.13, vW.y * 0.09)).r;'}\n${paint}`,
+    paint: `diffuseColor.rgb *= vGlow > 0.02 ? 1.0 : 0.82 + 0.32 * texture2D(uNoise, vec2((vW.x + vW.z) * 0.13, vW.y * 0.09)).r;\n${paint}`,
     light: 'diffuseColor.rgb *= duskAt(vW);',
     ...rest,
 });

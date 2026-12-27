@@ -325,7 +325,7 @@ function Guests({ low, open, hot, dry }) {
             at.turn = -a - (p.dir * Math.PI) / 2;
         } else if (p.role === 'stroll') {
             onLoop(WALKS[p.lane], time * 0.95 + p.phase, p.side, at);
-            at.gait = ((time * 0.95 + p.seed * 50) / (p.size * (p.who === 'man' || p.who === 'woman' ? 0.72 : 0.5))) * Math.PI;
+            at.gait = time * 0.95 + p.seed * 50;
         } else if (p.who !== 'lean' && p.who !== 'rest') at.turn += Math.sin(time * 0.2 + p.seed * 30) * 0.35;
         if (!shades.current) return;
         const casts = p.role === 'rail' || p.role === 'stroll' ? p.size * at.here : 0.0001;

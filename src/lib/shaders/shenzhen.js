@@ -116,14 +116,22 @@ vec3 leafTone(vec3 p) {
 const AIR = '{ vec4 smog = smogAt(vW); gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(smog.rgb, 1.0)).rgb, smog.a); }';
 const surface = (options, { key, ...rest }) => surfaceMaterial(options, { key: `shenzhen-${key}`, env: SZ, common: SZ_COMMON, vertex: 'uniform float uEco;\nuniform float uIdle;\nuniform float uRun;\nuniform float uPark;', air: AIR, ...rest });
 
+/** Как порт освещает людей: прожекторы, цех и смог. */
+export const SZ_FOLK = {
+    key: 'shenzhen',
+    common: SZ_COMMON,
+    air: AIR,
+    light: 'mGlow += diffuseColor.rgb * (glowAt(vW.xz + N.xz * 2.4) * 0.30 + glowAt(vW.xz) * 0.18) * exp(-max(vW.y - 7.0, 0.0) * 0.12) * (0.4 + 0.6 * vSky);',
+};
+
 /** Предметы: ловят свет прожекторов, без работы ржавеют; rust — насколько, lit — сколько света берут с земли. */
 export const createThingMaterial = ({ form = '', dark = 'uIdle', rust = 1, lit = 0.36, coat = '', ...rest } = {}) => thingMaterial({
     key: 'shenzhen', env: SZ, common: SZ_COMMON, dark, form, air: AIR,
     // Морской воздух не щадит краску: потёки есть и у работающего порта
-    paint: form === 'people' || !rust ? '' : `diffuseColor.rgb *= vGlow > 0.02 ? 1.0 : 0.70 + 0.55 * texture2D(uNoise, vec2((vW.x + vW.z) * 0.17, vW.y * 0.035)).r;
+    paint: !rust ? '' : `diffuseColor.rgb *= vGlow > 0.02 ? 1.0 : 0.70 + 0.55 * texture2D(uNoise, vec2((vW.x + vW.z) * 0.17, vW.y * 0.035)).r;
         diffuseColor.rgb = mix(diffuseColor.rgb, rustTone(vW), rustAt(vW, normalize(vWN)) * step(vGlow, 59.0) * ${rust.toFixed(2)});${coat}`,
     light: `
-        ${form === 'people' ? '' : `if (vGlow > 0.05 && vGlow < 39.0) diffuseColor.rgb *= 1.0 - 0.85 * ${dark};`}
+        if (vGlow > 0.05 && vGlow < 39.0) diffuseColor.rgb *= 1.0 - 0.85 * ${dark};
         thingGlow += diffuseColor.rgb * glowAt(vW.xz) * exp(-max(vW.y - 7.0, 0.0) * 0.12) * ${lit.toFixed(2)};`,
     ...rest,
 });

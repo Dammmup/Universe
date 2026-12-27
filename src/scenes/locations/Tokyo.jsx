@@ -1,13 +1,14 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
 import { ATLAS, drawSigns } from '../../lib/kana';
-import { carGeometry, dressed, walkerGeometry } from '../../lib/cityForms';
+import { carGeometry, dressed } from '../../lib/cityForms';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { createPanorama } from '../../lib/panorama';
 import { cloudFragment } from '../../lib/shaders/sky';
-import { TOKYO, createBeamMaterial, createFacadeMaterial, createGlowMaterial, createScreenMaterial, createSignMaterial, streetFragment } from '../../lib/shaders/tokyo';
+import { TOKYO, TOKYO_FOLK, createBeamMaterial, createFacadeMaterial, createGlowMaterial, createScreenMaterial, createSignMaterial, streetFragment } from '../../lib/shaders/tokyo';
 import {
     BEACON,
     BIG_SCREEN,
@@ -42,6 +43,7 @@ import {
 } from '../../lib/tokyoForms';
 import { Atmosphere, GlowLight, InstancedSet, Marker, Particles, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd as People } from './People';
 import { SkyPanorama } from './SkyPanorama';
 import { Traffic } from './StreetLife';
 
@@ -54,7 +56,6 @@ const damp = THREE.MathUtils.damp;
 const smooth = THREE.MathUtils.smoothstep;
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
-const E = new THREE.Euler();
 const P = new THREE.Vector3();
 const V1 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -221,110 +222,92 @@ function Train({ kind, track, dir, speed, every, shift, shapes, material, stoppe
 
 const COATS = ['#15171c', '#23262d', '#1b2536', '#3a3a3e', '#4a3b30', '#0f1013', '#5c5f66', '#2c3530', '#6b2f2c', '#7d7363'];
 const GAY = ['#d8463a', '#e8b62c', '#2f8fd0', '#e277a4', '#4bb06a', '#f0f0ec', '#7a5bd0', '#ef7d2c'];
-const UMBRELLAS = ['#c9d6de', '#c9d6de', '#d6e0e6', '#14161b', '#1a1c22', '#26324a', '#b3202c', '#e6c52e', '#6d2f55', '#2c6a58'];
+const SKINS = ['#f0c8a8', '#e6b890', '#dcae86', '#f3d2b6'];
+
+/** Кто под зонтом, кто без: 'child' — дети, 'young' — их родители. */
+const WEAR = { wet: { brolly: 5, ladybrolly: 5 }, dry: { suit: 3, coat: 3, ladycoat: 3, hood: 2 } };
+
+function planFolk(low) {
+    const rand = seededRandom(0x9ee9);
+    const usual = low ? 90 : 170;
+    return Array.from({ length: low ? 230 : 460 }, (_, i) => {
+        const young = i >= usual;
+        const child = young && rand() > 0.45;
+        const old = !young && rand() < 0.42;
+        const wet = rand() < (child ? 0.35 : 0.74);
+        const who = child ? (wet ? 'kidbrolly' : 'kid') : pickWho(WEAR[wet ? 'wet' : 'dry'], rand());
+        const crosses = rand() < 0.68;
+        const from = Math.floor(rand() * 4);
+        const turns = rand();
+        const coats = child || (young && rand() > 0.5) ? GAY : COATS;
+        return {
+            who, young, crosses, from,
+            to: (from + (turns < 0.45 ? 2 : turns < 0.72 ? 1 : 3)) % 4,
+            a: [rand() ** 0.8, rand()], b: [rand() ** 0.8, rand()],
+            pace: (old ? 0.92 : child ? 1.25 : 1.35) + rand() * 0.45,
+            size: child ? 1.05 + rand() * 0.3 : old ? 1.5 + rand() * 0.1 : 1.6 + rand() * 0.2,
+            stoop: old ? 0.1 + rand() * 0.08 : 0,
+            lag: rand() * 3.4, at: rand(), seed: lotOf(rand, old), bow: (rand() - 0.5) * 2.4,
+            coat: new THREE.Color(coats[Math.floor(rand() * coats.length)]), skin: new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]),
+            dir: rand() > 0.5 ? 1 : -1, lane: Math.floor(rand() * 6),
+        };
+    });
+}
 
 /**
  * Пешеходы. Одни на зелёный идут с угла на угол, другие — вдоль домов.
  * Всё положение выводится из времени, поэтому толпа не сбивается.
- * После start — те, кого привёл бэби-бум: дети и родители.
+ * young — те, кого привёл бэби-бум: дети и родители.
  */
 function Crowd({ low, boom, aged }) {
-    const total = low ? 230 : 460;
-    const usual = low ? 90 : 170;
-    const shapes = useMemo(() => [walkerGeometry(true, !low), walkerGeometry(false, !low)], [low]);
-    const material = useMemo(() => createGlowMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.8 }), []);
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x9ee9);
-        const count = [0, 0];
-        const people = Array.from({ length: total }, (_, i) => {
-            const young = i >= usual;
-            const child = young && rand() > 0.45;
-            const old = !young && rand() < 0.42;
-            const umbrella = rand() < (child ? 0.35 : 0.74);
-            const kind = umbrella ? 0 : 1;
-            const slot = count[kind];
-            count[kind] += 1;
-            const crosses = rand() < 0.68;
-            const from = Math.floor(rand() * 4);
-            const turns = rand();
-            return {
-                kind, slot, young, crosses, from,
-                to: (from + (turns < 0.45 ? 2 : turns < 0.72 ? 1 : 3)) % 4,
-                a: [rand() ** 0.8, rand()], b: [rand() ** 0.8, rand()],
-                pace: (old ? 0.92 : child ? 1.25 : 1.35) + rand() * 0.45,
-                size: child ? 1.05 + rand() * 0.3 : old ? 1.5 + rand() * 0.1 : 1.6 + rand() * 0.2,
-                stoop: old ? 0.1 + rand() * 0.08 : 0,
-                lag: rand() * 3.4, seed: rand(), bow: (rand() - 0.5) * 2.4,
-                coat: new THREE.Color((child || (young && rand() > 0.5) ? GAY : COATS)[Math.floor(rand() * 8)]),
-                shade: new THREE.Color(child ? '#ffd21a' : UMBRELLAS[Math.floor(rand() * UMBRELLAS.length)]),
-                hair: old ? 0.6 + rand() * 0.4 : 0, dir: rand() > 0.5 ? 1 : -1, lane: Math.floor(rand() * 6),
-            };
-        });
-        const geos = shapes.map((g, k) => dressed(g, count[k], ['aLook', 'aCoat']));
-        people.forEach((p) => {
-            geos[p.kind].attributes.aLook.setXYZW(p.slot, p.shade.r, p.shade.g, p.shade.b, -1);
-            geos[p.kind].attributes.aCoat.setXYZW(p.slot, p.coat.r, p.coat.g, p.coat.b, p.hair);
-        });
-        return { people, geos, count };
-    }, [shapes, total, usual]);
-    useEffect(() => () => { rig.geos.forEach((g) => g.dispose()); material.dispose(); }, [rig, material]);
-    const refs = useRef([]);
+    const people = useMemo(() => planFolk(low), [low]);
     const level = useRef(boom ? 1 : 0);
-    useFrame(({ clock }, delta) => {
-        const time = clock.elapsedTime;
-        level.current = damp(level.current, boom ? 1 : 0, 0.7, Math.min(delta, 0.1));
-        const { n } = signalAt(time);
-        const inCycle = time - n * CYCLE_LONG;
-        rig.people.forEach((p) => {
-            let x;
-            let z;
-            let face;
-            let gait = -1;
-            if (p.crosses) {
-                // На каждом цикле углы меняются ролями
-                const back = n % 2;
-                const [k0, k1, u0, u1] = back ? [p.to, p.from, p.b, p.a] : [p.from, p.to, p.a, p.b];
-                const [ax, az] = waitAt(k0, ...u0);
-                const [bx, bz] = waitAt(k1, ...u1);
-                const long = Math.hypot(bx - ax, bz - az);
-                const pace = Math.max(p.pace * aged, long / (CYCLE.walk - p.lag - 0.4));
-                const s = Math.min(1, Math.max(0, ((inCycle - p.lag) * pace) / long));
-                const arc = Math.sin(Math.PI * s) * p.bow;
-                x = ax + (bx - ax) * s - ((bz - az) / long) * arc;
-                z = az + (bz - az) * s + ((bx - ax) / long) * arc;
-                face = Math.atan2(-(bz - az), bx - ax);
-                if (s > 0 && s < 1) gait = s * long;
-                else {
-                    // Ждёт лицом к перекрёстку, переминается
-                    const [cx, cz] = CORNERS[s < 1 ? k0 : k1];
-                    face = Math.atan2(cz ? 1 : -1, -cx) + Math.sin(time * 0.3 + p.seed * 40) * 0.5 + (p.seed - 0.5) * 1.2;
-                }
-            } else {
-                // Тротуары проспекта и поперечной улицы
-                const along = p.lane < 3;
-                const span = along ? 126 : 176;
-                const run = (((p.seed * span + time * p.pace * aged * p.dir) % span) + span) % span;
-                if (along) {
-                    x = (p.lane % 2 ? 1 : -1) * (10.1 + p.a[1] * 2.1);
-                    z = 4 - run;
-                    face = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-                } else {
-                    x = run - span / 2;
-                    z = p.lane === 5 ? CROSS.z1 + 1 + p.a[1] * 2.6 : CROSS.z0 - 0.9 - p.a[1] * 2.4;
-                    face = p.dir > 0 ? 0 : Math.PI;
-                    // На проезжую часть проспекта сами не выходят
-                    if (Math.abs(x) < 11) x = Math.sign(x || 1) * 11 + (x - Math.sign(x || 1) * 11) * 0.02;
-                }
-                gait = p.seed * 50 + time * p.pace * aged;
+    useFrame((_, delta) => { level.current = damp(level.current, boom ? 1 : 0, 0.7, Math.min(delta, 0.1)); });
+    const place = useCallback((p, i, time, at) => {
+        at.here = p.young ? smooth(level.current, p.at * 0.7, p.at * 0.7 + 0.3) : 1;
+        if (at.here < 0.02) return;
+        at.stoop = p.stoop;
+        if (p.crosses) {
+            // На каждом цикле углы меняются ролями
+            const { n } = signalAt(time);
+            const inCycle = time - n * CYCLE_LONG;
+            const back = n % 2;
+            const [k0, k1, u0, u1] = back ? [p.to, p.from, p.b, p.a] : [p.from, p.to, p.a, p.b];
+            const [ax, az] = waitAt(k0, ...u0);
+            const [bx, bz] = waitAt(k1, ...u1);
+            const long = Math.hypot(bx - ax, bz - az);
+            const pace = Math.max(p.pace * aged, long / (CYCLE.walk - p.lag - 0.4));
+            const s = Math.min(1, Math.max(0, ((inCycle - p.lag) * pace) / long));
+            const arc = Math.sin(Math.PI * s) * p.bow;
+            at.x = ax + (bx - ax) * s - ((bz - az) / long) * arc;
+            at.z = az + (bz - az) * s + ((bx - ax) / long) * arc;
+            at.turn = Math.atan2(-(bz - az), bx - ax);
+            if (s > 0 && s < 1) at.gait = s * long;
+            else {
+                // Ждёт лицом к перекрёстку, переминается
+                const [cx, cz] = CORNERS[s < 1 ? k0 : k1];
+                at.turn = Math.atan2(cz ? 1 : -1, -cx) + Math.sin(time * 0.3 + p.at * 40) * 0.5 + (p.at - 0.5) * 1.2;
             }
-            const shown = p.young ? smooth(level.current, p.seed * 0.7, p.seed * 0.7 + 0.3) : 1;
-            E.set(0, face, -p.stoop, 'YXZ');
-            refs.current[p.kind].setMatrixAt(p.slot, M.compose(P.set(x, 0, z), Q.setFromEuler(E), V1.setScalar(Math.max(p.size * shown, 0.0001))));
-            rig.geos[p.kind].attributes.aLook.setW(p.slot, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-        });
-        refs.current.forEach((mesh, k) => { mesh.instanceMatrix.needsUpdate = true; rig.geos[k].attributes.aLook.needsUpdate = true; });
-    });
-    return rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, material, rig.count[k]]} frustumCulled={false} raycast={() => null} />);
+            return;
+        }
+        // Тротуары проспекта и поперечной улицы
+        const along = p.lane < 3;
+        const span = along ? 126 : 176;
+        const run = (((p.at * span + time * p.pace * aged * p.dir) % span) + span) % span;
+        if (along) {
+            at.x = (p.lane % 2 ? 1 : -1) * (10.1 + p.a[1] * 2.1);
+            at.z = 4 - run;
+            at.turn = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        } else {
+            at.x = run - span / 2;
+            at.z = p.lane === 5 ? CROSS.z1 + 1 + p.a[1] * 2.6 : CROSS.z0 - 0.9 - p.a[1] * 2.4;
+            at.turn = p.dir > 0 ? 0 : Math.PI;
+            // На проезжую часть проспекта сами не выходят
+            if (Math.abs(at.x) < 11) at.x = Math.sign(at.x || 1) * 11 + (at.x - Math.sign(at.x || 1) * 11) * 0.02;
+        }
+        at.gait = p.at * 50 + time * p.pace * aged;
+    }, [aged]);
+    return <People env={TOKYO} city={TOKYO_FOLK} low={low} people={people} place={place} dull={0.42} />;
 }
 
 /** Карпы-вымпелы на двух тросах через проспект — праздник детей. */

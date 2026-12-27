@@ -34,7 +34,20 @@ function relax(pos, faces, passes) {
     }
 }
 
+/** Байты на вершину по рецепту skin.at: цвет, кости, ход шерсти. */
+function dye(skin, position, normal) {
+    const layers = Object.fromEntries((skin?.fields ?? []).map(([k, size]) => [k, new Uint8Array((position.length / 3) * size)]));
+    if (!skin) return layers;
+    for (let i = 0; i < position.length; i += 3) {
+        const made = skin.at([position[i], position[i + 1], position[i + 2]], [normal[i], normal[i + 1], normal[i + 2]]);
+        skin.fields.forEach(([k, size]) => { for (let c = 0; c < size; c += 1) layers[k][(i / 3) * size + c] = Math.round(Math.min(1, Math.max(0, made[k][c])) * 255); });
+    }
+    return layers;
+}
+
 async function cook(solid) {
+    // Тонкому листу (купол зонта) поле ни к чему: его сетка приходит готовой
+    if (solid.mesh) { const { position, normal, index } = solid.mesh; return { position, normal, index, ...dye(solid.skin, position, normal) }; }
     const { pos, faces } = meshOf(solid.shape, solid.h);
     if (!pos.length) return null;
     const flat = new Float32Array(pos.flat());
@@ -44,15 +57,8 @@ async function cook(solid) {
     // finish двигает готовые вершины: так на гладкой коре прорастают извилины
     if (solid.finish) { solid.finish(flat, faces, normal); normal = smoothNormals(flat, tri); }
     await MeshoptSimplifier.ready;
-    // Кожа (skin) — байты на вершину: цвет, кости, ход шерсти. Прореживание
-    // бережёт границы цвета наравне с формой, look — их вес
-    const layers = Object.fromEntries((solid.skin?.fields ?? []).map(([k, size]) => [k, new Uint8Array((flat.length / 3) * size)]));
-    if (solid.skin) {
-        for (let i = 0; i < flat.length; i += 3) {
-            const made = solid.skin.at([flat[i], flat[i + 1], flat[i + 2]], [normal[i], normal[i + 1], normal[i + 2]]);
-            solid.skin.fields.forEach(([k, size]) => { for (let c = 0; c < size; c += 1) layers[k][(i / 3) * size + c] = Math.round(Math.min(1, Math.max(0, made[k][c])) * 255); });
-        }
-    }
+    // Прореживание бережёт границы цвета наравне с формой, look — их вес
+    const layers = dye(solid.skin, flat, normal);
     // Допуск — в единицах фигуры: 0.001 ≈ четверть миллиметра в человеке
     const [lod] = solid.skin
         ? MeshoptSimplifier.simplifyWithAttributes(tri, flat, 3, Float32Array.from(layers.tint, (v) => v / 255), 4, solid.skin.look, null, 36, solid.error ?? 0.0011, ['ErrorAbsolute'])
@@ -75,7 +81,7 @@ export async function cookAll(url, solids) {
         await new Promise(() => {});
     }
     const made = new Array(solids.length);
-    const cost = ({ shape, h }) => shape.hi.reduce((s, v, c) => s * (v - shape.lo[c]), 1) / h ** 3;
+    const cost = ({ mesh, shape, h }) => (mesh ? 0 : shape.hi.reduce((s, v, c) => s * (v - shape.lo[c]), 1) / h ** 3);
     const queue = solids.map((_, i) => i).sort((a, b) => cost(solids[b]) - cost(solids[a]));
     await Promise.all(Array.from({ length: Math.max(1, os.cpus().length - 1) }, () => new Promise((done, fail) => {
         const w = new Worker(new URL(url));

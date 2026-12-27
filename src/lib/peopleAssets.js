@@ -1,9 +1,10 @@
+import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { modelStore } from './modelStore';
 import { readSolids } from './solids';
 
 /**
- * Люди из public/models/people.bin (scripts/build-people.mjs): каждый — одна
+ * Люди из public/models/people (scripts/build-people.mjs): каждый — одна
  * форма ростом в единицу, лицом к +x. Красит и двигает lib/shaders/people.js.
  */
 export const gather = (parts) => {
@@ -25,10 +26,44 @@ export const gather = (parts) => {
     return g;
 };
 
-export const [requestPeople, usePeople] = modelStore('people', 'Люди города не загрузились', (buffer) => {
-    const parts = readSolids(buffer);
-    return Object.fromEntries([...new Set(parts.map((p) => p.who))].map((who) => {
-        const mine = parts.filter((p) => p.who === who);
-        return [who, { geometry: gather(mine), neck: mine.find((p) => p.neck)?.neck }];
-    }));
-});
+/** Файл одного человека: кто.bin — подробный, кто-lite.bin — средняя и дальняя копии. */
+const stores = new Map();
+const storeOf = (who) => {
+    if (!stores.has(who)) {
+        stores.set(who, modelStore(`people/${who}`, 'Люди города не загрузились', (buffer, level) => {
+            const parts = readSolids(buffer);
+            const levels = level === 'full' ? { full: gather(parts) } : Object.fromEntries(['lo', 'mini'].map((k) => [k, gather(parts.filter((p) => p.level === k))]));
+            return { ...levels, neck: parts.find((p) => p.neck)?.neck };
+        })[0]);
+    }
+    return stores.get(who);
+};
+
+/** Все названные люди: { кто: { full?, lo, mini, neck } }. low — без подробных. */
+export const requestPeople = (list, low = false) => Promise.all(list.map(async (who) => {
+    const [lite, full] = await Promise.all([storeOf(who)('lite'), low ? null : storeOf(who)('full')]);
+    return [who, { ...lite, ...full }];
+})).then(Object.fromEntries);
+
+/** Люди города или null, пока едут; ошибку ловит SceneBoundary. names — имена через пробел. */
+export function usePeople(names, low = false) {
+    const [state, setState] = useState({ key: null, value: null, error: null });
+    const key = `${names}:${low}`;
+    useEffect(() => {
+        let alive = true;
+        requestPeople(names.split(' '), low).then((value) => { if (alive) setState({ key, value, error: null }); }, (error) => { if (alive) setState({ key, value: null, error }); });
+        return () => { alive = false; };
+    }, [key, names, low]);
+    if (state.error) throw state.error;
+    return state.key === key ? state.value : null;
+}
+
+/** Жребий человека: от него брюки, зонт и волосы. old — волосы седые. */
+export const lotOf = (rand, old = false) => (old ? (Math.floor(rand() * 7) + 0.91 + rand() * 0.08) / 7 : rand());
+
+/** Кто попадётся: { suit: 3, hood: 1 } — костюмов втрое больше. */
+export function pickWho(shares, u) {
+    const list = Object.entries(shares);
+    let left = u * list.reduce((s, [, n]) => s + n, 0);
+    return list.find(([, n]) => { left -= n; return left < 0; })?.[0] ?? list[0][0];
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
@@ -80,8 +80,9 @@ import {
     wallsGeometry,
 } from '../../lib/amsterdamForms';
 import { SIGNS, drawSigns } from '../../lib/canalSigns';
-import { carGeometry, dressed, farCarGeometry, toWorld, walkerGeometry } from '../../lib/cityForms';
+import { carGeometry, dressed, farCarGeometry, toWorld } from '../../lib/cityForms';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { DRY } from '../../lib/optics';
 import {
     AMS,
@@ -95,6 +96,7 @@ import {
     createSeaMaterial,
     createSignMaterial,
     createSkyMaterial,
+    AMS_FOLK,
     createThingMaterial,
     waterFragment,
 } from '../../lib/shaders/amsterdam';
@@ -102,6 +104,7 @@ import { flameFragment, flameVertex } from '../../lib/shaders/boreal';
 import { cloudFragment } from '../../lib/shaders/sky';
 import { Atmosphere, Comes, Flock, GlowLight, InstancedSet, Marker, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
 
@@ -297,6 +300,7 @@ const RESCUE = [[14, -14, 13, 0.07], [30, 15.5, 12, -0.06], [58, 2, 20, 0.05], [
 const SKINS = ['#d9a582', '#e0b592', '#c99572', '#8d5a3c', '#e6bf9f', '#6b442e'];
 const COATS = ['#9a3a32', '#3a5876', '#c4bba6', '#b48c34', '#2a3040', '#46624c', '#b0707e', '#7a94ac', '#d0ccc2', '#7a5640', '#1c2026', '#2c5a62', '#6a6f76', '#3a3f4a'];
 const DARK = ['#101318', '#161a20', '#1c2027'];
+const DRAB = ['#5a5f66', '#6b5a48', '#3a4048', '#7a7468'];
 const FRAMES = ['#1d2226', '#15181a', '#7a1f1c', '#1f4a6a', '#e8e2d0', '#2f6b4a', '#d8a41c'];
 const pick = (rand, list) => new THREE.Color(list[Math.floor(rand() * list.length)]);
 
@@ -469,7 +473,7 @@ function planFolk(rand, low, plan) {
     for (let i = 0; i < n(12); i += 1) { const [x, side] = [-9 + rand() * 18, i % 3 ? 1 : -1]; add('rail', { x, y: deckAt(x), z: BRIDGE.z + side * (BRIDGE.half - 1.15), face: (side * -Math.PI) / 2 }); }
     STALLS.forEach((b) => { for (let i = 0; i < n(5); i += 1) { const [x, , z] = toWorld(b, [-1.7 + i * 0.8 + rand() * 0.3, 0, 1.15 + rand() * 0.5]); add('stall', { x, z, face: b.turn + Math.PI / 2 }); } });
     for (let i = 0; i < n(14); i += 1) { const [x, , z] = toWorld(uni, [-6.5 + rand() * 13, 0, 1.9 + rand() * 1.6]); add('stall', { x, z, face: rand() * 6.28 }); }
-    for (let i = 0; i < n(10); i += 1) { const p = at(CAFE.s + (i - 4.5) * 1.3, CAFE.off + (i % 2 ? 0.55 : -0.55)); add('cafe', { x: p.x, z: p.z, face: i % 2 ? Math.PI / 2 : -Math.PI / 2 }); }
+    for (let i = 0; i < n(10); i += 1) { const [k, p] = [i % 2 ? 1 : -1, at(CAFE.s + ((i >> 1) - 2.5) * 2.5, CAFE.off)]; add('cafe', { x: p.x + k * 0.82, y: 0.03, z: p.z, face: k > 0 ? Math.PI : 0 }); }
     // Произвол: цепь у дворца, очередь на мосту к шлагбауму
     for (let i = 0; i < n(18); i += 1) { const [x, , z] = toWorld(court, [-9 + (i * 18) / (n(18) - 1), 0, 4.3 + (i % 2) * 0.1]); add('guard', { x, z, face: court.turn - Math.PI / 2 }); }
     [[2.6, 1.9], [2.7, -1.6], [6.2, 0.6]].forEach(([x, d]) => add('guard', { x, y: deckAt(x), z: BRIDGE.z + d, face: Math.PI }));
@@ -480,51 +484,47 @@ function planFolk(rand, low, plan) {
     for (let i = 0; i < n(12); i += 1) { const a = (i / n(12)) * 6.283; const [x, z] = [FIRE.x + Math.cos(a) * 2.9, FIRE.z + Math.sin(a) * 2.7]; add('mob', { x, z, face: Math.atan2(-(FIRE.z - z), FIRE.x - x) }); }
     // Наводнение: люди у карнизов ждут лодку
     plan.filter((h) => h.near && !h.kind && h.gable === 'flat').slice(0, 9).forEach((h) => { for (let i = 0; i < 2; i += 1) { const [x, y, z] = toWorld(h, [(i - 0.5) * 1.6, h.eaves + 0.42, -0.35]); add('roof', { x, y, z, face: h.turn - Math.PI / 2 }); } });
-    return out.map((p) => ({ ...p, seed: rand(), size: 1.6 + rand() * 0.26 }));
+    return out;
+}
+
+/** Камера не ближе двух десятков метров: подробных фигур не нужно. */
+const AFAR = [0, 50];
+const WEAR = { hood: 4, coat: 3, ladycoat: 4, woman: 3, man: 2, kid: 1 };
+/** Одежда по роли: цепь — в форме, за столиками сидят, остальные — кто в чём. */
+function dress(rand, p) {
+    const who = p.role === 'guard' ? 'guard' : p.role === 'quack' ? 'coat' : p.role === 'cafe' ? (rand() < 0.5 ? 'sit' : 'ladysit') : pickWho(WEAR, rand());
+    const list = p.role === 'guard' ? DARK : p.role === 'quack' ? ['#6a2a7a'] : p.role === 'queue' ? DRAB : COATS;
+    return { who, skin: pick(rand, SKINS), coat: pick(rand, list), at: rand(), seed: lotOf(rand, who !== 'guard' && who !== 'kid' && rand() < 0.2), size: who === 'kid' ? 1.1 + rand() * 0.25 : (/lady|woman/.test(who) ? 1.62 : 1.72) + rand() * 0.16 };
 }
 
 function Crowd({ low, plan, cars, flood, dim, force }) {
-    const rig = useMemo(() => {
-        const rand = seededRandom(0xa35);
-        const people = planFolk(rand, low, plan);
-        const shapes = [walkerGeometry(false, !low), walkerGeometry(false, false)];
-        people.forEach((p) => {
-            const skin = pick(rand, SKINS);
-            const coat = pick(rand, p.role === 'guard' ? DARK : p.role === 'quack' ? ['#6a2a7a'] : p.role === 'queue' ? ['#5a5f66', '#6b5a48', '#3a4048', '#7a7468'] : COATS);
-            Object.assign(p, { look: [skin.r, skin.g, skin.b], coat: [coat.r, coat.g, coat.b, p.role === 'guard' ? 0.001 : rand()] });
-        });
-        return { people, shapes, cast: createCast(shapes, people.length, ['aLook', 'aCoat']), material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.8 }) };
-    }, [low, plan]);
-    useEffect(() => () => { rig.cast.dispose(); rig.shapes.forEach((g) => g.dispose()); rig.material.dispose(); }, [rig]);
-    const refs = useRef([]);
+    const people = useMemo(() => { const rand = seededRandom(0xa35); return planFolk(rand, low, plan).map((p) => ({ ...p, ...dress(rand, p) })); }, [low, plan]);
     const st = useRef({ cars: cars ? 1 : 0, flood: flood ? 1 : 0, dim: dim ? 1 : 0, force: force ? 1 : 0 });
-    useFrame(({ clock, camera }, delta) => {
-        const t = clock.elapsedTime;
+    useFrame((_, delta) => {
         const s = st.current;
         Object.entries({ cars, flood, dim, force }).forEach(([k, on]) => { s[k] = damp(s[k], on ? 1 : 0, 0.85, Math.min(delta, 0.1)); });
-        rig.cast.begin();
-        rig.people.forEach((p) => {
-            const come = (k) => smooth(k, p.seed * 0.6, p.seed * 0.6 + 0.35);
-            let [x, y, z, face, gait] = [p.x, p.y ?? 0, p.z, p.face, -1];
-            let here = p.role === 'roof' ? come(s.flood) : 1 - come(s.flood);
-            if (p.role === 'walk') {
-                here *= (1 - (p.seed < 0.75 ? come(s.force) : 0)) * (1 - (p.seed < 0.7 ? come(s.cars) : 0));
-                gait = t * p.pace + p.s;
-                const u = (((gait * p.dir) % 170) + 170) % 170;
-                const w = at(-26 + u, p.off);
-                here *= smooth(u, 0, 2) * (1 - smooth(u, 168, 170));
-                [x, z, face] = [w.x, w.z, w.turn + (p.dir * Math.PI) / 2];
-            } else if (p.role === 'rail' || p.role === 'cafe') { here *= (1 - come(s.force)) * (1 - come(s.cars)); face += Math.sin(t * 0.4 + p.seed * 40) * 0.35; } else if (p.role === 'stall') { here *= (1 - come(s.dim)) * (1 - come(s.force)) * (1 - come(s.cars)); face += Math.sin(t * 0.3 + p.seed * 40) * 0.4; } else if (p.role === 'guard') { here *= come(s.force); face += Math.sin(t * 0.5 + p.seed * 9) * 0.12; } else if (p.role === 'queue') { here *= come(s.force); face += Math.sin(t * 0.5 + p.seed * 40) * 0.3; } else if (p.role === 'mob') { here *= come(s.dim) * (1 - come(s.force)); y += Math.abs(Math.sin(t * 2.6 + p.seed * 30)) * 0.05 * (p.seed > 0.5 ? 1 : 0); } else if (p.role === 'quack') { here *= come(s.dim) * (1 - come(s.force)); face += Math.sin(t * 1.3) * 0.7; } else if (p.role === 'roof') face += Math.sin(t * 0.8 + p.seed * 30) * 0.5;
-            if (here < 0.01) return;
-            const [tier, i] = rig.cast.seat(camera, x, y, z);
-            const { aLook, aCoat } = rig.cast.geos[tier].attributes;
-            place(refs.current[tier], i, x, y + 0.02, z, face, p.size * here);
-            aLook.setXYZW(i, ...p.look, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-            aCoat.setXYZW(i, ...p.coat);
-        });
-        rig.cast.end(refs.current);
     });
-    return rig.cast.geos.map((geo, tier) => <instancedMesh key={tier} ref={(m) => { if (m) refs.current[tier] = m; }} args={[geo, rig.material, rig.cast.n]} castShadow={!low && !tier} receiveShadow {...still} />);
+    const stand = useCallback((p, i, t, o) => {
+        const s = st.current;
+        const come = (k) => smooth(k, p.at * 0.6, p.at * 0.6 + 0.35);
+        const sway = (pace, wide) => { o.turn += Math.sin(t * pace + p.at * 40) * wide; };
+        [o.x, o.y, o.z, o.turn, o.here] = [p.x, (p.y ?? 0) + 0.02, p.z, p.face, p.role === 'roof' ? come(s.flood) : 1 - come(s.flood)];
+        if (p.role === 'walk') {
+            o.here *= (1 - (p.at < 0.75 ? come(s.force) : 0)) * (1 - (p.at < 0.7 ? come(s.cars) : 0));
+            o.gait = t * p.pace + p.s;
+            const u = (((o.gait * p.dir) % 170) + 170) % 170;
+            const w = at(-26 + u, p.off);
+            o.here *= smooth(u, 0, 2) * (1 - smooth(u, 168, 170));
+            [o.x, o.z, o.turn] = [w.x, w.z, w.turn + (p.dir * Math.PI) / 2];
+        } else if (p.role === 'rail' || p.role === 'cafe') { o.here *= (1 - come(s.force)) * (1 - come(s.cars)); sway(0.4, p.role === 'cafe' ? 0.12 : 0.35); }
+        else if (p.role === 'stall') { o.here *= (1 - come(s.dim)) * (1 - come(s.force)) * (1 - come(s.cars)); sway(0.3, 0.4); }
+        else if (p.role === 'guard') { o.here *= come(s.force); sway(0.5, 0.12); }
+        else if (p.role === 'queue') { o.here *= come(s.force); sway(0.5, 0.3); }
+        else if (p.role === 'mob') { o.here *= come(s.dim) * (1 - come(s.force)); o.y += Math.abs(Math.sin(t * 2.6 + p.at * 30)) * 0.05 * (p.at > 0.5 ? 1 : 0); }
+        else if (p.role === 'quack') { o.here *= come(s.dim) * (1 - come(s.force)); o.turn += Math.sin(t * 1.3) * 0.7; }
+        else if (p.role === 'roof') sway(0.8, 0.5);
+    }, []);
+    return <People env={AMS} city={AMS_FOLK} low={low} people={people} place={stand} near={AFAR} />;
 }
 
 /** Языки огня. list: [x, y, z, размер]. */

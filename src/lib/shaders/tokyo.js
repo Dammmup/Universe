@@ -21,6 +21,9 @@ export const TOKYO = {
     /** Забвение: храм растворяется. */
     uGone: { value: 0 },
     uAmbient: { value: new THREE.Color(0.05, 0.045, 0.07) },
+    /** Солнца нет: вместо него слабый отсвет туч. */
+    uSunDir: { value: new THREE.Vector3(0.2, 0.95, 0.24).normalize() },
+    uSunCol: { value: new THREE.Color(0.05, 0.05, 0.08) },
 };
 
 const f1 = (v) => v.toFixed(2);
@@ -44,6 +47,23 @@ vec3 glowAt(vec2 p) {
     return g * inside * mix(0.16, 1.0, uNeon);
 }
 `;
+
+/**
+ * Как город освещает людей (см. createPeople): огни улицы доходят с той
+ * стороны, куда повёрнута ткань, купол зонта светится насквозь.
+ */
+export const TOKYO_FOLK = {
+    key: 'tokyo',
+    common: `${TOKYO_COMMON}\nuniform vec3 uSunDir;\nuniform vec3 uSunCol;`,
+    light: `{
+        float up = exp(-max(vW.y - 4.0, 0.0) * 0.075);
+        vec3 near = glowAt(vW.xz);
+        vec3 lit = canopy > 0.5 ? near * 2.9 : glowAt(vW.xz + N.xz * 2.6) * 3.6 + near * 1.8;
+        mGlow += diffuseColor.rgb * lit * up * (0.35 + 0.65 * vSky);
+        // Мокрая ткань ловит огни по краю
+        mGlow += (glowAt(vW.xz + N.xz * 4.0) * (0.03 + 0.20 * rim) + 0.003) * vSky;
+    }`,
+};
 
 const WORLD_VERTEX = `#include <project_vertex>
     {
@@ -219,12 +239,11 @@ export function createFacadeMaterial(rooms) {
  * Всё, что собрано packer(): цвет вершины, aGlow — свечение (меньше нуля —
  * мигает). power — чему послушен свет: 'neon', 'always'. melt — растворяется
  * с uGone. form: 'car' — aPaint красит кузов и зажигает стоп-сигнал,
- * 'people' — aLook и aCoat одевают пешехода, 'carp' — вымпел на ветру.
+ * 'carp' — вымпел на ветру.
  */
 export function createGlowMaterial({ power = 'always', melt = false, form = '', rough = 0.7, metal = 0, side = THREE.FrontSide } = {}) {
     TOKYO.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal, vertexColors: true, side });
-    const people = form === 'people';
     const car = form === 'car';
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, TOKYO);
@@ -234,35 +253,18 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
                 varying float vGlow;
                 varying vec3 vW;
                 uniform float uTime;
-                ${people ? 'attribute vec4 aLook;\nattribute vec4 aCoat;\nvarying vec3 vLook;\nvarying vec4 vCoat;' : ''}
                 ${car ? 'attribute vec4 aPaint;\nvarying vec4 vPaint;' : ''}`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
                 vGlow = aGlow;
                 ${car ? 'vPaint = aPaint;' : ''}
                 ${form === 'carp' ? `transformed.z += sin(uTime * 2.4 + position.x * 2.2 + instanceMatrix[3].x * 1.7) * 0.16 * -position.x;
-                transformed.y += (sin(uTime * 1.7 + position.x * 1.6 + instanceMatrix[3].x) * 0.10 - 0.09) * -position.x;` : ''}
-                ${people ? `{
-                    // aLook: цвет зонта и фаза шага; w < 0 — стоит
-                    vLook = aLook.rgb;
-                    vCoat = aCoat;
-                    float walk = step(0.0, aLook.w);
-                    float beat = aLook.w;
-                    float s = sin(beat);
-                    float leg = step(0.5, aGlow) * step(aGlow, 2.5);
-                    float side = aGlow < 1.5 ? 1.0 : -1.0;
-                    float down = clamp((0.5 - position.y) / 0.5, 0.0, 1.0);
-                    transformed.x += leg * walk * s * side * down * 0.17;
-                    transformed.y += leg * walk * max(cos(beat) * side, 0.0) * down * down * 0.07;
-                    transformed.y += (1.0 - leg) * walk * abs(cos(beat)) * 0.014;
-                    if (aGlow > 2.5 && aGlow < 3.5 && position.y < 0.55) transformed.x += walk * sin(beat + position.z * 9.0) * 0.012;
-                }` : ''}`)
+                transformed.y += (sin(uTime * 1.7 + position.x * 1.6 + instanceMatrix[3].x) * 0.10 - 0.09) * -position.x;` : ''}`)
             .replace('#include <project_vertex>', WORLD_VERTEX);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${TOKYO_COMMON}
                 uniform float uGone;
                 varying float vGlow;
                 varying vec3 vW;
-                ${people ? 'varying vec3 vLook;\nvarying vec4 vCoat;' : ''}
                 ${car ? 'varying vec4 vPaint;' : ''}
                 vec3 thingGlow;`)
             .replace('#include <color_fragment>', `
@@ -271,13 +273,7 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
                     float grain = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * 0.05).r * 0.55 + texture2D(uNoise, vec2(vW.x - vW.z, vW.y) * 0.4).r * 0.15;
                     if (uGone * 1.75 > grain + 1.0 - clamp(vW.y / 34.0, 0.0, 1.0)) discard;
                 }` : ''}
-                ${people ? `
-                if (vGlow > 3.5 && vGlow < 4.5) {
-                    // Зонт просвечивает фонарями
-                    diffuseColor.rgb = vLook;
-                } else if (vGlow > 4.5) diffuseColor.rgb = mix(vec3(0.018, 0.014, 0.012), vec3(0.55, 0.54, 0.52), vCoat.a);
-                else if (vGlow > 2.5) diffuseColor.rgb = vCoat.rgb;` : ''}
-                float thing = ${people ? '0.0' : 'max(vGlow, 0.0) + max(-vGlow, 0.0) * smoothstep(0.2, 0.8, sin(uTime * 2.2 + vW.x * 0.05) * 0.5 + 0.5)'};
+                float thing = max(vGlow, 0.0) + max(-vGlow, 0.0) * smoothstep(0.2, 0.8, sin(uTime * 2.2 + vW.x * 0.05) * 0.5 + 0.5);
                 ${car ? 'if (vGlow > 20.0) thing = mix(0.45, 1.9, vPaint.a);\nif (vGlow < 0.01 && vColor.g > 0.99) diffuseColor.rgb = vPaint.rgb;' : ''}
                 ${melt ? `{
                     // Прожекторы стоят внизу: испод свесов горит, верх стен в тени
@@ -289,13 +285,13 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
                 ${power === 'neon' ? 'thing *= mix(0.05, 1.0, uNeon);' : ''}
                 thingGlow = diffuseColor.rgb * thing;
                 float up = exp(-max(vW.y - 4.0, 0.0) * 0.075);
-                thingGlow += diffuseColor.rgb * glowAt(vW.xz) * up * ${people ? '(vGlow > 3.5 && vGlow < 4.5 ? 1.9 : 5.0)' : car ? '3.0' : '2.0'};
-                ${car || people ? `{
-                    // Мокрая ткань и лак ловят огни улицы по краю
+                thingGlow += diffuseColor.rgb * glowAt(vW.xz) * up * ${car ? '3.0' : '2.0'};
+                ${car ? `{
+                    // Мокрый лак ловит огни улицы по краю
                     vec3 look = normalize(cameraPosition - vW);
                     vec3 facet = normalize(cross(dFdx(vW), dFdy(vW)));
                     float edge = pow(1.0 - abs(dot(look, facet)), 3.0);
-                    thingGlow += (glowAt(vW.xz + facet.xz * 4.0) * ${car ? '(0.05 + 0.40 * edge + 0.10 * max(facet.y, 0.0))' : '(0.035 + 0.16 * edge)'} + ${car ? '0.006' : '0.003'}) * step(thing, 0.4);
+                    thingGlow += (glowAt(vW.xz + facet.xz * 4.0) * (0.05 + 0.40 * edge + 0.10 * max(facet.y, 0.0)) + 0.006) * step(thing, 0.4);
                 }` : ''}`)
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += thingGlow;');
     };

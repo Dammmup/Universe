@@ -163,61 +163,6 @@ export function carGeometry(kind) {
     return done();
 }
 
-/**
- * Пешеход лицом к +x, рост 1. Цвет вершины с синим > 1 — метка: куртку
- * и зонт красит шейдер. aGlow здесь — часть тела: 1 левая нога, 2 правая,
- * 3 куртка, 4 зонт, 5 волосы или кепка.
- */
-export function walkerGeometry(umbrella, detail) {
-    const { skin, turn, beam, done } = packer();
-    const sides = detail ? 9 : 6;
-    const trousers = '#1d2026';
-    [-1, 1].forEach((s) => {
-        const leg = [[0.5, 0.055, 0], [0.27, 0.042, 0.008], [0.05, 0.034, -0.005]];
-        turnLimb(skin, leg.map(([y, r, x]) => [x, y, s * 0.052, r]), sides, trousers, s < 0 ? 1 : 2);
-        turnLimb(skin, [[-0.02, 0.045, s * 0.052, 0.03], [0.075, 0.03, s * 0.054, 0.026], [0.1, 0.02, s * 0.054, 0.004]], sides, '#0d0e10', s < 0 ? 1 : 2);
-    });
-    // Пальто: полы, талия, плечи
-    const coat = [[0.4, 0.1, 0.125], [0.52, 0.088, 0.11], [0.63, 0.075, 0.1], [0.75, 0.078, 0.118], [0.82, 0.06, 0.1], [0.855, 0.03, 0.04]];
-    skin(coat.map(([y, rx, rz]) => Array.from({ length: sides + 2 }, (_, i) => { const t = -(i / (sides + 2)) * Math.PI * 2; return [Math.cos(t) * rx, y, Math.sin(t) * rz]; })), () => ['#ffffff', 3]);
-    const hand = umbrella ? [0.13, 0.72, 0.06] : [0.05, 0.46, 0.13];
-    [[1, hand], [-1, [0.03, 0.45, -0.14]]].forEach(([s, h]) => {
-        turnLimb(skin, [[0, 0.8, s * 0.1, 0.034], [umbrella && s > 0 ? 0.05 : 0, 0.64, s * 0.135, 0.03], [...h, 0.022]], 6, '#ffffff', 3);
-    });
-    turn(0.012, 0.855, 0, [[0.026, 0], [0.028, 0.02], [0.05, 0.045], [0.056, 0.08], [0.046, 0.12], [0.001, 0.142]], sides, () => ['#d9a582', 0]);
-    turn(-0.004, 0.905, 0, [[0.058, 0], [0.066, 0.045], [0.05, 0.088], [0.001, 0.104]], sides, () => ['#ffffff', 5]);
-    if (umbrella) {
-        beam([0.12, 0.7, 0.05], [0.05, 1.22, 0.02], 0.005, '#c9ccd0', 0);
-        // Купол из восьми клиньев: спицы оттягивают край
-        const dome = [[0.31, 1.06], [0.24, 1.145], [0.13, 1.195], [0.001, 1.215]].map(([r, y]) => Array.from({ length: 16 }, (_, i) => {
-            const t = -(i / 16) * Math.PI * 2;
-            const k = i % 2 ? 0.93 : 1;
-            return [0.06 + Math.cos(t) * r * k, y + (i % 2 ? r * 0.05 : 0), 0.02 + Math.sin(t) * r * k];
-        }));
-        skin(dome, () => ['#ffffff', 4]);
-    }
-    return done();
-}
-
-/**
- * Человек в кандуре или абайе, рост 1, лицом к +x. Части те же, что у
- * walkerGeometry: 3 — одежда, 5 — платок, 1 и 2 — ступни.
- */
-export function robeGeometry(detail) {
-    const { skin, turn, done } = packer();
-    const n = detail ? 12 : 7;
-    const robe = [[0.03, 0.115, 0.13], [0.2, 0.095, 0.112], [0.45, 0.086, 0.108], [0.62, 0.078, 0.106], [0.76, 0.078, 0.12], [0.82, 0.06, 0.1], [0.855, 0.03, 0.04]];
-    skin(robe.map(([y, a, b]) => Array.from({ length: n }, (_, i) => { const t = -(i / n) * Math.PI * 2; return [Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 3]);
-    [-1, 1].forEach((s) => {
-        skin([[0.8, s * 0.1, 0.036, 0], [0.62, s * 0.14, 0.038, 0.01], [0.47, s * 0.145, 0.045, 0.03]].map(([y, z, r, x]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [x + Math.cos(t) * r, y, z + Math.sin(t) * r]; })), () => ['#ffffff', 3]);
-        skin([[0.04, 0.03], [0.001, 0.034]].reverse().map(([y, r]) => Array.from({ length: 6 }, (_, i) => { const t = -(i / 6) * Math.PI * 2; return [0.05 + Math.cos(t) * r * 1.8, y, s * 0.05 + Math.sin(t) * r]; })), () => ['#6b4a30', s < 0 ? 1 : 2]);
-    });
-    turn(0.012, 0.855, 0, [[0.026, 0], [0.028, 0.02], [0.05, 0.045], [0.054, 0.08], [0.046, 0.115], [0.001, 0.135]], n, () => ['#c58d63', 0]);
-    // Платок: шапочкой сверху и складками на плечи
-    skin([[0.79, 0.1, 0.115, -0.045], [0.86, 0.07, 0.092, -0.03], [0.93, 0.062, 0.074, -0.012], [0.98, 0.056, 0.064, -0.002], [1.005, 0.001, 0.001, 0]].map(([y, a, b, x]) => Array.from({ length: n }, (_, i) => { const t = -(0.95 + (i / (n - 1)) * (Math.PI * 2 - 1.9)); return [x + Math.cos(t) * a, y, Math.sin(t) * b]; })), () => ['#ffffff', 5], false);
-    return done();
-}
-
 /** Пальма издалека: ствол и веер вай, меньше сотни треугольников. aFrond — как у datePalmGeometry. */
 export function farPalmGeometry() {
     const [position, normal, color, frond] = [[], [], [], []];
