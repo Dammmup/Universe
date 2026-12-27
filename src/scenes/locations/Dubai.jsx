@@ -483,7 +483,7 @@ export function Dubai() {
                     clouds: dark ? 0 : hot ? 0.15 : 0.75,
                 }}
                 fog={{ color: dark ? '#20283e' : hot ? '#dcc69c' : '#bfd2de', near: hot && !dark ? 60 : 230, far: hot && !dark ? 760 : 1750 }}
-                sun={{ position: [-43, 47, 48], color: dark ? '#8fa8e0' : hot ? '#fff0d0' : '#fff1d8', intensity: dark ? 0.5 : hot ? 4 : 4.3 }}
+                sun={{ position: [-43, 47, 48], color: dark ? '#8fa8e0' : hot ? '#fff0d0' : '#fff1d8', intensity: dark ? 0.5 : hot ? 4 : 4.3, disk: hot ? 0.03 : 0.012 }}
                 hemi={{ sky: dark ? '#2c3a62' : hot ? '#e0d4b8' : '#a9c8ee', ground: dark ? '#141318' : '#b59a74', intensity: dark ? 0.55 : hot ? 1.05 : 0.82 }}
             />
             <Climate dark={dark} dry={dry} level={level} hot={hot} />
