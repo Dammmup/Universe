@@ -35,17 +35,6 @@ export function MirrorFloor({ low, fragment, uniforms, size, position, level }) 
             const { texture } = out.getRenderTarget();
             texture.generateMipmaps = true;
             texture.minFilter = THREE.LinearMipmapLinearFilter;
-            const paint = out.onBeforeRender;
-            out.onBeforeRender = (gl, scene, camera) => {
-                const hidden = [];
-                scene.traverseVisible((o) => { if (o.userData.dry) hidden.push(o); });
-                hidden.forEach((o) => { o.visible = false; });
-                try {
-                    paint.call(out, gl, scene, camera);
-                } finally {
-                    hidden.forEach((o) => { o.visible = true; });
-                }
-            };
             easeMirror(out, { crop: false });
         }
         Object.assign(out.material.uniforms, uniforms, { uFog: { value: new THREE.Color() }, uFogRange: { value: new THREE.Vector2(60, 400) } });

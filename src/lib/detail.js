@@ -85,3 +85,48 @@ export function byDetail(items, eye, radius, share, tan = 0.42) {
     });
     return [close, far];
 }
+
+/**
+ * Делит набор на несколько поясов: в каждом те, кто с места eye виден не дальше
+ * очередной границы edges, за последней — все прочие. Мерка — метры на единицу
+ * роста: деревце вдвое ниже уходит в следующий пояс вдвое раньше.
+ */
+export function byAway(items, eye, edges) {
+    const belts = [...edges, Infinity].map(() => []);
+    items.forEach((it) => {
+        const away = Math.hypot(it.p[0] - eye[0], it.p[1] - eye[1], it.p[2] - eye[2]) / Math.max(...(it.s ?? [1]));
+        belts[bandOf(edges, away)].push(it);
+    });
+    return belts;
+}
+
+/**
+ * Лепка с мелочью: тень рисуется только с граней, которые с места eye не мельче
+ * size (доля расстояния), — прочие в карте теней тоньше её точки. Грани
+ * переставлены от крупных к мелким, поэтому тени хватает первых. Форма без index.
+ */
+export function boldFirst(geometry, eye, size) {
+    const p = geometry.attributes.position.array;
+    const count = p.length / 9;
+    const seen = new Float32Array(count);
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let f = 0; f < count; f += 1) {
+        const i = f * 9;
+        a.fromArray(p, i); b.fromArray(p, i + 3); c.fromArray(p, i + 6);
+        const away = Math.max(1, Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]));
+        seen[f] = Math.sqrt(b.sub(a).cross(c.sub(a)).length() / 2) / away;
+    }
+    const order = Uint32Array.from({ length: count }, (_, f) => f).sort((f, g) => seen[g] - seen[f]);
+    Object.values(geometry.attributes).forEach((attribute) => {
+        const from = attribute.array.slice(); const step = attribute.itemSize * 3;
+        order.forEach((f, at) => attribute.array.set(from.subarray(f * step, f * step + step), at * step));
+    });
+    geometry.userData.spans = { full: [0, count * 3], lite: [0, seen.filter((v) => v >= size).length * 3] };
+    return geometry;
+}
+
+/** Обработчики меша, у формы которого есть короткий отрезок для тени (boldFirst, withLite). */
+export const spanned = (geometry) => ({
+    onBeforeRender() { geometry.setDrawRange(...geometry.userData.spans.full); },
+    onBeforeShadow() { geometry.setDrawRange(...geometry.userData.spans.lite); },
+});

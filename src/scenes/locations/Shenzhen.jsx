@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { dressed, farCarGeometry, toWorld, walkerGeometry } from '../../lib/cityForms';
+import { dressed, farCarGeometry, toWorld } from '../../lib/cityForms';
+import { DRY } from '../../lib/optics';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { SIGNS, drawSigns } from '../../lib/portSigns';
 import {
     HULL_COAT,
@@ -19,6 +21,7 @@ import {
     createShowMaterial,
     createSignMaterial,
     createSparkMaterial,
+    SZ_FOLK,
     createThingMaterial,
     createTvMaterial,
     sparkGeometry,
@@ -92,6 +95,7 @@ import {
 } from '../../lib/shenzhenForms';
 import { Atmosphere, Comes, Flock, Flow, GlowLight, InstancedSet, Marker, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 
 /**
@@ -344,7 +348,9 @@ function Factory({ low, shapes, materials, idle, manual }) {
 const SKINS = ['#d9a582', '#c99572', '#e0b592', '#b98562'];
 const SUITS = ['#8fb6d8', '#a9c6de', '#7fa8cc', '#c9d8e2'];
 const COATS = ['#2a3040', '#6a7078', '#8f2f2a', '#3f6f58', '#c9b89a', '#22262c', '#41618a', '#7a6a8a', '#d8d4c8'];
-const VESTS = ['#ff6a14', '#ff7a1c', '#e8d01c'];
+/** Рукава под оранжевым жилетом. */
+const OVERALLS = ['#2f4f78', '#33506e', '#3f4a58', '#28405f'];
+const NEAR = 32;
 const pick = (rand, list) => new THREE.Color(list[Math.floor(rand() * list.length)]);
 
 /** Кто где: смена в цехе, докеры, очередь за булочками, носильщики, читатели объявлений. */
@@ -352,7 +358,7 @@ function planFolk(rand, low) {
     const out = [];
     const add = (role, more) => out.push({ role, ...more });
     LINES.forEach(({ b }, line) => [-1, 1].forEach((s) => { const n = low ? 8 : 12; for (let i = 0; i < n; i += 1) { const [x, , z] = toWorld(HALL, [-12.6 + (i + (s > 0 ? 0.5 : 0)) * (25 / n), 0, b + s * (line === 1 ? 1.65 : 1.05)]); add('line', { x, z, face: HALL.turn + (s > 0 ? Math.PI / 2 : -Math.PI / 2), rare: i % 6 === 2 }); } }));
-    for (let i = 0; i < CARTS; i += 1) add('porter', { at: i / CARTS });
+    for (let i = 0; i < CARTS; i += 1) add('porter', { spot: i / CARTS });
     const queue = low ? 7 : 11;
     for (let i = 0; i < queue; i += 1) { const [x, , z] = toWorld(BUNS, [1.6 + i * 0.72 + (rand() - 0.5) * 0.2, 0, 1 + Math.sin(i * 0.7) * 0.35]); add('buns', { x, z, face: Math.PI + BUNS.turn + (rand() - 0.5) * 0.7, first: i }); }
     add('cook', { ...(([x, , z]) => ({ x, z }))(toWorld(BUNS, [0, 0, -0.95])), face: -Math.PI / 2 + BUNS.turn });
@@ -363,69 +369,55 @@ function planFolk(rand, low) {
     for (let i = 0; i < walk; i += 1) add('walk', { off: (rand() - 0.5) * 3, dir: rand() < 0.78 ? 1 : -1, pace: 1.1 + rand() * 0.4 });
     // Сигнальщики с флажками у петли
     [[-4.4, -4], [-4.6, -26], [11.6, 6]].forEach(([x, z]) => add('signal', { x, z, face: rand() * 6 }));
-    return out.map((p) => ({ ...p, seed: rand(), size: 1.58 + rand() * 0.24 }));
+    return out;
+}
+
+/** Одежда по роли: смена в халатах и шапочках, докеры в жилетах и касках, остальные — кто в чём. */
+function dress(rand, p) {
+    const shift = p.role === 'line' || p.role === 'cook' || (p.role === 'walk' && rand() < 0.45);
+    const port = p.role === 'docker' || p.role === 'signal' || p.role === 'porter';
+    const who = shift ? 'smock' : port ? 'docker' : pickWho({ hood: 3, man: 2, woman: 3, coat: 2, ladycoat: 2 }, rand());
+    return { who, skin: pick(rand, SKINS), coat: pick(rand, p.role === 'cook' ? ['#f2f0ea'] : shift ? SUITS : port ? OVERALLS : COATS), at: rand(), seed: lotOf(rand, rand() < 0.1), size: 1.58 + rand() * 0.2 };
 }
 
 function Crowd({ low, idle, manual, offline }) {
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x52e);
-        const people = planFolk(rand, low);
-        const shape = walkerGeometry(false, false);
-        const geo = dressed(shape, people.length, ['aLook', 'aCoat']);
-        people.forEach((p, i) => {
-            const skin = pick(rand, SKINS);
-            const coat = pick(rand, p.role === 'line' ? SUITS : p.role === 'docker' || p.role === 'signal' ? VESTS : p.role === 'cook' ? ['#f2f0ea'] : p.role === 'walk' && rand() < 0.45 ? SUITS : COATS);
-            geo.attributes.aLook.setXYZW(i, skin.r, skin.g, skin.b, -1);
-            // В цехе у всех белые шапочки
-            geo.attributes.aCoat.setXYZW(i, coat.r, coat.g, coat.b, p.role === 'line' || p.role === 'cook' ? 0.92 : Math.floor(rand() * 5) * 0.1429 + rand() * 0.02);
-        });
-        return { people, shape, geo, material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.8, lit: 0.42 }) };
-    }, [low]);
-    useEffect(() => () => { rig.geo.dispose(); rig.shape.dispose(); rig.material.dispose(); }, [rig]);
-    const ref = useRef();
+    const people = useMemo(() => { const rand = seededRandom(0x52e); return planFolk(rand, low).map((p) => ({ ...p, ...dress(rand, p) })); }, [low]);
     const st = useRef({ idle: idle ? 1 : 0, manual: manual ? 1 : 0, offline: offline ? 1 : 0, u: 0 });
-    useFrame(({ clock }, delta) => {
-        const t = clock.elapsedTime;
+    useFrame((_, delta) => {
         const dt = Math.min(delta, 0.1);
         const s = st.current;
         s.idle = damp(s.idle, idle ? 1 : 0, 0.8, dt);
         s.manual = damp(s.manual, manual ? 1 : 0, 0.8, dt);
         s.offline = damp(s.offline, offline ? 1 : 0, 0.8, dt);
         s.u += dt * CART_PACE;
-        rig.people.forEach((p, i) => {
-            const come = (k) => smooth(k, p.seed * 0.6, p.seed * 0.6 + 0.35);
-            let [x, z, face, gait] = [p.x, p.z, p.face, -1];
-            let here = 1 - come(s.idle);
-            if (p.role === 'line') { if (!p.rare) here *= come(s.manual); face += Math.sin(t * 1.4 + p.seed * 40) * 0.22; }
-            else if (p.role === 'porter') {
-                here *= come(s.manual);
-                const [cx, cz, turn] = pathAt(s.u + p.at);
-                x = cx - Math.cos(turn) * 1.32;
-                z = cz + Math.sin(turn) * 1.32;
-                face = turn;
-                gait = t * 1.15 + p.seed * 9;
-            } else if (p.role === 'buns') { here = p.first < 2 ? 1 : here; face += Math.sin(t * 0.5 + p.seed * 40) * 0.25; }
-            else if (p.role === 'cook') { here = 1; face += Math.sin(t * 0.9) * 0.4; }
-            else if (p.role === 'reader') { here *= come(s.offline); face += Math.sin(t * 0.4 + p.seed * 40) * 0.2; }
-            else if (p.role === 'signal') { here *= come(s.offline); face += Math.sin(t * 1.1 + p.seed * 9) * 0.9; }
-            else if (p.role === 'docker') face += Math.sin(t * 0.3 + p.seed * 50) * 0.8;
-            else {
-                // Смена: от проходной к воротам и обратно, перед воротами
-                here = p.seed < 0.14 ? 1 : here;
-                const span = 34;
-                gait = t * p.pace + p.seed * 300;
-                const u = (((gait * p.dir) % span) + span) % span;
-                here *= smooth(u, 0, 1.5) * (1 - smooth(u, span - 1.5, span));
-                const [wx, , wz] = toWorld(HALL, [-19 + u, 0, 18.6 + p.off - u * 0.08]);
-                [x, z, face] = [wx, wz, HALL.turn + (p.dir > 0 ? 0 : Math.PI)];
-            }
-            place(ref.current, i, x, 0.02, z, face, p.size * here);
-            rig.geo.attributes.aLook.setW(i, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-        });
-        ref.current.instanceMatrix.needsUpdate = true;
-        rig.geo.attributes.aLook.needsUpdate = true;
     });
-    return <instancedMesh ref={ref} args={[rig.geo, rig.material, rig.people.length]} castShadow={!low} frustumCulled={false} raycast={() => null} />;
+    const stand = useCallback((p, i, t, at) => {
+        const s = st.current;
+        const come = (k) => smooth(k, p.at * 0.6, p.at * 0.6 + 0.35);
+        [at.x, at.y, at.z, at.turn, at.here] = [p.x, 0.02, p.z, p.face, 1 - come(s.idle)];
+        if (p.role === 'line') { if (!p.rare) at.here *= come(s.manual); at.turn += Math.sin(t * 1.4 + p.at * 40) * 0.22; }
+        else if (p.role === 'porter') {
+            at.here *= come(s.manual);
+            const [cx, cz, turn] = pathAt(s.u + p.spot);
+            [at.x, at.z, at.turn] = [cx - Math.cos(turn) * 1.32, cz + Math.sin(turn) * 1.32, turn];
+            at.gait = t * 1.15 + p.at * 9;
+        } else if (p.role === 'buns') { at.here = p.first < 2 ? 1 : at.here; at.turn += Math.sin(t * 0.5 + p.at * 40) * 0.25; }
+        else if (p.role === 'cook') { at.here = 1; at.turn += Math.sin(t * 0.9) * 0.4; }
+        else if (p.role === 'reader') { at.here *= come(s.offline); at.turn += Math.sin(t * 0.4 + p.at * 40) * 0.2; }
+        else if (p.role === 'signal') { at.here *= come(s.offline); at.turn += Math.sin(t * 1.1 + p.at * 9) * 0.9; }
+        else if (p.role === 'docker') at.turn += Math.sin(t * 0.3 + p.at * 50) * 0.8;
+        else {
+            // Смена: от проходной к воротам и обратно, перед воротами
+            at.here = p.at < 0.14 ? 1 : at.here;
+            const span = 34;
+            at.gait = t * p.pace + p.at * 300;
+            const u = (((at.gait * p.dir) % span) + span) % span;
+            at.here *= smooth(u, 0, 1.5) * (1 - smooth(u, span - 1.5, span));
+            const [wx, , wz] = toWorld(HALL, [-19 + u, 0, 18.6 + p.off - u * 0.08]);
+            [at.x, at.z, at.turn] = [wx, wz, HALL.turn + (p.dir > 0 ? 0 : Math.PI)];
+        }
+    }, []);
+    return <People env={SZ} city={SZ_FOLK} low={low} people={people} place={stand} near={NEAR} />;
 }
 
 /** Судно с грузом: когда работы нет, оно снимается и тает в бухте. */
@@ -662,7 +654,7 @@ export function Shenzhen() {
             <Climate mood={MOOD[mood]} eco={eco} idle={idle} manual={manual} offline={offline} />
             {/* Порядок — от ближнего к дальнему: закрытое не считается дважды */}
             <group renderOrder={1}>
-                <InstancedSet geometry={shapes.box} material={materials.box} items={city.yard} hidden={idle} hideFilter={(b) => b.d > 0.18} speed={0.5} castShadow={!low} />
+                <group renderOrder={1} userData={DRY}><InstancedSet geometry={shapes.box} material={materials.box} items={city.yard} hidden={idle} hideFilter={(b) => b.d > 0.18} speed={0.5} castShadow={!low} /></group>
                 <Cranes low={low} shapes={shapes} material={materials.thing} boxMaterial={materials.box} idle={idle} stopped={offline} slow={manual} />
                 <Gantries geometry={shapes.gantry} material={materials.thing} stopped={still} />
             </group>
@@ -676,7 +668,7 @@ export function Shenzhen() {
             </group>
             <group renderOrder={3}>
                 <mesh geometry={city.walls} material={materials.city} raycast={() => null} />
-                <mesh geometry={shapes.power} material={materials.thing} raycast={() => null} />
+                <group renderOrder={3} userData={DRY}><mesh geometry={shapes.power} material={materials.thing} raycast={() => null} /></group>
                 <InstancedSet geometry={shapes.farShip} material={materials.free} items={ROADSTEAD} hidden={!offline || idle} hideFilter={(s) => s.late || idle} speed={0.5} castShadow={false} receiveShadow={false} />
             </group>
             <group renderOrder={4}>
@@ -687,11 +679,13 @@ export function Shenzhen() {
                 <Dawn />
             </group>
 
-            <group position={[HALL.x, 0, HALL.z]} rotation={[0, HALL.turn, 0]}>
+            <group position={[HALL.x, 0, HALL.z]} rotation={[0, HALL.turn, 0]} userData={DRY}>
                 <mesh geometry={shapes.hall} material={materials.hall} castShadow receiveShadow raycast={() => null} />
                 <Comes on={eco} drop={2.6} speed={0.7}><mesh geometry={shapes.solar} material={materials.leaf} raycast={() => null} /></Comes>
             </group>
-            <Factory low={low} shapes={shapes} materials={materials} idle={idle} manual={manual} />
+            <group userData={DRY}>
+                <Factory low={low} shapes={shapes} materials={materials} idle={idle} manual={manual} />
+            </group>
             <points geometry={shapes.sparks} material={materials.spark} frustumCulled={false} raycast={() => null} />
             <mesh geometry={shapes.signs} material={materials.sign} raycast={() => null} />
             <mesh geometry={shapes.props} material={materials.thing} castShadow receiveShadow raycast={() => null} />

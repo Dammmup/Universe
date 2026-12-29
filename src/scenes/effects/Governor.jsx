@@ -4,6 +4,7 @@ import { useStore } from '../../store';
 import { frame } from '../../lib/frame';
 import { createPace } from '../../lib/pace';
 import { START_RUNG } from '../../lib/quality';
+import { STAGE } from '../../lib/stages';
 
 /** Столько после входа в слой не судим: едут текстуры, собираются тени. */
 const SETTLE = 1.6;
@@ -24,7 +25,9 @@ export default function Governor({ place, onRung }) {
 
     useFrame((state, delta) => {
         const t = state.clock.elapsedTime;
-        if (frame.gate || frame.waiting > 0 || useStore.getState().shift) { calmUntil.current = t + SETTLE; return; }
+        // Взрыв длится три секунды: смена разрешения посреди него — лишнее мигание
+        const { shift, stage, isExploded } = useStore.getState();
+        if (frame.gate || frame.waiting > 0 || shift || (stage === STAGE.SINGULARITY && isExploded)) { calmUntil.current = t + SETTLE; return; }
         if (!calmUntil.current) calmUntil.current = t + SETTLE;
         if (t < calmUntil.current) return;
         const verdict = pace.feed(delta * 1000);

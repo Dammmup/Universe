@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { dressed, robeGeometry, walkerGeometry } from '../../lib/cityForms';
+import { dressed } from '../../lib/cityForms';
+import { byAway, withLite } from '../../lib/detail';
+import { DRY } from '../../lib/optics';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf } from '../../lib/peopleAssets';
 import { BOARDS, drawBoards } from '../../lib/posters';
 import { lakeVertex } from '../../lib/shaders/lake';
 import {
@@ -15,6 +18,7 @@ import {
     createCityMaterial,
     createDancerMaterial,
     createLandMaterial,
+    MUMBAI_FOLK,
     createThingMaterial,
     squareFragment,
 } from '../../lib/shaders/mumbai';
@@ -28,6 +32,7 @@ import {
     COWS,
     CROSS,
     DANCERS,
+    EYE,
     RAIL,
     SEA,
     SET,
@@ -65,6 +70,7 @@ import {
 } from '../../lib/mumbaiForms';
 import { Atmosphere, Comes, Flock, GlowLight, Ground, InstancedSet, Marker, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
 import { Traffic } from './StreetLife';
@@ -80,7 +86,6 @@ const damp = THREE.MathUtils.damp;
 const smooth = THREE.MathUtils.smoothstep;
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
-const E = new THREE.Euler();
 const P = new THREE.Vector3();
 const V1 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -174,7 +179,8 @@ function Train({ track, dir, speed, every, shift, shapes, material, people, stop
         }
         refs.current.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
     });
-    return [[shapes.car, cars - 2, material], [shapes.head, 2, material], [shapes.hangers, cars, people]].map(([g, n, mat], k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, mat, n]} frustumCulled={false} raycast={() => null} />);
+    // Люди на подножках в отражении неразличимы
+    return [[shapes.car, cars - 2, material], [shapes.head, 2, material], [shapes.hangers, cars, people]].map(([g, n, mat], k) => <instancedMesh key={g.uuid} {...(k === 2 ? { userData: DRY } : {})} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, mat, n]} frustumCulled={false} raycast={() => null} />);
 }
 
 const SKINS = ['#8a5a3a', '#6f452c', '#9c6a44', '#7d5033', '#5f3a26'];
@@ -212,66 +218,51 @@ function planFolk(rand, low) {
     }
     for (let i = 0; i < (low ? 14 : 26); i += 1) add('pipe', { off: rand() > 0.5 ? 1.25 : -1.25, dir: rand() > 0.5 ? 1 : -1, pace: 0.9 + rand() * 0.4 });
     for (let i = 0; i < (low ? 8 : 16); i += 1) add('bridge', { x: -38 + (rand() - 0.5) * 2.6, dir: rand() > 0.5 ? 1 : -1, pace: 1 + rand() * 0.4 });
-    return out.map((p) => ({ ...p, seed: rand(), size: 1.52 + rand() * 0.24, woman: rand() < 0.45 }));
+    return out;
+}
+
+/** Одежда по роли: мужчина и женщина, под зонтом и без. */
+function dress(rand, p) {
+    const woman = rand() < 0.45;
+    const wet = rand() < (p.role === 'pipe' ? 0.35 : p.role === 'stay' ? 0.1 : 0.62);
+    const kid = !wet && p.role !== 'ticket' && rand() < 0.12;
+    const who = kid ? 'kid' : woman ? (wet ? 'saribrolly' : 'sari') : wet ? 'teebrolly' : rand() < 0.45 ? 'kurta' : 'man';
+    return { who, skin: pick(rand, SKINS), coat: pick(rand, woman && !kid ? SARIS : SHIRTS), at: rand(), seed: lotOf(rand, rand() < 0.15), size: kid ? 1.05 + rand() * 0.25 : (woman ? 1.52 : 1.62) + rand() * 0.14 };
 }
 
 /** Толпа: город редеет от упадка и болезни, а у погасшего кинотеатра никого. */
 function Crowd({ low, lost, plague, dark }) {
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x3e1);
-        const people = planFolk(rand, low);
-        // 0 под зонтом, 1 без зонта, 2 в сари или курте
-        // Ближе сорока метров камера не подходит: простых фигур хватает
-        const shapes = [walkerGeometry(true, false), walkerGeometry(false, false), robeGeometry(false)];
-        const count = [0, 0, 0];
-        people.forEach((p) => {
-            const wet = rand() < (p.role === 'pipe' ? 0.35 : p.role === 'stay' ? 0.1 : 0.62);
-            p.kind = wet ? 0 : p.woman ? 2 : 1;
-            p.slot = count[p.kind];
-            count[p.kind] += 1;
-            p.skin = pick(rand, SKINS);
-            p.coat = pick(rand, p.woman ? SARIS : SHIRTS);
-            p.hair = p.kind === 2 ? 0.88 + rand() * 0.1 : rand() * 0.14 + Math.floor(rand() * 5) * 0.1429;
-        });
-        const geos = shapes.map((g, k) => dressed(g, Math.max(1, count[k]), ['aLook', 'aCoat']));
-        people.forEach((p) => { geos[p.kind].attributes.aLook.setXYZW(p.slot, p.skin.r, p.skin.g, p.skin.b, -1); geos[p.kind].attributes.aCoat.setXYZW(p.slot, p.coat.r, p.coat.g, p.coat.b, p.hair); });
-        return { people, shapes, geos, count, material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.75 }) };
-    }, [low]);
-    useEffect(() => () => { rig.geos.forEach((g) => g.dispose()); rig.shapes.forEach((g) => g.dispose()); rig.material.dispose(); }, [rig]);
-    const refs = useRef([]);
+    const people = useMemo(() => { const rand = seededRandom(0x3e1); return planFolk(rand, low).map((p) => ({ ...p, ...dress(rand, p) })); }, [low]);
     const st = useRef({ lost: lost ? 1 : 0, plague: plague ? 1 : 0, dark: dark ? 1 : 0 });
-    useFrame(({ clock }, delta) => {
-        const t = clock.elapsedTime;
+    useFrame((_, delta) => {
         const dt = Math.min(delta, 0.1);
         const s = st.current;
         s.lost = damp(s.lost, lost ? 1 : 0, 0.8, dt);
         s.plague = damp(s.plague, plague ? 1 : 0, 0.8, dt);
         s.dark = damp(s.dark, dark ? 1 : 0, 1, dt);
-        rig.people.forEach((p) => {
-            const fade = (k) => 1 - smooth(k, p.seed * 0.6, p.seed * 0.6 + 0.35);
-            let [x, y, z, face, gait] = [p.x, 0, p.z, p.face, -1];
-            let here = fade(s.lost);
-            const go = t * p.pace + p.seed * 400;
-            if (p.role === 'ticket' || p.role === 'gawk') { here *= fade(s.dark) * fade(s.plague); face += Math.sin(t * 0.6 + p.seed * 40) * 0.18; }
-            else if (p.role === 'sick') { here *= p.late ? 1 - fade(s.plague) : p.seed < 0.45 ? 1 : 1 - fade(s.plague); face += Math.sin(t * 0.4 + p.seed * 30) * 0.12; }
-            else if (p.role === 'stay') { here *= p.seed < 0.5 ? 1 : fade(s.plague); face += Math.sin(t * 0.5 + p.seed * 40) * 0.25; }
-            else {
-                here *= p.seed < 0.12 ? 1 : fade(s.plague);
-                gait = go;
-                const turn = (span) => { const u = (((go * p.dir) % span) + span) % span; here *= smooth(u, 0, 1.2) * (1 - smooth(u, span - 1.2, span)); return u; };
-                if (p.role === 'walk') { x = turn(p.span * 2) - p.span; face = p.dir > 0 ? 0 : Math.PI; }
-                else if (p.role === 'cross') { z = 7.6 + turn(12); face = p.dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
-                else if (p.role === 'bridge') { y = 7.05; z = RAIL.z0 + 0.8 - turn(19); face = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
-                else { const q = pipeAt(turn(150) / 165 + 0.02, p.off); [x, y, z] = q; face = q[3] + (p.dir > 0 ? 0 : Math.PI); }
-            }
-            E.set(0, face, 0);
-            refs.current[p.kind].setMatrixAt(p.slot, M.compose(P.set(x, y, z), Q.setFromEuler(E), V1.setScalar(Math.max(p.size * here, 0.0001))));
-            rig.geos[p.kind].attributes.aLook.setW(p.slot, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-        });
-        refs.current.forEach((mesh, k) => { mesh.instanceMatrix.needsUpdate = true; rig.geos[k].attributes.aLook.needsUpdate = true; });
     });
-    return rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, rig.material, Math.max(1, rig.count[k])]} castShadow={!low} frustumCulled={false} raycast={() => null} />);
+    const place = useCallback((p, i, t, at) => {
+        const s = st.current;
+        const fade = (k) => 1 - smooth(k, p.at * 0.6, p.at * 0.6 + 0.35);
+        const go = t * p.pace + p.at * 400;
+        [at.x, at.z, at.turn, at.here] = [p.x, p.z, p.face, fade(s.lost)];
+        if (p.role === 'ticket' || p.role === 'gawk') { at.here *= fade(s.dark) * fade(s.plague); at.turn += Math.sin(t * 0.6 + p.at * 40) * 0.18; }
+        else if (p.role === 'sick') { at.here *= p.late ? 1 - fade(s.plague) : p.at < 0.45 ? 1 : 1 - fade(s.plague); at.turn += Math.sin(t * 0.4 + p.at * 30) * 0.12; }
+        else if (p.role === 'stay') { at.here *= p.at < 0.5 ? 1 : fade(s.plague); at.turn += Math.sin(t * 0.5 + p.at * 40) * 0.25; }
+        else {
+            at.here *= p.at < 0.12 ? 1 : fade(s.plague);
+            at.gait = go;
+            const along = (span) => { const u = (((go * p.dir) % span) + span) % span; at.here *= smooth(u, 0, 1.2) * (1 - smooth(u, span - 1.2, span)); return u; };
+            if (p.role === 'walk') { at.x = along(p.span * 2) - p.span; at.turn = p.dir > 0 ? 0 : Math.PI; }
+            else if (p.role === 'cross') { at.z = 7.6 + along(12); at.turn = p.dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
+            else if (p.role === 'bridge') { at.y = 7.05; at.z = RAIL.z0 + 0.8 - along(19); at.turn = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
+            else { const q = pipeAt(along(150) / 165 + 0.02, p.off); [at.x, at.y, at.z] = q; at.turn = q[3] + (p.dir > 0 ? 0 : Math.PI); }
+        }
+    }, []);
+    // Ближе сорока метров камера не подходит: подробных фигур не нужно
+    return <People env={MUMBAI} city={MUMBAI_FOLK} low={low} people={people} place={place} near={FAR} dull={0.6} />;
 }
+const FAR = 30;
 
 /** Танец под дождём: строй и пара впереди движутся на один счёт. */
 function Dancers({ low, off }) {
@@ -327,6 +318,21 @@ function Roofs({ geometry, material }) {
 
 const PLASTIC = ['#c8263a', '#2f6fc0', '#e0a01c', '#2f8f5a', '#d8d4c8', '#5a3a7a'];
 const paintOf = (kind, u) => new THREE.Color(PLASTIC[Math.floor(u * PLASTIC.length)]);
+/** Баньян трёх подробностей; отражается самая простая. */
+function banyans(low) {
+    const [near, mid, far] = (low ? [1, 2, 4] : [1, 3, 8]).map((keep) => banyanGeometry(1, !low, keep));
+    return low ? [near, mid, far] : [withLite(near, far), withLite(mid, far), far];
+}
+/** Деревья поясами: чем дальше, тем меньше у них листьев. Дальний пояс в мокрой мостовой не отражается. */
+function Banyans({ shapes, material, belts, hidden, speed }) {
+    return shapes.map((g, i) => {
+        if (!belts[i].length) return null;
+        const set = <InstancedSet key={g.uuid} geometry={g} material={material} items={belts[i]} hidden={hidden} castShadow={false} receiveShadow={false} speed={speed} />;
+        return i === 2 ? <group key={g.uuid} userData={DRY}>{set}</group> : set;
+    });
+}
+/** Границы поясов, где у баньяна всё меньше листьев: метры на единицу роста. */
+const BELTS = [50, 100];
 const always = () => true;
 function Street({ low, shapes, material, quiet }) {
     const usual = low ? 6 : 8;
@@ -398,7 +404,7 @@ export function Mumbai() {
         MUMBAI.uSkyline.value = skyline;
         MUMBAI.uGlowCinema.value = cinema;
         MUMBAI.uGlowTown.value = town;
-        return { textures: [boards, skyline, cinema, town], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), forest: planForest(), gardens: planGardens(plan) };
+        return { textures: [boards, skyline, cinema, town], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), forest: byAway(planForest(), EYE, BELTS), gardens: byAway(planGardens(plan), EYE, BELTS) };
     }, [low]);
     useEffect(() => () => city.textures.forEach((t) => t.dispose()), [city]);
 
@@ -417,7 +423,7 @@ export function Mumbai() {
         rides: [0, 1, 2, 3].map(rideGeometry),
         ambulance: ambulanceGeometry(),
         ward: wardGeometry(),
-        banyan: banyanGeometry(1, !low),
+        banyan: banyans(low),
         bridge: bridgeGeometry(low),
     }), [low]);
     const materials = useMemo(() => ({
@@ -456,10 +462,14 @@ export function Mumbai() {
             <MirrorFloor low={low} fragment={squareFragment} uniforms={MUMBAI} size={[170, 64]} position={[0, 0, 26.6]} />
             <Ground geometry={shapes.land} material={materials.land} receiveShadow />
             <Bay />
-            <mesh geometry={shapes.bridge} material={materials.thing} raycast={() => null} />
+            <group userData={DRY}>
+                <mesh geometry={shapes.bridge} material={materials.thing} raycast={() => null} />
+            </group>
             {/* Карта теней кончается у путей: крышам отбрасывать тень некуда */}
             <mesh geometry={city.walls} material={materials.city} receiveShadow raycast={() => null} />
-            <Roofs geometry={city.roofs} material={materials.cloth} />
+            <group userData={DRY}>
+                <Roofs geometry={city.roofs} material={materials.cloth} />
+            </group>
             <mesh geometry={shapes.pipes} material={materials.thing} raycast={() => null} />
             <mesh geometry={shapes.rail} material={materials.cloth} castShadow receiveShadow raycast={() => null} />
             <Train track={RAIL.tracks[0]} dir={1} speed={13} every={620} shift={210} shapes={shapes.train} material={materials.train} people={materials.people} stopped={lost} empty={lost || plague} />
@@ -482,8 +492,8 @@ export function Mumbai() {
             </Comes>
             <Crowd low={low} lost={lost} plague={plague} dark={dark} />
             <Street low={low} shapes={shapes.rides} material={materials.car} quiet={quiet} />
-            <InstancedSet geometry={shapes.banyan} material={materials.cloth} items={city.forest} hidden={!lost} castShadow={false} receiveShadow={false} speed={0.6} />
-            <InstancedSet geometry={shapes.banyan} material={materials.cloth} items={city.gardens} hidden={!equal || lost} castShadow={false} receiveShadow={false} speed={0.7} />
+            <Banyans shapes={shapes.banyan} material={materials.cloth} belts={city.forest} hidden={!lost} speed={0.6} />
+            <Banyans shapes={shapes.banyan} material={materials.cloth} belts={city.gardens} hidden={!equal || lost} speed={0.7} />
 
             <Puffs env={MUMBAI} count={low ? 34 : 64} tint="#8d9ba6" place={wrap} on={!equal} />
             <Puffs env={MUMBAI} count={low ? 22 : 46} tint="#8f9aa2" place={steam} on={!lost && !equal} />

@@ -1,18 +1,20 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { dressed, farCarGeometry, farPalmGeometry, robeGeometry, walkerGeometry } from '../../lib/cityForms';
+import { farCarGeometry, farPalmGeometry } from '../../lib/cityForms';
+import { boldFirst, spanned } from '../../lib/detail';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf } from '../../lib/peopleAssets';
 import { drawStele, STELE_ART } from '../../lib/scripts';
 import { CAIRO, createCityMaterial, createDeckMaterial, createLandMaterial, createSteleMaterial, createStoneMaterial, createThingMaterial, nileFragment } from '../../lib/shaders/cairo';
 import { createPalmMaterial } from '../../lib/shaders/dunes';
 import { lakeVertex } from '../../lib/shaders/lake';
-import { createShadeMaterial } from '../../lib/shaders/street';
 import {
     BOATS,
     DANCER,
     DROP,
+    EYE,
     GROUND,
     LOFT,
     PLATEAU,
@@ -38,13 +40,13 @@ import {
     pyramidsGeometry,
     pyreGeometry,
     roofsGeometry,
-    sitterGeometry,
     skirtGeometry,
     sphinxGeometry,
     steleGeometry,
     terraceGeometry,
 } from '../../lib/cairoForms';
 import { Atmosphere, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, seededRandom, useReversed } from './kit';
+import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { Traffic } from './StreetLife';
 
@@ -56,11 +58,6 @@ import { Traffic } from './StreetLife';
 
 const damp = THREE.MathUtils.damp;
 const smooth = THREE.MathUtils.smoothstep;
-const M = new THREE.Matrix4();
-const Q = new THREE.Quaternion();
-const P = new THREE.Vector3();
-const V1 = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
 
 /** Закат, дым над руинами и пыльная буря. */
 const MOOD = {
@@ -178,12 +175,14 @@ function Tanoura({ low, material, cloth, gone }) {
 const SKINS = ['#b97f56', '#a56f49', '#8a5a3c', '#cf9a70', '#74492f'];
 const GALABIYAS = ['#d9d2c2', '#8fa3ad', '#b9a27e', '#5d6b74', '#cfc0a2', '#7a6a58', '#e4ddcf', '#3f5a5f'];
 const DRESSES = ['#a5432f', '#2f6a74', '#c79a3a', '#7a3a5f', '#1c1a20', '#4f6f4a'];
-const away = Math.atan2(SUN[2], -SUN[0]);
 
-/** [место, роль, лицом куда]: круг слушателей, музыканты, беседа под навесом, читатели у стелы. */
-function planGuests(rand) {
+const CAST = { away: Math.atan2(SUN[2], -SUN[0]), long: 2.9, wide: 0.36 };
+
+/** Круг слушателей, музыканты, беседа под навесом, читатели у стелы. */
+function planGuests() {
+    const rand = seededRandom(0x91);
     const out = [];
-    const add = (x, z, role, at, extra = {}) => out.push({ x, z, role, at, ...extra });
+    const add = (x, z, role, at, extra = {}) => out.push({ x, z, role, face: Math.atan2(-(at[1] - z), at[0] - x), ...extra });
     for (let i = 0; i < 13; i += 1) { const a = 0.18 + (i / 12) * 2.55 + (rand() - 0.5) * 0.08; const r = 4.3 + (i % 2) * 0.95; add(DANCER.x + Math.cos(a) * r, DANCER.z + Math.sin(a) * r, 'sit', [DANCER.x, DANCER.z]); }
     [[-8.4, 0.3], [-7.4, -0.9], [-9.7, 1.9]].forEach(([x, z]) => add(x, z, 'sit', [DANCER.x, DANCER.z], { band: true }));
     [[13.6, 8.6], [15.2, 8.7], [16.9, 8.6], [12.6, 7.4], [12.5, 5.8]].forEach(([x, z]) => add(x, z, 'sit', [15.4, 6.4], { high: 0.42 }));
@@ -191,7 +190,15 @@ function planGuests(rand) {
     [[10.4, 4.4], [11.3, 3.6], [10.2, 3.2]].forEach(([x, z]) => add(x, z, 'stand', [10.6, 3.8]));
     [[-12.6, -2], [-3.2, -2.1], [1.8, -2.1], [2.6, -2.15], [16.4, -2.1], [17.2, -2.15], [21.2, -2.1]].forEach(([x, z]) => add(x, z, 'stand', [x + 1, -40]));
     [[-13.6, 2.6], [19.8, 5.4]].forEach(([x, z]) => add(x, z, 'stand', [x - 2, z]));
-    return out.map((p) => ({ ...p, seed: rand(), size: 1.6 + rand() * 0.2, woman: rand() < 0.42 && !p.band }));
+    return out.map((p) => {
+        const woman = rand() < 0.42 && !p.band;
+        const list = woman ? DRESSES : GALABIYAS;
+        const who = p.role === 'sit' ? (woman ? 'ladysquat' : 'squat') : woman ? (rand() < 0.75 ? 'hijab' : 'woman') : rand() < 0.6 ? 'galabeya' : 'man';
+        return {
+            ...p, who, at: rand(), seed: lotOf(rand, !woman && rand() < 0.3), size: (woman ? 1.58 : 1.66) + rand() * 0.14,
+            skin: new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]), coat: new THREE.Color(p.band ? '#e4ddcf' : list[Math.floor(rand() * list.length)]),
+        };
+    });
 }
 
 /**
@@ -199,59 +206,26 @@ function planGuests(rand) {
  * друг от друга и замирают, от песка уходят вниз.
  */
 function Guests({ low, fall, babel, sand }) {
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x91);
-        const people = planGuests(rand);
-        // 0 сидит, 1 в галабее, 2 в обычной одежде
-        const shapes = [sitterGeometry(!low), robeGeometry(!low), walkerGeometry(false, !low)];
-        const count = [0, 0, 0];
-        people.forEach((p) => {
-            p.kind = p.role === 'sit' ? 0 : p.woman || p.seed < 0.45 ? 1 : 2;
-            p.slot = count[p.kind];
-            count[p.kind] += 1;
-            p.face = Math.atan2(-(p.at[1] - p.z), p.at[0] - p.x);
-            p.skin = new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]);
-            const list = p.woman ? DRESSES : GALABIYAS;
-            p.coat = new THREE.Color(p.band ? '#e4ddcf' : list[Math.floor(rand() * list.length)]);
-            p.hair = p.woman ? 0.05 + rand() * 0.5 : p.kind === 1 || rand() < 0.4 ? 0.95 : rand() * 0.4;
-        });
-        const geos = shapes.map((g, k) => dressed(g, count[k], ['aLook', 'aCoat']));
-        people.forEach((p) => { geos[p.kind].attributes.aLook.setXYZW(p.slot, p.skin.r, p.skin.g, p.skin.b, -1); geos[p.kind].attributes.aCoat.setXYZW(p.slot, p.coat.r, p.coat.g, p.coat.b, p.hair); });
-        return { people, geos, shapes, count, material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.9 }) };
-    }, [low]);
-    const shade = useMemo(() => low && { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), material: createShadeMaterial() }, [low]);
-    useEffect(() => () => { rig.geos.forEach((g) => g.dispose()); rig.shapes.forEach((g) => g.dispose()); rig.material.dispose(); }, [rig]);
-    useEffect(() => () => { if (shade) { shade.geometry.dispose(); shade.material.dispose(); } }, [shade]);
-    const refs = useRef([]);
-    const shades = useRef();
+    const people = useMemo(() => planGuests(), []);
     const st = useRef({ gone: fall || sand ? 1 : 0, mute: babel ? 1 : 0 });
-    useFrame(({ clock }, delta) => {
-        const t = clock.elapsedTime;
+    useFrame((_, delta) => {
         const dt = Math.min(delta, 0.1);
         const s = st.current;
         s.gone = damp(s.gone, fall || sand ? 1 : 0, 0.8, dt);
         s.mute = damp(s.mute, babel ? 1 : 0, 0.9, dt);
-        rig.people.forEach((p, i) => {
-            const here = 1 - smooth(s.gone, p.seed * 0.6, p.seed * 0.6 + 0.35);
-            const size = Math.max(0.0001, p.size * here);
-            // Разговор — живые повороты; в немоте каждый сам по себе
-            const talk = Math.sin(t * (0.5 + p.seed) + p.seed * 40) * 0.22 * (1 - s.mute);
-            const turn = p.face + talk + s.mute * (p.band ? 0.4 : (p.seed > 0.5 ? 1 : -1) * (1.9 + p.seed));
-            const bob = p.role === 'sit' ? Math.max(0, Math.sin(t * 4.4 + i)) * 0.012 * (1 - s.mute) : 0;
-            M.compose(P.set(p.x, (p.high ?? 0) + bob, p.z), Q.setFromAxisAngle(UP, turn), V1.setScalar(size));
-            refs.current[p.kind].setMatrixAt(p.slot, M);
-            const long = here * (p.role === 'sit' ? 2.6 : 5);
-            if (shades.current) shades.current.setMatrixAt(i, M.compose(P.set(p.x, 0.03, p.z), Q.setFromAxisAngle(UP, away), V1.set(Math.max(long, 0.0001), 1, p.role === 'sit' ? 0.9 : 0.62)));
-        });
-        refs.current.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; });
-        if (shades.current) shades.current.instanceMatrix.needsUpdate = true;
     });
-    return (
-        <>
-            {rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, rig.material, rig.count[k]]} castShadow={!low} receiveShadow={!low} frustumCulled={false} raycast={() => null} />)}
-            {shade && <instancedMesh ref={shades} args={[shade.geometry, shade.material, rig.people.length]} frustumCulled={false} raycast={() => null} />}
-        </>
-    );
+    const place = useCallback((p, i, t, at) => {
+        const { gone, mute } = st.current;
+        at.here = 1 - smooth(gone, p.at * 0.6, p.at * 0.6 + 0.35);
+        // Разговор — живые повороты; в немоте каждый сам по себе
+        const talk = Math.sin(t * (0.5 + p.at) + p.at * 40) * 0.22 * (1 - mute);
+        at.turn = p.face + talk + mute * (p.band ? 0.4 : (p.at > 0.5 ? 1 : -1) * (1.9 + p.at));
+        at.x = p.x;
+        at.z = p.z;
+        at.y = (p.high ?? 0) + (p.role === 'sit' ? Math.max(0, Math.sin(t * 4.4 + i)) * 0.012 * (1 - mute) : 0);
+        at.tall = p.role === 'sit' ? 0.52 : 1;
+    }, []);
+    return <People env={CAIRO} low={low} people={people} place={place} cast={CAST} />;
 }
 
 /** То, что держится на преемственности: книги, лютня, барабаны. Груда пепла — наоборот. */
@@ -312,7 +286,7 @@ export function Cairo() {
         CAIRO.uLand.value = land;
         CAIRO.uScript.value = script;
         CAIRO.uSkyline.value = skyline;
-        return { textures: [land, script, skyline], walls: cityGeometry(plan), roofs: roofsGeometry(plan, low), palms: planPalms(plan) };
+        return { textures: [land, script, skyline], walls: cityGeometry(plan), roofs: boldFirst(roofsGeometry(plan, low), EYE, BOLD), palms: planPalms(plan) };
     }, [low]);
     useEffect(() => () => city.textures.forEach((t) => t.dispose()), [city]);
 
@@ -400,6 +374,8 @@ export function Cairo() {
 }
 
 /** Мелочь на крышах: в руинах её нет, крыши под ней обвалились. */
+/** Грань мельче этой доли расстояния тени на крышах не бросает: в карте теней она тоньше точки. */
+const BOLD = 0.003;
 function Roofs({ geometry, material }) {
     const ref = useRef();
     useFrame(() => {
@@ -407,5 +383,5 @@ function Roofs({ geometry, material }) {
         ref.current.visible = k < 0.6;
         ref.current.position.y = -k * 3;
     });
-    return <mesh ref={ref} geometry={geometry} material={material} castShadow receiveShadow raycast={() => null} />;
+    return <mesh ref={ref} geometry={geometry} material={material} castShadow receiveShadow raycast={() => null} {...spanned(geometry)} />;
 }

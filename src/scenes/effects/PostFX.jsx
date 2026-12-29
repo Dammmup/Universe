@@ -17,6 +17,7 @@ import { HUD_LAYER, optics } from '../../lib/optics';
 import { closeGate, frame, passGate } from '../../lib/frame';
 import { shadowTurn } from '../../lib/mirror';
 import { weldScene } from '../../lib/weld';
+import { useStore } from '../../store';
 
 const METER = 64;
 
@@ -263,8 +264,8 @@ function Lens({
         // ─── Сцена ──────────────────────────────────────────────────────
         if (lens) camera.layers.disable(HUD_LAYER);
         gl.setRenderTarget(rig.scene);
-        // У воды тени и зеркало пересчитываются по очереди, через кадр
-        gl.shadowMap.autoUpdate = shadowTurn();
+        // На улице тени через кадр, а у воды — по очереди с зеркалом
+        gl.shadowMap.autoUpdate = shadowTurn(Boolean(useStore.getState().location));
         gl.render(scene, camera);
         gl.shadowMap.autoUpdate = true;
         camera.layers.enable(HUD_LAYER);

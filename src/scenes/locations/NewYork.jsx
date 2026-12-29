@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../../store';
-import { carGeometry, dressed, walkerGeometry } from '../../lib/cityForms';
+import { carGeometry, dressed } from '../../lib/cityForms';
+import { withLite } from '../../lib/detail';
+import { DRY } from '../../lib/optics';
 import { PRESS, drawPress } from '../../lib/latin';
 import { noiseTexture } from '../../lib/noiseTexture';
+import { lotOf, pickWho } from '../../lib/peopleAssets';
 import { createPanorama } from '../../lib/panorama';
 import { NYC, createGroundMaterial, createScreenMaterial, createSignMaterial, createThingMaterial, createTickerMaterial, createTownMaterial, riverFragment } from '../../lib/shaders/newyork';
 import { createShadeMaterial } from '../../lib/shaders/street';
@@ -54,6 +57,7 @@ import {
 } from '../../lib/newyorkForms';
 import { Atmosphere, Flock, Ground, InstancedSet, Marker, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
+import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { SkyPanorama } from './SkyPanorama';
 import { Traffic } from './StreetLife';
@@ -67,7 +71,6 @@ const damp = THREE.MathUtils.damp;
 const smooth = THREE.MathUtils.smoothstep;
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
-const E = new THREE.Euler();
 const P = new THREE.Vector3();
 const V1 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -159,6 +162,7 @@ function SignalLights({ off }) {
 const PAINTS = ['#a2a6a9', '#17191b', '#6f767b', '#b8b2a4', '#2a3440', '#6a1a1a', '#23405c', '#8d8674', '#3d4a3c'];
 const paintOf = (kind, u) => new THREE.Color(kind === 1 ? '#f2a200' : kind === 3 ? '#8398a8' : kind === 4 ? ['#b0a996', '#8c4a22', '#3a5a4a'][Math.floor(u * 3)] : PAINTS[Math.floor(u * PAINTS.length)]);
 const lanesFor = () => makeLanes(0x2f1);
+const fleet = (how) => [carGeometry, cabGeometry, cabGeometry, carGeometry, cabGeometry].map((shape, kind) => shape(kind, how));
 const greenFor = (lane, time) => signalAt(time).who === 0;
 const underCar = () => new THREE.PlaneGeometry(6.4, 3.4).rotateX(-Math.PI / 2).translate(-2.2, 0.03, 0.2);
 
@@ -205,6 +209,8 @@ function Ship({ voyage, geometry, material, closed }) {
 }
 
 const COATS = ['#8f2f2a', '#24303f', '#c59a3a', '#3a5a48', '#7a5a3c', '#b8b0a2', '#5a3558', '#2f5f86', '#c4622a', '#1c1d20', '#d8cbb0', '#456a6e'];
+/** Костюмы и пальто строже курток. */
+const DARK = ['#24303f', '#1c1d20', '#3b3f47', '#4a4038', '#2c3a52', '#5b564e', '#33302e'];
 const SKINS = ['#f0c4a2', '#d9a582', '#b57b56', '#8a5a3c', '#5f3c28', '#e6b48c'];
 /** Цвета дворов: в расколотом городе по пальто видно, чей ты. */
 const CLANS = ['#a02c24', '#2a5596', '#c08a1e', '#33714a'];
@@ -213,91 +219,66 @@ const CLANS = ['#a02c24', '#2a5596', '#c08a1e', '#33714a'];
  * Прохожие: по бульвару, по тротуару, через переход на зелёный, у перил и
  * у киоска. При сегрегации каждый уходит в свой двор и остаётся там.
  */
+const WEAR = { coat: 3, ladycoat: 4, suit: 3, hood: 4, man: 2, woman: 3 };
+const CAST = { away: Math.atan2(SUN[2], -SUN[0]), long: 2.4, wide: 0.36 };
+
+function planFolk(low) {
+    const rand = seededRandom(0x9e0);
+    return Array.from({ length: low ? 110 : 230 }, (_, i) => {
+        const u = rand();
+        const role = u < 0.42 ? 'stroll' : u < 0.62 ? 'pave' : u < 0.86 ? 'cross' : u < 0.95 ? 'rail' : 'stand';
+        const clan = i % 4;
+        const [x0, x1, z0, z1] = YARDS[clan];
+        const lane = Math.floor(rand() * 3);
+        const kid = role !== 'rail' && rand() < 0.1;
+        const who = kid ? 'kid' : role === 'rail' && rand() < 0.75 ? (rand() < 0.55 ? 'lean' : 'rest') : pickWho(WEAR, rand());
+        const calm = who === 'suit' || who === 'coat';
+        return {
+            who, role, clan, seed: lotOf(rand, !kid && rand() < 0.16), at: rand(), dir: rand() > 0.5 ? 1 : -1,
+            x: role === 'pave' ? 12.5 + rand() * 1.3 : role === 'rail' ? QUAY + (who === 'lean' || who === 'rest' ? 0.52 : 0.75 + rand() * 0.2) : role === 'stand' ? -5.7 + rand() * 0.7 : [-4.6 + rand() * 1.1, -1.5 + rand() * 0.8, -10 + rand() * 0.9][lane],
+            z: role === 'rail' ? 34 - rand() * 80 : 5.4 + rand() * 3.4,
+            u: [rand(), rand()], home: [x0 + rand() * (x1 - x0), z0 + rand() * (z1 - z0)],
+            pace: 1.15 + rand() * 0.5, lag: rand() * 2.6, bow: (rand() - 0.5) * 1.6,
+            size: kid ? 1.12 + rand() * 0.22 : (/lady|woman|rest/.test(who) ? 1.58 : 1.68) + rand() * 0.16,
+            coat: new THREE.Color((calm ? DARK : COATS)[Math.floor(rand() * (calm ? DARK : COATS).length)]).multiplyScalar(0.8 + rand() * 0.3),
+            skin: new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]),
+        };
+    });
+}
+
 function Crowd({ low }) {
-    const total = low ? 110 : 230;
-    const rig = useMemo(() => {
-        const rand = seededRandom(0x9e0);
-        const geometry = walkerGeometry(false, !low);
-        const geo = dressed(geometry, total, ['aLook', 'aCoat']);
-        const people = Array.from({ length: total }, (_, i) => {
-            const u = rand();
-            const role = u < 0.42 ? 'stroll' : u < 0.62 ? 'pave' : u < 0.86 ? 'cross' : u < 0.95 ? 'rail' : 'stand';
-            const clan = i % 4;
-            const [x0, x1, z0, z1] = YARDS[clan];
-            const lane = Math.floor(rand() * 3);
-            return {
-                role, clan, seed: rand(), dir: rand() > 0.5 ? 1 : -1,
-                x: role === 'pave' ? 12.5 + rand() * 1.3 : role === 'rail' ? QUAY + 0.75 + rand() * 0.2 : role === 'stand' ? -5.7 + rand() * 0.7 : [-4.6 + rand() * 1.1, -1.5 + rand() * 0.8, -10 + rand() * 0.9][lane],
-                z: role === 'rail' ? 34 - rand() * 80 : 5.4 + rand() * 3.4,
-                u: [rand(), rand()], home: [x0 + rand() * (x1 - x0), z0 + rand() * (z1 - z0)],
-                pace: 1.15 + rand() * 0.5, lag: rand() * 2.6, bow: (rand() - 0.5) * 1.6,
-                size: rand() < 0.1 ? 1.1 + rand() * 0.25 : 1.58 + rand() * 0.27,
-                coat: new THREE.Color(COATS[Math.floor(rand() * COATS.length)]).multiplyScalar(0.8 + rand() * 0.3),
-                skin: new THREE.Color(SKINS[Math.floor(rand() * SKINS.length)]), hair: rand(),
-            };
-        });
-        const clans = CLANS.map((c) => new THREE.Color(c));
-        people.forEach((p, i) => geo.attributes.aLook.setXYZW(i, p.skin.r, p.skin.g, p.skin.b, -1));
-        return { people, geo, geometry, clans, material: createThingMaterial({ form: 'people', side: THREE.DoubleSide, rough: 0.9 }) };
-    }, [low, total]);
-    const shade = useMemo(() => low && { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), material: createShadeMaterial() }, [low]);
-    useEffect(() => () => { rig.geo.dispose(); rig.geometry.dispose(); rig.material.dispose(); }, [rig]);
-    useEffect(() => () => { if (shade) { shade.geometry.dispose(); shade.material.dispose(); } }, [shade]);
-    const ref = useRef();
-    const shades = useRef();
-    const away = Math.atan2(SUN[2], -SUN[0]);
-    useFrame(({ clock }) => {
-        const time = clock.elapsedTime;
+    const people = useMemo(() => planFolk(low), [low]);
+    const clans = useMemo(() => CLANS.map((c) => new THREE.Color(c)), []);
+    const place = useCallback((p, i, time, at) => {
         const { n } = signalAt(time);
         const inCycle = time - n * CYCLE_LONG;
-        const level = NYC.uSplit.value;
-        const { aLook, aCoat } = rig.geo.attributes;
-        rig.people.forEach((p, i) => {
-            let { x, z } = p;
-            let face;
-            let gait = -1;
-            if (p.role === 'stroll' || p.role === 'pave') {
-                const span = 150;
-                const run = (((p.seed * span + time * p.pace * p.dir) % span) + span) % span;
-                z = 48 - run;
-                face = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-                gait = p.seed * 50 + time * p.pace;
-            } else if (p.role === 'cross') {
-                // Каждый зелёный — на другую сторону
-                const back = (n + (p.dir > 0 ? 1 : 0)) % 2;
-                const [ax, bx] = back ? [12 + p.u[0] * 1.6, -0.3 - p.u[1] * 1.7] : [-0.3 - p.u[1] * 1.7, 12 + p.u[0] * 1.6];
-                const long = Math.abs(bx - ax);
-                const s = Math.min(1, Math.max(0, ((inCycle - p.lag) * Math.max(p.pace, long / (CYCLE.walk - p.lag - 0.5))) / long));
-                x = ax + (bx - ax) * s;
-                z = CROSSWALK.z0 + 0.3 + p.seed * (CROSSWALK.z1 - CROSSWALK.z0 - 0.6) + Math.sin(Math.PI * s) * p.bow * 0.4;
-                face = bx > ax ? 0 : Math.PI;
-                if (s > 0 && s < 1) gait = s * long;
-                else face = (s < 1 ? face : x > 5 ? Math.PI : 0) + Math.sin(time * 0.3 + p.seed * 40) * 0.6;
-            } else face = Math.PI + Math.sin(time * 0.2 + p.seed * 30) * 0.5;
-            const moved = smooth(level, p.seed * 0.6, p.seed * 0.6 + 0.4);
-            if (moved > 0) {
-                x += (p.home[0] - x) * moved;
-                z += (p.home[1] - z) * moved;
-                if (moved > 0.95) { gait = -1; face = p.seed * 6.28 + Math.sin(time * 0.15 + p.seed * 30) * 0.7; }
-            }
-            E.set(0, face, 0, 'YXZ');
-            ref.current.setMatrixAt(i, M.compose(P.set(x, 0, z), Q.setFromEuler(E), V1.setScalar(p.size)));
-            aLook.setW(i, gait < 0 ? -1 : (gait / (p.size * 0.42)) * Math.PI);
-            C.copy(p.coat).lerp(rig.clans[p.clan], moved * 0.92);
-            aCoat.setXYZW(i, C.r, C.g, C.b, p.hair);
-            if (shades.current) shades.current.setMatrixAt(i, M.compose(P.set(x, 0.025, z), Q.setFromAxisAngle(UP, away), V1.set(p.size * 2.4, 1, 0.62)));
-        });
-        ref.current.instanceMatrix.needsUpdate = true;
-        aLook.needsUpdate = true;
-        aCoat.needsUpdate = true;
-        if (shades.current) shades.current.instanceMatrix.needsUpdate = true;
-    });
-    return (
-        <>
-            <instancedMesh ref={ref} args={[rig.geo, rig.material, total]} castShadow={!low} receiveShadow={!low} frustumCulled={false} raycast={() => null} />
-            {shade && <instancedMesh ref={shades} args={[shade.geometry, shade.material, total]} frustumCulled={false} raycast={() => null} />}
-        </>
-    );
+        at.x = p.x;
+        at.z = p.z;
+        if (p.role === 'stroll' || p.role === 'pave') {
+            const span = 150;
+            at.z = 48 - ((((p.at * span + time * p.pace * p.dir) % span) + span) % span);
+            at.turn = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+            at.gait = p.at * 50 + time * p.pace;
+        } else if (p.role === 'cross') {
+            // Каждый зелёный — на другую сторону
+            const back = (n + (p.dir > 0 ? 1 : 0)) % 2;
+            const [ax, bx] = back ? [12 + p.u[0] * 1.6, -0.3 - p.u[1] * 1.7] : [-0.3 - p.u[1] * 1.7, 12 + p.u[0] * 1.6];
+            const long = Math.abs(bx - ax);
+            const s = Math.min(1, Math.max(0, ((inCycle - p.lag) * Math.max(p.pace, long / (CYCLE.walk - p.lag - 0.5))) / long));
+            at.x = ax + (bx - ax) * s;
+            at.z = CROSSWALK.z0 + 0.3 + p.at * (CROSSWALK.z1 - CROSSWALK.z0 - 0.6) + Math.sin(Math.PI * s) * p.bow * 0.4;
+            at.turn = bx > ax ? 0 : Math.PI;
+            if (s > 0 && s < 1) at.gait = s * long;
+            else at.turn = (s < 1 ? at.turn : at.x > 5 ? Math.PI : 0) + Math.sin(time * 0.3 + p.at * 40) * 0.6;
+        } else at.turn = Math.PI + (p.who === 'lean' || p.who === 'rest' ? 0 : Math.sin(time * 0.2 + p.at * 30) * 0.5);
+        const moved = smooth(NYC.uSplit.value, p.at * 0.6, p.at * 0.6 + 0.4);
+        if (moved <= 0) return;
+        at.x += (p.home[0] - at.x) * moved;
+        at.z += (p.home[1] - at.z) * moved;
+        if (moved > 0.95) { at.gait = -1; at.turn = p.at * 6.28 + Math.sin(time * 0.15 + p.at * 30) * 0.7; }
+        at.coat = C.copy(p.coat).lerp(clans[p.clan], moved * 0.92);
+    }, [clans]);
+    return <People env={NYC} low={low} people={people} place={place} cast={CAST} dull={0.7} />;
 }
 
 /** Тени деревьев, фонарей и припаркованных машин в лёгком режиме. */
@@ -371,9 +352,11 @@ export function NewYork() {
         barrier: barrierGeometry(),
         wire: wireGeometry(),
         buoy: buoyGeometry(),
-        trees: [1, 2].map((s) => planeTreeGeometry(s, !low)),
+        // Тень от листвы не различает, треть там листьев или все
+        trees: [1, 2].map((s) => (low ? planeTreeGeometry(s, false) : withLite(planeTreeGeometry(s, true), planeTreeGeometry(s, true, 3)))),
         ships: [0, 1, 2, 3].map(shipGeometry),
-        cars: [carGeometry(0), cabGeometry(1), cabGeometry(2), carGeometry(3), cabGeometry(4)],
+        cars: fleet(),
+        plainCars: fleet({ plain: true }),
     }), [low]);
     const materials = useMemo(() => ({
         town: createTownMaterial(!low),
@@ -413,9 +396,13 @@ export function NewYork() {
             <mesh geometry={town.trim} material={materials.trim} castShadow receiveShadow raycast={() => null} />
             <mesh geometry={shapes.bridge} material={materials.bridge} raycast={() => null} />
             <mesh geometry={shapes.quay} material={materials.thing} castShadow receiveShadow raycast={() => null} />
-            <InstancedSet geometry={shapes.escape} material={materials.thing} items={town.escapes} />
+            <group userData={DRY}>
+                <InstancedSet geometry={shapes.escape} material={materials.thing} items={town.escapes} />
+            </group>
             <InstancedSet geometry={shapes.tank} material={materials.thing} items={town.tanks} hidden={ruined} />
-            {shapes.trees.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.cloth} items={trees[i]} />)}
+            <group userData={DRY}>
+                {shapes.trees.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.cloth} items={trees[i]} />)}
+            </group>
 
             <mesh geometry={town.frames} material={materials.cloth} castShadow raycast={() => null} />
             <Screens screens={town.screens} />
@@ -425,8 +412,10 @@ export function NewYork() {
 
             <InstancedSet geometry={shapes.garland} material={materials.cloth} items={ONE} hidden={split || ruined} receiveShadow={false} />
             <InstancedSet geometry={shapes.cart} material={materials.cloth} items={CARTS} hidden={closed || ruined} />
-            {!ruined && <Traffic shapes={shapes.cars} material={materials.car} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={low ? createShadeMaterial : undefined} beamGeometry={underCar} shadows={!low} />}
-            <ParkedCars shapes={shapes.cars} material={materials.car} hidden={false} />
+            <group userData={DRY}>
+                {!ruined && <Traffic shapes={shapes.cars} plain={shapes.plainCars} material={materials.car} lanes={lanesFor} green={greenFor} paintOf={paintOf} beamMaterial={low ? createShadeMaterial : undefined} beamGeometry={underCar} shadows={!low} />}
+                <ParkedCars shapes={shapes.cars} material={materials.car} hidden={false} />
+            </group>
             {!ruined && <Crowd low={low} />}
             {low && !ruined && <StillShades />}
             {VOYAGES.map((voyage) => <Ship key={voyage.shift} voyage={voyage} geometry={shapes.ships[voyage.kind]} material={materials.cloth} closed={closed || ruined} />)}

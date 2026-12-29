@@ -89,6 +89,19 @@ vec3 mossTone(vec3 p) {
 }
 `;
 
+/** Как город освещает людей: огни кино и лавок, а мокрый купол блестит под небом. */
+export const MUMBAI_FOLK = {
+    key: 'mumbai',
+    common: MUMBAI_COMMON,
+    light: `{
+        // Дождь гасит краски
+        if (cloth > 0.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.86) * 0.78;
+        vec3 near = glowAt(vW.xz);
+        mGlow += diffuseColor.rgb * (glowAt(vW.xz + N.xz * 2.6) * 0.42 + near * 0.24) * exp(-max(vW.y - 3.0, 0.0) * 0.10) * (0.4 + 0.6 * vSky);
+        if (canopy > 0.5) mGlow += airAt(reflect(-V, N)) * (0.03 + 0.35 * rim);
+    }`,
+};
+
 /** Вершины башен растворяются ровно в той туче, что нарисована за ними. */
 const VEIL = `#include <fog_fragment>
 {
@@ -112,22 +125,11 @@ const surface = (options, { key, veil = false, ...rest }) => surfaceMaterial(opt
 /** Предметы: ловят свет площади, а в брошенном городе зарастают; moss — насколько. */
 export const createThingMaterial = ({ form = '', dark = 'uLost', moss = 1, ...rest } = {}) => thingMaterial({
     key: 'mumbai', env: MUMBAI, common: MUMBAI_COMMON, dark, form,
-    paint: form === 'people' || !moss ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mossTone(vW), mossAt(vW, normalize(vWN)) * step(vGlow, 59.0) * ' + moss.toFixed(2) + ');',
+    paint: !moss ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, mossTone(vW), mossAt(vW, normalize(vWN)) * step(vGlow, 59.0) * ' + moss.toFixed(2) + ');',
     light: `
-        ${form === 'people' ? `if (vGlow > 4.5) diffuseColor.rgb = vCoat.a > 0.86 ? vCoat.rgb * 0.82 : vec3(0.016, 0.012, 0.011);
-        // Дождь гасит краски
-        else if (vGlow > 2.5 && vGlow < 3.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.82) * 0.72;
-        if (vGlow > 3.5 && vGlow < 4.5) {
-            float u = fract(vCoat.a * 31.7);
-            diffuseColor.rgb = u < 0.72 ? vec3(0.022, 0.022, 0.026) : u < 0.81 ? vec3(0.035, 0.10, 0.30) : u < 0.89 ? vec3(0.30, 0.035, 0.05) : u < 0.95 ? vec3(0.42, 0.26, 0.03) : vec3(0.07, 0.26, 0.17);
-            // Мокрый купол блестит под небом
-            vec3 f = normalize(cross(dFdx(vW), dFdy(vW)));
-            vec3 look = normalize(vW - cameraPosition);
-            thingGlow += airAt(reflect(look, f)) * (0.03 + 0.35 * pow(1.0 - abs(dot(look, f)), 4.0));
-        }` : ''}
-        ${form === 'people' ? '' : `// Погасшая лампа — серое стекло
-        if (vGlow > 0.05 && vGlow < 39.0) diffuseColor.rgb *= 1.0 - 0.9 * ${dark};`}
-        thingGlow += diffuseColor.rgb * glowAt(vW.xz) * exp(-max(vW.y - 3.0, 0.0) * 0.10) * ${form === 'people' ? '0.5' : '0.36'};`,
+        // Погасшая лампа — серое стекло
+        if (vGlow > 0.05 && vGlow < 39.0) diffuseColor.rgb *= 1.0 - 0.9 * ${dark};
+        thingGlow += diffuseColor.rgb * glowAt(vW.xz) * exp(-max(vW.y - 3.0, 0.0) * 0.10) * 0.36;`,
     ...rest,
 });
 

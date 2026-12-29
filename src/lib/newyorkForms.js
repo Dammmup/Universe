@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mix, packer, ramp, ring } from './cityForms';
+import { mix, packer, ramp, ring, wheelRings } from './cityForms';
 import { seededRandom } from './geo';
 import { SHOPS, pressCell } from './latin';
 
@@ -527,8 +527,8 @@ export function buoyGeometry() {
     return done();
 }
 
-/** Платан: ветвистый ствол и жёлтая листва. aGlow 60…61 — лист. */
-export function planeTreeGeometry(seed, detail) {
+/** Платан: ветвистый ствол и жёлтая листва. aGlow 60…61 — лист. keep — остаётся каждый keep-й лист, зато крупнее. */
+export function planeTreeGeometry(seed, detail, keep = 1) {
     const rand = seededRandom(seed * 733);
     const { beam, vert, done } = packer();
     const tips = [];
@@ -552,13 +552,14 @@ export function planeTreeGeometry(seed, detail) {
         for (let i = 0; i < each; i += 1) {
             const v = new THREE.Vector3(rand() - 0.5, (rand() - 0.5) * 0.8, rand() - 0.5).normalize().multiplyScalar(0.12 + rand() ** 0.7 * 0.85);
             const at = [p[0] + v.x, p[1] + v.y, p[2] + v.z];
-            const s = (detail ? 0.1 : 0.15) * (0.7 + rand() * 0.6);
+            const s = (detail ? 0.1 : 0.15) * (0.7 + rand() * 0.6) * Math.sqrt(keep);
             const [a, t] = [rand() * 6.283, rand() * 1.5];
             const u = [Math.cos(a), Math.sin(t) * 0.5, Math.sin(a)];
             const w = [-Math.sin(a) * Math.cos(t), Math.sin(t), Math.cos(a) * Math.cos(t)];
             c.copy(tones[Math.floor(rand() * 6)]).multiplyScalar(0.7 + rand() * 0.5);
             const n = new THREE.Vector3(...u).cross(new THREE.Vector3(...w)).normalize();
             const g = 60 + rand();
+            if (i % keep) continue;
             [[-0.8, -0.5], [0.8, -0.5], [0.15, 1], [-0.8, -0.5], [0.15, 1], [-0.55, 0.45]].forEach(([x, y]) => vert(at.map((o, k) => o + (u[k] * x + w[k] * y) * s), n.toArray(), c, g));
         }
     });
@@ -677,36 +678,35 @@ export function makeLanes(seed) {
 export const PARKED = [[29, 2, 0.1], [23, 0, 0.5], [4, 2, 0.35], [-22.5, 0, 0.8], [-28.5, 2, 0.62], [-35, 0, 0.2], [-46, 4, 0.9], [-52, 0, 0.44], [-64, 0, 0.7]];
 
 /** Жёлтое такси, внедорожник и фургон: нос к +x, краска — белые вершины. */
-export function cabGeometry(kind) {
+export function cabGeometry(kind, { plain = false } = {}) {
     const { box, skin, turn, quad, done } = packer();
     const [long, a, roof, hood] = kind === 1 ? [4.9, 0.94, 1.48, 0.92] : kind === 2 ? [4.5, 0.94, 1.82, 1.06] : [6.6, 1.08, 2.9, 1.2];
     const h = long / 2;
     const paint = new THREE.Color(1, 1, 1);
     const glass = '#141b20';
-    const N = 16;
+    const N = plain ? 8 : 16;
     const body = [[-h, 0.72], [-h + 0.14, 0.93], [-h + 0.8, 1], [0, 1], [h - 0.9, 0.98], [h - 0.2, 0.91], [h, 0.68]].map(([x, k]) => ring(x, a * mix(0.88, 1, k), 0.28, 0.28 + (hood - 0.22) * k + 0.06, N, 0.36));
     skin(body, () => [paint]);
     [body[0], body[6]].forEach((r, j) => r.forEach((p, i) => { const q = r[(i + 1) % N]; quad([p[0], 0.55, 0], ...(j ? [q, p, p] : [p, q, q]), paint); }));
     const cab = kind === 1 ? [[-1.72, 0.02], [-1.15, 0.95], [-0.2, 1], [0.42, 0.97], [1.28, 0.02]] : kind === 2 ? [[-2.1, 0.02], [-1.9, 0.95], [-0.2, 1], [0.55, 0.97], [1.25, 0.02]] : [[1.0, 0.02], [1.05, 0.72], [1.8, 0.74], [2.2, 0.7], [2.75, 0.02]];
-    skin(cab.map(([x, k]) => ring(x, a * mix(0.94, 0.84, k), hood - 0.12, mix(hood + 0.04, roof, k), N, 0.34)), (j, i) => [Math.sin(((i + 0.5) / N) * Math.PI * 2) > 0.93 && j > 0 && j < cab.length - 2 ? paint : glass]);
+    skin(cab.map(([x, k]) => ring(x, a * mix(0.94, 0.84, k), hood - 0.12, mix(hood + 0.04, roof, k), N, 0.34)), (j, i) => [Math.sin(((i + 0.5) / N) * Math.PI * 2) > 0.9 && j > 0 && j < cab.length - 2 ? paint : glass]);
     if (kind === 4) { box(-1.15, 0.75, 0, 4.2, 2.25, 2.2, '#8f8878'); quad([-3.2, 1.3, 1.115], [0.8, 1.3, 1.115], [0.8, 2.5, 1.115], [-3.2, 2.5, 1.115], '#a8422c'); quad([0.8, 1.3, -1.115], [-3.2, 1.3, -1.115], [-3.2, 2.5, -1.115], [0.8, 2.5, -1.115], '#a8422c'); }
     if (kind !== 4) [-0.42, 0.5].slice(0, 1).forEach((x) => [-1, 1].forEach((s) => box(x, hood - 0.02, s * a * 0.9, 0.1, roof - hood - 0.08, 0.06, '#0d1012')));
     if (kind === 1) {
         // Шашечки по борту и плафон
-        [-1, 1].forEach((s) => { for (let i = 0; i < 12; i += 1) box(-1.2 + i * 0.2, 0.74 + (i % 2) * 0.07, s * a * 1.0, 0.1, 0.07, 0.02, '#17181a'); });
+        if (!plain) [-1, 1].forEach((s) => { for (let i = 0; i < 12; i += 1) box(-1.2 + i * 0.2, 0.74 + (i % 2) * 0.07, s * a * 1.0, 0.1, 0.07, 0.02, '#17181a'); });
         box(-0.2, roof - 0.02, 0, 0.24, 0.17, 0.62, '#fff1cc', 0.9);
         box(-0.2, roof + 0.15, 0, 0.26, 0.03, 0.66, '#d9a11c');
     }
     const [axle, wheel] = [h - 0.88, kind === 4 ? 0.42 : 0.35];
     [-axle, axle].forEach((x) => [-1, 1].forEach((s) => {
-        const pts = [[0.001, 0.13], [wheel * 0.55, 0.13], [wheel * 0.62, 0.1], [wheel, 0.09], [wheel, -0.1]].map(([r, d]) => Array.from({ length: 14 }, (_, i) => { const t = (i / 14) * Math.PI * 2 * s; return [x + Math.cos(t) * r, wheel + Math.sin(t) * r, s * (a - 0.1 + d)]; }));
-        skin(pts, (j) => [j < 2 ? '#a5a9ab' : '#121315']);
+        skin(wheelRings(x, s, wheel, a, plain), (j) => [j < (plain ? 1 : 2) ? '#a5a9ab' : '#121315']);
     }));
     [-1, 1].forEach((s) => {
         const [zf, zr] = [s * a * 0.68, s * a * 0.72];
-        box(h - 0.12, 0.6, zf, 0.16, 0.2, 0.42, '#30353a');
+        if (!plain) box(h - 0.12, 0.6, zf, 0.16, 0.2, 0.42, '#30353a');
         quad([h - 0.03, 0.62, zf + 0.18], [h - 0.03, 0.62, zf - 0.18], [h - 0.03, 0.78, zf - 0.18], [h - 0.03, 0.78, zf + 0.18], '#fff3dc', 2);
-        box(-h + 0.12, 0.66, zr, 0.16, 0.22, 0.34, '#2a1512');
+        if (!plain) box(-h + 0.12, 0.66, zr, 0.16, 0.22, 0.34, '#2a1512');
         quad([-h + 0.03, 0.68, zr - 0.15], [-h + 0.03, 0.68, zr + 0.15], [-h + 0.03, 0.86, zr + 0.15], [-h + 0.03, 0.86, zr - 0.15], '#ff1a0c', 24);
     });
     [-h - 0.02, h + 0.0].forEach((x) => box(x, 0.36, 0, 0.1, 0.18, a * 1.8, '#9a9da0'));

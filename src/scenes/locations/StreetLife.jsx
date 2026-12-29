@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { dressed, driveLane } from '../../lib/cityForms';
+import { driveLane } from '../../lib/cityForms';
+import { createFleet } from '../../lib/fleet';
+import { ECHOED, shadowLight, SHOWN } from '../../lib/inView';
 
 /** Жизнь улицы, общая для городов. */
 
@@ -10,33 +12,39 @@ const Q = new THREE.Quaternion();
 const P = new THREE.Vector3();
 const V1 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const ONE = new THREE.Vector3(1, 1, 1);
+
+/** Наборы парка машин (lib/fleet.js): refs складывает их меши по порядку. */
+export function FleetSets({ fleet, refs, material, shadows, receiveShadow = false }) {
+    return fleet.sets.map(({ geometry, count, echo }, j) => (
+        <instancedMesh key={geometry.uuid} ref={(m) => { refs.current[j] = m; }} args={[geometry, material, count]} castShadow={shadows && echo} receiveShadow={receiveShadow} frustumCulled={false} raycast={() => null} {...(echo ? ECHOED : SHOWN)} />
+    ));
+}
 
 /**
  * Поток машин. lanes(jam) — полосы, green(lane, время) — открыт ли ей путь,
  * paintOf(kind, u) — цвет, beamMaterial — пятно света от
  * фар (или тени), если оно нужно: лежит на земле от носа машины вперёд.
+ * plain — простые копии тех же форм: для дали, отражения и теней.
  */
-export function Traffic({ shapes, material, jam = false, lanes: layout, green, paintOf, beamMaterial, beamGeometry, shadows = false }) {
+export function Traffic({ shapes, plain = shapes, material, jam = false, lanes: layout, green, paintOf, beamMaterial, beamGeometry, shadows = false }) {
+    const root = useRef();
     const refs = useRef([]);
     const beams = useRef();
+    const sun = useRef(null);
     const beam = useMemo(() => beamMaterial && { geometry: beamGeometry?.() ?? new THREE.PlaneGeometry(10, 5).rotateX(-Math.PI / 2).translate(5, 0.03, 0), material: beamMaterial() }, [beamMaterial, beamGeometry]);
     useEffect(() => () => { beam?.geometry.dispose(); beam?.material.dispose(); }, [beam]);
     const rig = useMemo(() => {
         const lanes = layout(jam);
-        const count = shapes.map(() => 0);
-        let all = 0;
-        lanes.forEach((lane) => [...lane.cars, ...lane.idle].forEach((car) => {
-            car.beam = all;
-            all += 1;
-            car.slot = count[car.kind];
-            count[car.kind] += 1;
-            car.paint = paintOf(car.kind, car.tint);
-        }));
-        const geos = shapes.map((g, k) => dressed(g, Math.max(1, count[k]), ['aPaint']));
-        return { lanes, count, geos, all };
+        const cars = lanes.flatMap((lane) => [...lane.cars, ...lane.idle]);
+        cars.forEach((car, i) => { car.slot = i; car.paint = paintOf(car.kind, car.tint); });
+        return { lanes, all: cars.length, fleet: createFleet(shapes, plain, cars.map((car) => car.kind)) };
     }, [shapes]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => () => rig.geos.forEach((g) => g.dispose()), [rig]);
-    useFrame(({ clock }, delta) => {
+    useEffect(() => () => rig.fleet.dispose(), [rig]);
+    useFrame(({ clock, camera, scene }, delta) => {
+        if (shadows && !sun.current?.parent) sun.current = shadowLight(scene);
+        rig.fleet.aim(camera, shadows ? sun.current : null, root.current.matrixWorld.elements[13]);
+        let lit = 0;
         // Долгий кадр делим, иначе машины проскакивают друг в друга
         // и не отстаём от светофора на слабой машине
         const span = Math.min(delta, 1);
@@ -45,26 +53,22 @@ export function Traffic({ shapes, material, jam = false, lanes: layout, green, p
             const open = green(lane, clock.elapsedTime);
             for (let i = 0; i < steps; i += 1) driveLane(lane, span / steps, open, jam);
             Q.setFromAxisAngle(UP, lane.turn);
-            const put = (car, k) => {
-                const mesh = refs.current[car.kind];
+            lane.cars.forEach((car) => {
                 const [x, z] = lane.at(car.s);
-                P.set(x, 0, z);
-                mesh.setMatrixAt(car.slot, M.compose(P, Q, V1.setScalar(k)));
-                mesh.geometry.attributes.aPaint.setXYZW(car.slot, car.paint.r, car.paint.g, car.paint.b, car.brake ? 1 : 0);
+                rig.fleet.park(car.slot, x, 0, z, lane.turn, car.long, car.paint, car.brake ? 1 : 0);
                 if (!beam) return;
-                P.addScaledVector(V1.set(Math.cos(lane.turn), 0, -Math.sin(lane.turn)), car.long / 2);
-                beams.current.setMatrixAt(car.beam, M.compose(P, Q, V1.setScalar(k)));
-            };
-            lane.cars.forEach((car) => put(car, 1));
-            lane.idle.forEach((car) => put(car, 0.0001));
+                P.set(x, 0, z).addScaledVector(V1.set(Math.cos(lane.turn), 0, -Math.sin(lane.turn)), car.long / 2);
+                beams.current.setMatrixAt(lit, M.compose(P, Q, ONE));
+                lit += 1;
+            });
         });
-        if (beam) beams.current.instanceMatrix.needsUpdate = true;
-        refs.current.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; mesh.geometry.attributes.aPaint.needsUpdate = true; });
+        rig.fleet.show(refs.current);
+        if (beam) { beams.current.count = lit; beams.current.instanceMatrix.needsUpdate = true; }
     });
     return (
-        <>
-            {rig.geos.map((g, k) => <instancedMesh key={g.uuid} ref={(m) => { if (m) refs.current[k] = m; }} args={[g, material, Math.max(1, rig.count[k])]} castShadow={shadows} frustumCulled={false} raycast={() => null} />)}
+        <group ref={root}>
+<FleetSets fleet={rig.fleet} refs={refs} material={material} shadows={shadows} />
             {beam && <instancedMesh ref={beams} args={[beam.geometry, beam.material, rig.all]} frustumCulled={false} raycast={() => null} />}
-        </>
+        </group>
     );
 }
