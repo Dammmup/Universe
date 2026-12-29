@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { noiseTexture, SLOPE } from '../noiseTexture';
 import { CUT_EDGE, WILDS } from '../jungleForms';
 import { lakeFragment } from './lake';
+import { CUT, CUT_TEST, cutFirst } from '../leafCut';
 
 /**
  * Джунгли: лесная подстилка и речной ил, листва, мутная река.
@@ -330,7 +331,9 @@ const WORLD = /* glsl */ `
 `;
 
 /** smoothEdge — сглаживать края листьев (нужен буфер со сглаживанием). */
-export function createFoliage(smoothEdge) {
+export const createFoliage = (smoothEdge) => cutFirst(() => foliage(smoothEdge), smoothEdge);
+
+function foliage(smoothEdge) {
     JUNGLE.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({
         roughness: 0.6, metalness: 0, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: smoothEdge,
@@ -342,6 +345,7 @@ export function createFoliage(smoothEdge) {
             .replace('#include <begin_vertex>', `#include <begin_vertex>\n${BEND}\n${WORLD}`);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${MAP}\n${ALPHA}
+                uniform float uCut;
                 uniform sampler2D uLeafB;
                 uniform vec3 uSunDir;
                 uniform vec3 uSunCol;
@@ -353,7 +357,8 @@ export function createFoliage(smoothEdge) {
                 vec3 treeGlow;
                 float treeShine;
                 float treeRough;`)
-            .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOR}`)
+            .replace('#include <color_fragment>', `${CUT}\n#include <color_fragment>\n${COLOR}`)
+            .replace('#include <alphatest_fragment>', CUT_TEST)
             .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColorBlended *= treeShine;\nmaterial.specularF90 *= treeShine;')
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = treeRough;')
             .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(treeN, 0.0)).xyz);')

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { noiseTexture, SLOPE } from '../noiseTexture';
 import { WEB, WOODS } from '../borealForms';
 import { lakeFragment } from './lake';
+import { CUT, CUT_TEST, cutFirst } from '../leafCut';
 
 /**
  * Тайга: подстилка с грибницей, хвоя и листва, лесное озеро, пламя.
@@ -332,7 +333,9 @@ const TREE_WORLD = /* glsl */ `
 `;
 
 /** smoothEdge — сглаживать края листьев (нужен буфер со сглаживанием). */
-export function createTreeMaterial(smoothEdge) {
+export const createTreeMaterial = (smoothEdge) => cutFirst(() => treeMaterial(smoothEdge), smoothEdge);
+
+function treeMaterial(smoothEdge) {
     BOREAL.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({
         roughness: 0.82, metalness: 0, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: smoothEdge,
@@ -344,12 +347,14 @@ export function createTreeMaterial(smoothEdge) {
             .replace('#include <begin_vertex>', `#include <begin_vertex>\n${TREE_BEND}\n${TREE_WORLD}`);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${MAP}\n${TREE_ALPHA}
+                uniform float uCut;
                 uniform vec3 uSunDir;
                 uniform vec3 uSunCol;
                 varying vec3 vW;
                 varying vec3 vWN;
                 vec3 treeGlow;`)
-            .replace('#include <color_fragment>', `#include <color_fragment>\n${TREE_COLOR}`)
+            .replace('#include <color_fragment>', `${CUT}\n#include <color_fragment>\n${TREE_COLOR}`)
+            .replace('#include <alphatest_fragment>', CUT_TEST)
             // Нормаль кроны, а не ленты: иначе изнанка лап чернеет
             .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(vWN, 0.0)).xyz);')
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += treeGlow;');

@@ -39,7 +39,7 @@ import {
     wildsTexture,
 } from '../../lib/jungleForms';
 import { logGeometry } from '../../lib/borealForms';
-import { Atmosphere, DetailedSet, GlowLight, Ground, InstancedSet, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
+import { Atmosphere, DetailedSet, GlowLight, Ground, InstancedSet, Leafy, Marker, Particles, Rain, mergeParts, seededRandom, useReversed, useVertexMaterial } from './kit';
 import { Beasts } from './JungleBeasts';
 import { Lake } from './Lake';
 import { Puffs } from './Puffs';
@@ -350,7 +350,7 @@ export function Jungle() {
             {leaves(shapes.ferns, wilds.ferns, { castShadow: false })}
             {leaves(shapes.tall, wilds.tall, shadow)}
             {leaves(shapes.wide, wilds.wide, shadow)}
-            <mesh geometry={shapes.lianas} material={materials.leaf} castShadow customDepthMaterial={materials.shadow} raycast={() => null} />
+            <Leafy geometry={shapes.lianas} material={materials.leaf} castShadow customDepthMaterial={materials.shadow} />
             <InstancedSet geometry={shapes.torch} material={petals} items={wilds.torches} hidden={withered} castShadow={false} />
             <InstancedSet geometry={shapes.log} material={materials.leaf} items={LOG_ITEM} />
             <InstancedSet geometry={shapes.ferns[1]} material={materials.leaf} items={LOG_FERNS} castShadow={false} />

@@ -2013,6 +2013,31 @@ test('Раскладка места: ближнее первым, ни одна 
     const once = near.renderOrder; layScene(scene, new THREE.Vector3(0, 0, 500)); assert.equal(near.renderOrder, once, 'второй раз не раскладываем');
 });
 
+test('Листва в два прохода: вырез и цвет одной программой, в лёгком режиме один', async () => {
+    const { cutFirst } = await lib('lib/leafCut'); const THREE = await import('three');
+    const make = () => {
+        const m = new THREE.MeshStandardMaterial({ alphaTest: 0.5 });
+        m.onBeforeCompile = (shader) => { shader.uniforms.own = { value: 1 }; };
+        m.customProgramCacheKey = () => 'leaf';
+        return m;
+    };
+    const leaf = cutFirst(make, true);
+    const { cut } = leaf.userData;
+    const uniforms = [cut, leaf].map((m) => { const shader = { uniforms: {} }; m.onBeforeCompile(shader); return shader.uniforms; });
+    assert.deepEqual(uniforms.map((u) => [u.uCut.value, u.own.value]), [[1, 1], [0, 1]]);
+    // Разойдись программы — вершины округлились бы по-разному, и глубина не совпала бы
+    assert.equal(cut.customProgramCacheKey(), leaf.customProgramCacheKey());
+    assert.deepEqual(cut.defines, leaf.defines);
+    assert.ok(!cut.colorWrite && cut.depthWrite && leaf.colorWrite);
+    assert.equal(leaf.depthFunc, THREE.EqualDepth);
+    let gone = 0;
+    cut.addEventListener('dispose', () => { gone += 1; });
+    leaf.dispose();
+    assert.equal(gone, 1);
+    const plain = cutFirst(make, false);
+    assert.ok(!plain.userData.cut && !('CUT_FIRST' in plain.defines));
+});
+
 test('Вода вырезана формой: каналы открыты, берега сухие', () => {
     const [a, d] = [mods.amsterdam, mods.dubai];
     // Есть ли над точкой (u, v) хоть одна грань; k — какие две оси формы лежат в плоскости

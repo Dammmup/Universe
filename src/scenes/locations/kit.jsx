@@ -423,6 +423,9 @@ export function InstancedSet({
     onClick,
 }) {
     const ref = useRef();
+    // Листва рисуется дважды: сперва вырез в глубину, потом цвет видимого (lib/leafCut.js)
+    const { cut } = material.userData;
+    const cutRef = useRef();
     const eye = useStore((s) => locationById(s.location)?.shot.pos);
     const prepared = useMemo(() => nearFirst(items.map((it) => {
         const c = toColor(it.c);
@@ -461,6 +464,7 @@ export function InstancedSet({
         // Краски заводим сразу и спрятанному набору: появись они потом, three
         // собрал бы материалу второй шейдер посреди показа
         mesh.instanceColor ??= new THREE.InstancedBufferAttribute(new Float32Array(prepared.length * 3).fill(1), 3);
+        if (cut) Object.assign(cutRef.current, { instanceMatrix: mesh.instanceMatrix, instanceColor: mesh.instanceColor });
         const { b, h } = progress.current;
         // Спрятанный целиком набор не рисуем: вершины нулевого размера тоже стоят времени
         mesh.visible = h < 1 || prepared.some((it) => !it.hideable);
@@ -530,11 +534,12 @@ export function InstancedSet({
         mesh.instanceColor.needsUpdate = true;
     });
 
+    const turn = turnOf(prepared, eye, material);
     return (
         <instancedMesh
             ref={ref}
             args={[geometry, material, prepared.length]}
-            renderOrder={turnOf(prepared, eye, material)}
+            renderOrder={turn}
             castShadow={castShadow}
             receiveShadow={receiveShadow}
             customDepthMaterial={depthMaterial}
@@ -542,7 +547,18 @@ export function InstancedSet({
             onClick={onClick}
             frustumCulled={false}
             {...passes}
-        />
+        >
+            {cut && <instancedMesh ref={cutRef} args={[geometry, cut, prepared.length]} renderOrder={turn - 1} receiveShadow={receiveShadow} raycast={() => null} frustumCulled={false} {...passes} />}
+        </instancedMesh>
+    );
+}
+
+/** Одна сетка листвы: как InstancedSet, сперва вырез, потом цвет. */
+export function Leafy({ geometry, material, ...rest }) {
+    return (
+        <mesh geometry={geometry} material={material} raycast={() => null} {...rest}>
+            {material.userData.cut && <mesh geometry={geometry} material={material.userData.cut} renderOrder={-1} receiveShadow={rest.receiveShadow} raycast={() => null} />}
+        </mesh>
     );
 }
 
