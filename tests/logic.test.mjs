@@ -1995,6 +1995,40 @@ test('Простые копии: машина тех же размеров вт�
     assert.deepEqual(byAway([{ p: [0, 0, -40], s: [1, 1, 1] }, { p: [0, 0, -40], s: [0.5, 0.5, 0.5] }, { p: [0, 0, -300] }], [0, 0, 0], [50, 100]).map((l) => l.length), [1, 1, 1]);
 });
 
+test('Раскладка места: ближнее первым, ни одна грань не потеряна', async () => {
+    const { frontFirst, layScene } = await lib('lib/lay'); const THREE = await import('three'); const { packer } = mods.city; const eye = new THREE.Vector3(0, 0, 10);
+    const row = () => { const t = packer(); [-300, -5, -90, -20].forEach((z) => t.box(0, 0, z, 2, 2, 2, '#ffffff')); return t.done(); };
+    const corners = (g) => Array.from({ length: g.index ? g.index.count / 3 : g.attributes.position.count / 3 }, (_, f) => [0, 1, 2].flatMap((k) => { const v = g.index ? g.index.getX(f * 3 + k) : f * 3 + k; return [0, 1, 2].map((a) => g.attributes.position.getComponent(v, a)); }).join());
+    const away = (g) => corners(g).map((c) => { const n = c.split(',').map(Number); return Math.hypot((n[0] + n[3] + n[6]) / 3, (n[1] + n[4] + n[7]) / 3, (n[2] + n[5] + n[8]) / 3 - 10); });
+    const [was, now] = [row(), row()]; const mean = frontFirst(now, eye); assert.deepEqual(corners(now).sort(), corners(was).sort());
+    away(now).reduce((a, b) => { assert.ok(b > a * 0.92, `после ${a.toFixed(0)} м нарисовано ${b.toFixed(0)} м`); return b; }); assert.ok(mean > 10 && mean < 40, `среднее ${mean}`);
+    // Отрезки, которые рисуются порознь, остаются на своих местах
+    const { withLite } = await lib('lib/detail'); const pair = withLite(row(), row()); const spans = structuredClone(pair.userData.spans); const [from, count] = spans.lite; const part = (g) => corners(g).slice(from / 3, (from + count) / 3).sort();
+    const before = part(pair); assert.notEqual(frontFirst(pair, eye), null); assert.deepEqual(pair.userData.spans, spans); assert.deepEqual(part(pair), before);
+    // Очередь получает только тот, у кого её не было
+    const scene = new THREE.Scene(); const solid = new THREE.MeshBasicMaterial(); const add = (z, order = 0, material = solid) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(), material); m.position.z = z; m.renderOrder = order; scene.add(m); return m; };
+    const [far, near, own, glass] = [add(-200), add(0), add(-50, 8), add(-50, 0, new THREE.MeshBasicMaterial({ transparent: true }))]; layScene(scene, eye);
+    assert.ok(near.renderOrder > 0 && near.renderOrder < far.renderOrder && far.renderOrder < 1); assert.equal(own.renderOrder, 8); assert.equal(glass.renderOrder, 0);
+    const twin = new THREE.Mesh(near.geometry, solid); scene.add(twin); layScene(scene, eye); assert.equal(twin.renderOrder, near.renderOrder, 'двойник встаёт туда же');
+    const once = near.renderOrder; layScene(scene, new THREE.Vector3(0, 0, 500)); assert.equal(near.renderOrder, once, 'второй раз не раскладываем');
+});
+
+test('Вода вырезана формой: каналы открыты, берега сухие', () => {
+    const [a, d] = [mods.amsterdam, mods.dubai];
+    // Есть ли над точкой (u, v) хоть одна грань; k — какие две оси формы лежат в плоскости
+    const covers = (g, u, v, [i, j]) => { const { array: p } = g.attributes.position; const n = g.index ? g.index.count : p.length / 3; for (let f = 0; f < n; f += 3) { const q = [0, 1, 2].map((c) => (g.index ? g.index.getX(f + c) : f + c) * 3); const s = q.map((o, c) => { const e = q[(c + 1) % 3]; return (p[e + i] - p[o + i]) * (v - p[o + j]) - (p[e + j] - p[o + j]) * (u - p[o + i]); }); if (s.every((x) => x > 0) || s.every((x) => x < 0)) return true; } return false; };
+    const at = [-150, -1.6, -130]; const [ground, [banks, spill]] = [a.groundGeometry(false), a.waterGeometry(at, false)];
+    [-60, 1, 90, 231, 317].forEach((s) => [-90, -72, -50, -15, -9, 0.4, 9, 15, 40, 72, 90].forEach((off) => {
+        const p = a.at(s + 0.37, off); const wet = a.inCanal(off); const where = `s ${s}, off ${off}`;
+        assert.equal(covers(ground, p.x, p.z, [0, 2]), !wet, `земля: ${where}`); assert.equal(covers(banks, p.x - at[0], at[2] - p.z, [0, 1]), wet, `вода: ${where}`); assert.ok(covers(spill, p.x - at[0], at[2] - p.z, [0, 1]), `разлив: ${where}`);
+    }));
+    const outside = a.at(100, a.DIKE.top[1] + 4); assert.ok(!covers(spill, outside.x - at[0], at[2] - outside.z, [0, 1]), 'разлив за дамбой');
+    const land = d.landGeometry(false); const [dry, edge] = d.landParts(land); const p = land.attributes.position; const seen = new Set();
+    const wetAt = (v) => d.lakeAt(p.getX(v), p.getZ(v)) < 0 || p.getX(v) < d.coast(p.getZ(v)); const faces = (g) => Array.from({ length: g.index.count / 3 }, (_, f) => [0, 1, 2].map((k) => g.index.getX(f * 3 + k)));
+    faces(dry).forEach((f) => { seen.add(f.join()); assert.ok(!f.some(wetAt), 'сухая грань в воде'); }); faces(edge).forEach((f) => seen.add(f.join()));
+    faces(land).forEach((f) => { if (!seen.has(f.join())) assert.ok(f.every(wetAt), 'пропала грань с сушей'); }); assert.ok(edge.index.count < land.index.count * 0.12, `у воды ${edge.index.count / 3} граней`);
+});
+
 test('Длинные звенья волокон: та же нить, меньше точек', async () => {
     const { fiberData, longLinks } = await lib('lib/mindAssets'); const { FIBER, neurons, tracts } = await lib('data/mindPlan');
     const fibers = tracts(0.05); const { index, position } = fiberData(fibers, neurons()); assert.deepEqual(longLinks(fibers.length, 1), index);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { Glow } from '../../lib/glow';
 import {
     adaptFragment,
     filmFragment,
@@ -15,8 +15,10 @@ import {
 } from '../../lib/shaders/lens';
 import { HUD_LAYER, optics } from '../../lib/optics';
 import { closeGate, frame, passGate } from '../../lib/frame';
+import { layScene } from '../../lib/lay';
 import { shadowTurn } from '../../lib/mirror';
 import { weldScene } from '../../lib/weld';
+import { locationById } from '../../data/locations';
 import { useStore } from '../../store';
 
 const METER = 64;
@@ -86,11 +88,11 @@ function createCamera(gl) {
     const meterPass = makePass(meterFragment, { tMap: v(scene.texture), uTexel: v(new THREE.Vector2(1 / METER, 1 / METER)) });
     const adapt = makePass(adaptFragment, { tMeter: v(meter.texture), tBefore: v(null), uRange: v(new THREE.Vector2(1, 1)), uDelta: v(0) });
     const film = makePass(filmFragment, {
-        tMap: v(null), tExposure: v(null), uVignette: v(0.44), uAberration: v(0), uGrain: v(0), uTime: v(0),
+        tMap: v(null), tGlow: v(null), uGlow: v(0), tExposure: v(null), uVignette: v(0.44), uAberration: v(0), uGrain: v(0), uTime: v(0),
         uSize: v(new THREE.Vector2(1, 1)), toneMappingExposure: v(1),
         ...depth, uHeat: v(0), uHorizonAt: v(0.5), uSharp: v(0), uSmooth: v(0), uTexel: v(new THREE.Vector2(1, 1)),
     });
-    const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
+    const bloom = new Glow(new THREE.Vector2(1, 1), 0.5, 0.58, 0.85);
 
     // Глаз начинает с обычной экспозиции, а не с чёрного кадра
     const clear = gl.getClearColor(new THREE.Color());
@@ -252,6 +254,8 @@ function Lens({
             compile: () => {
                 // Пока слой за вуалью и ни разу не нарисован, сшиваем его формы
                 weldScene(scene);
+                const place = locationById(useStore.getState().location);
+                if (place) layScene(scene, POINT.fromArray(place.shot.pos));
                 gl.setRenderTarget(rig.scene);
                 const materials = gl.compile(scene, camera);
                 gl.setRenderTarget(null);
@@ -328,12 +332,8 @@ function Lens({
         // ─── Свечение ───────────────────────────────────────────────────
         // Нулевая сила выключает проход целиком: пять размытий считались бы
         // вхолостую как раз на слабой машине
-        if (bloomStrength > 0) {
-            const { autoClear } = gl;
-            gl.autoClear = false;
-            rig.bloom.render(gl, null, current, dt, false);
-            gl.autoClear = autoClear;
-        }
+        rig.film.u.uGlow.value = bloomStrength > 0 ? 1 : 0;
+        if (bloomStrength > 0) rig.film.u.tGlow.value = rig.bloom.of(gl, current.texture);
 
         // ─── Экспозиция ─────────────────────────────────────────────────
         const [before, after] = rig.eye;

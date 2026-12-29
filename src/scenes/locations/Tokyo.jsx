@@ -41,7 +41,7 @@ import {
     trainGeometry,
     waitAt,
 } from '../../lib/tokyoForms';
-import { Atmosphere, GlowLight, InstancedSet, Marker, Particles, Rain, seededRandom, useReversed } from './kit';
+import { Atmosphere, Breakable, GlowLight, InstancedSet, Marker, Particles, Rain, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Crowd as People } from './People';
 import { SkyPanorama } from './SkyPanorama';
@@ -316,6 +316,8 @@ const CARPS = Array.from({ length: 22 }, (_, i) => {
     const x = -11 + Math.floor(i / 2) * 2.2;
     return { p: [x, 13.4 + row * 2.2 - Math.cos((x / 12) * 1.5) * 1.3, 1 - row * 3], s: [0.9 + (i % 3) * 0.2, 0.9 + (i % 3) * 0.2, 0.9 + (i % 3) * 0.2], r: 0.5, c: ['#e8402c', '#2f6fd0', '#1c1e24', '#ef8fb4', '#46a860'][i % 5], d: (i * 0.37) % 1 };
 });
+/** Пагода начинает таять с верхушки (lib/shaders/tokyo.js). */
+const melting = () => TOKYO.uGone.value > 0;
 const SAKURA_SETS = [1, 2].map((s) => SAKURA.filter((_, i) => i % 2 === s - 1).map(([x, z, k], i) => ({ p: [x, 0, z], s: [k, k, k], r: i * 2.1 + s })));
 
 export function Tokyo() {
@@ -356,7 +358,8 @@ export function Tokyo() {
         facade: createFacadeMaterial(!low),
         thing: createGlowMaterial(),
         neon: createGlowMaterial({ power: 'neon' }),
-        temple: createGlowMaterial({ melt: true, side: THREE.DoubleSide }),
+        temple: createGlowMaterial({ melt: true, whole: true, side: THREE.DoubleSide }),
+        melting: createGlowMaterial({ melt: true, side: THREE.DoubleSide }),
         car: createGlowMaterial({ form: 'car', rough: 0.22, metal: 0.25 }),
         train: createGlowMaterial({ rough: 0.32, metal: 0.3 }),
         carp: createGlowMaterial({ form: 'carp', side: THREE.DoubleSide }),
@@ -394,8 +397,8 @@ export function Tokyo() {
             <mesh ref={beacon} geometry={shapes.beacon} material={materials.neon} position={[BEACON[0], 0, BEACON[1]]} raycast={() => null} />
             <mesh geometry={shapes.street} material={materials.thing} raycast={() => null} />
 
-            <mesh geometry={shapes.temple} material={materials.temple} raycast={() => null} />
-            {shapes.sakura.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.temple} items={SAKURA_SETS[i]} castShadow={false} receiveShadow={false} />)}
+            <Breakable geometry={shapes.temple} whole={materials.temple} broken={materials.melting} when={melting} />
+            {shapes.sakura.map((g, i) => <InstancedSet key={g.uuid} geometry={g} material={materials.melting} items={SAKURA_SETS[i]} castShadow={false} receiveShadow={false} />)}
             <Particles mode="fall" count={low ? 50 : 110} area={[34, 9, 26]} center={[(TEMPLE.x0 + TEMPLE.x1) / 2, 4.5, -5]} size={0.13} speed={0.7} color="#ffc4d4" amount={forgotten ? 0 : 0.9} additive={false} opacity={0.9} seed={53} />
             <Parking geometry={shapes.parking} material={materials.thing} />
             <ParkedCars shapes={shapes.cars} material={materials.car} />

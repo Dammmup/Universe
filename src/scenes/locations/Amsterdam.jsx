@@ -78,6 +78,7 @@ import {
     towerGeometry,
     turtleGeometry,
     wallsGeometry,
+    waterGeometry,
 } from '../../lib/amsterdamForms';
 import { SIGNS, drawSigns } from '../../lib/canalSigns';
 import { carGeometry, dressed, farCarGeometry, toWorld } from '../../lib/cityForms';
@@ -204,6 +205,9 @@ function Climate({ mood, cars, flood, dim, force, low }) {
     });
     return null;
 }
+/** Середина водяного зеркала. */
+const BASIN = [-150, WATER.usual, -130];
+const waterShapes = (detail) => { const [banks, spill] = waterGeometry(BASIN, detail); return { banks, spill }; };
 /** Воды нет, когда канал засыпан доверху. */
 const waterLevel = () => (AMS.uCars.value > 0.9 && AMS.uLevel.value < -0.4 ? null : AMS.uLevel.value);
 
@@ -677,6 +681,7 @@ export function Amsterdam() {
         signs: signsGeometry(town.plan),
         banner: bannerGeometry(),
         ground: groundGeometry(!low),
+        ...waterShapes(!low),
         fill: fillGeometry(),
         walls: wallsGeometry(),
         dike: dikeGeometry(0),
@@ -786,7 +791,7 @@ export function Amsterdam() {
                 <Fill geometry={shapes.fill} material={materials.fill} />
             </group>
             <group renderOrder={3}>
-                <MirrorFloor low={low} fragment={waterFragment} uniforms={AMS} size={[720, 480]} position={[-150, WATER.usual, -130]} level={waterLevel} />
+                <MirrorFloor low={low} fragment={waterFragment} uniforms={AMS} size={[720, 480]} position={BASIN} level={waterLevel} shape={() => (AMS.uLevel.value < -0.02 ? shapes.banks : shapes.spill)} />
             </group>
             <group renderOrder={4} userData={DRY}>
                 <mesh geometry={shapes.dike} material={materials.ground} {...still} />

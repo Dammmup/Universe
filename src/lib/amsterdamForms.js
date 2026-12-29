@@ -421,7 +421,8 @@ export function towerGeometry() {
 // ─── Набережные и мосты ─────────────────────────────────────────────────────
 
 /** Сетка по дуге: rows — off с шагом, y(off, s) — высота. Обход лицом вверх. */
-function sheet(rows, from, to, steps, height) {
+/** open — какие полосы (по середине) не закрывать. */
+function sheet(rows, from, to, steps, height, open = () => false) {
     const [position, normal, index] = [[], [], []];
     const n = rows.length;
     for (let j = 0; j <= steps; j += 1) {
@@ -434,7 +435,7 @@ function sheet(rows, from, to, steps, height) {
             const slope = (height(b, s) - height(a, s)) / (b - a);
             const k = Math.hypot(1, slope);
             normal.push((-slope * Math.cos(p.turn)) / k, 1 / k, (slope * Math.sin(p.turn)) / k);
-            if (i < n - 1 && j < steps) { const v = j * n + i; index.push(v, v + 1, v + n + 1, v, v + n + 1, v + n); }
+            if (i < n - 1 && j < steps && !open((off + rows[i + 1]) / 2)) { const v = j * n + i; index.push(v, v + 1, v + n + 1, v, v + n + 1, v + n); }
         });
     }
     const geo = new THREE.BufferGeometry();
@@ -443,10 +444,37 @@ function sheet(rows, from, to, steps, height) {
     geo.setIndex(index);
     return geo;
 }
-/** Земля города и польдера: каналы вырезает шейдер, дамба с проёмом — отдельно. */
+/** Земля города и польдера: над каналами её нет, дамба с проёмом — отдельно. */
 export function groundGeometry(detail) {
     const rows = [-159, -140, -120, -100, -80, -64, -44, -20, -11, 0, 11, 20, 44, 64, 80, 100, 108, 112, 116, 130, 150, 172];
-    return sheet(rows, -90, 440, detail ? 220 : 110, (off) => { const p = at(100, off); return groundAt(p.x, p.z); });
+    return sheet(rows, -90, 440, detail ? 220 : 110, (off) => { const p = at(100, off); return groundAt(p.x, p.z); }, inCanal);
+}
+/** Где кольцо замыкается: дальше полукруга каналы не идут. */
+const ROUND = [-110, BEND.s + BEND.r * Math.PI];
+/**
+ * Вода в плоскости зеркала, поставленной в position: [в берегах, разлив]. В
+ * берегах она только в каналах и в канавах польдера, в разлив — всюду до гребня дамбы.
+ */
+export function waterGeometry([px, , pz], detail) {
+    const steps = detail ? 260 : 130;
+    const flat = () => 0;
+    const ditches = [];
+    for (let s = Math.ceil(ROUND[0] / 34) * 34 + 17; s < ROUND[1] - 1; s += 34) ditches.push(sheet([120, 144, 168], s - 0.95, s + 0.95, 1, flat));
+    const banks = [[-HALF - 0.1, HALF + 0.1], ...RINGS.map(([a, b]) => [a - 0.1, b + 0.1]), [169, 171.5]].map((rows) => sheet(rows, ...ROUND, steps, flat));
+    const crest = DIKE.top[0] + 1;
+    const yard = new THREE.PlaneGeometry(360 + crest - px, 122).rotateX(-Math.PI / 2).translate((crest - 360 + px) / 2, 0, CENTER[1] + 61);
+    return [[...banks, ...ditches], [sheet([-BEND.r, 0, crest], BEND.s, ROUND[1], steps, flat), yard]].map((parts) => {
+        const position = [];
+        parts.forEach((g) => {
+            const { array } = g.attributes.position;
+            g.index.array.forEach((v) => position.push(array[v * 3] - px, pz - array[v * 3 + 2], 0));
+            g.dispose();
+        });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+        return geo;
+    });
 }
 const ARC = (t) => BEND.s + t * BEND.r;
 /** Дамба кольцом. part: 0 — всё, кроме проёма, 1 — сам проём. */

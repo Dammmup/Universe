@@ -566,6 +566,21 @@ export function DetailedSet({ geometry, lite, items, share, ...rest }) {
     );
 }
 
+/**
+ * То, что может рушиться. Цело — рисуется материалом whole, в нём нет discard,
+ * и видеокарта отбрасывает закрытое соседями до закраски; рухнуло (when) — broken.
+ * Обе сетки стоят в сцене с начала, поэтому оба шейдера собраны ещё за вуалью.
+ */
+export function Breakable({ geometry, whole, broken, when, ...rest }) {
+    const pair = [useRef(), useRef()];
+    useFrame(() => {
+        const down = when();
+        pair[0].current.visible = !down;
+        pair[1].current.visible = down;
+    });
+    return [whole, broken].map((material, i) => <mesh key={material.uuid} ref={pair[i]} geometry={geometry} material={material} visible={!i} raycast={() => null} {...rest} />);
+}
+
 /** Земля места плитками: что за спиной и за краем кадра, не рисуется — и в зеркале тоже. lift — атрибут, на который шейдер умеет её поднять. */
 export function Ground({ geometry, material, tiles = 4, lift, ...rest }) {
     const eye = useStore((s) => locationById(s.location)?.shot.pos);

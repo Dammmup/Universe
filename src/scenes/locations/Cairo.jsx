@@ -45,7 +45,7 @@ import {
     steleGeometry,
     terraceGeometry,
 } from '../../lib/cairoForms';
-import { Atmosphere, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, seededRandom, useReversed } from './kit';
+import { Atmosphere, Breakable, Flock, GlowLight, Ground, InstancedSet, Marker, Particles, seededRandom, useReversed } from './kit';
 import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
 import { Traffic } from './StreetLife';
@@ -131,6 +131,8 @@ function Boats({ geometry, material }) {
 const PAINTS = ['#e8e6e0', '#b9bcbd', '#2a2c30', '#7d1f1a', '#e8e6e0', '#3f5570', '#8a8371'];
 const paintOf = (kind, u) => new THREE.Color(kind === 1 ? '#f0efe9' : kind === 3 ? '#b5432f' : PAINTS[Math.floor(u * PAINTS.length)]);
 const always = () => true;
+/** Стены рвутся не раньше (lib/shaders/cairo.js). */
+const fallen = () => CAIRO.uFall.value > 0.05;
 function Corniche({ low, shapes, material, quiet }) {
     const usual = low ? 13 : 20;
     const lanes = useMemo(() => makeRoad(usual), [usual]);
@@ -305,7 +307,8 @@ export function Cairo() {
         palm: farPalmGeometry(),
     }), [low]);
     const materials = useMemo(() => ({
-        city: createCityMaterial(),
+        city: createCityMaterial(true),
+        broken: createCityMaterial(),
         stone: createStoneMaterial(),
         land: createLandMaterial(),
         deck: createDeckMaterial(),
@@ -343,7 +346,7 @@ export function Cairo() {
             <mesh geometry={shapes.pyramids} material={materials.stone} raycast={() => null} />
             <mesh geometry={shapes.sphinx} material={materials.stone} position={[SPHINX.x, PLATEAU - 1, SPHINX.z]} scale={1.4} rotation={[0, -Math.PI / 2 - 0.12, 0]} raycast={() => null} />
             <mesh geometry={shapes.tower} material={materials.thing} position={[TOWER.x, GROUND, TOWER.z]} raycast={() => null} />
-            <mesh geometry={city.walls} material={materials.city} castShadow receiveShadow raycast={() => null} />
+            <Breakable geometry={city.walls} whole={materials.city} broken={materials.broken} when={fallen} castShadow receiveShadow />
             <Roofs geometry={city.roofs} material={materials.cloth} />
             <InstancedSet geometry={shapes.palm} material={materials.palm} items={city.palms} castShadow={false} receiveShadow={false} />
             <Boats geometry={shapes.boat} material={materials.cloth} />

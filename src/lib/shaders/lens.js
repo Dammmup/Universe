@@ -78,9 +78,11 @@ void main() {
     float d = viewDepth(vUv);
     float sum = 0.0;
     float total = 0.0;
-    for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) {
-        vec2 uv = vUv + vec2(x, y) * uTexel;
-        float w = exp(-abs(viewDepth(uv) - d) * 24.0 / d);
+    // Двадцать пять точек за девять выборок: на полпути между двумя видеокарта
+    // отдаёт их среднее сама
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+        vec2 uv = vUv + vec2(x, y) * 1.5 * uTexel;
+        float w = exp(-abs(viewDepth(uv) - d) * 24.0 / d) * (x == 0 ? 1.0 : 2.0) * (y == 0 ? 1.0 : 2.0);
         sum += texture2D(tMap, uv).r * w;
         total += w;
     }
@@ -152,15 +154,21 @@ void main() {
     // Радиус поиска — свой круг или запас на ближний план соседа
     float reach = max(c0, uAperture * 2.2);
     reach = min(reach, 0.016);
+    // Выборок столько, сколько точек в круге: в городе он чаще меньше одной, и
+    // двадцать шесть почти совпадали. Вес круга против середины остаётся прежним
+    float wide = reach / uTexelY;
+    float count = clamp(ceil(wide * wide * 2.0) + 4.0, 5.0, 26.0);
+    float gain = 26.0 / count;
     for (int i = 0; i < 26; i++) {
-        float k = sqrt((float(i) + 0.5) / 26.0) * reach;
+        if (float(i) >= count) break;
+        float k = sqrt((float(i) + 0.5) / count) * reach;
         float a = float(i) * 2.399963 + phi;
         vec2 uv = vUv + vec2(cos(a) / uAspect, sin(a)) * k;
         float d;
         float c = blurAt(uv, d);
         // Сосед позади не размазывается дальше, чем размыт сам этот пиксель
         if (d > d0) c = min(c, c0);
-        float w = smoothstep(k - uTexelY, k + uTexelY, c);
+        float w = smoothstep(k - uTexelY, k + uTexelY, c) * gain;
         // Огни ночью собираются в яркие кружки, а не тонут в среднем
         vec3 s = texture2D(tMap, uv).rgb;
         color += min(s, vec3(12.0)) * w;
@@ -214,6 +222,8 @@ void main() {
 export const filmFragment = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tMap;
+uniform sampler2D tGlow;
+uniform float uGlow; // есть ли свечение
 uniform sampler2D tExposure;
 uniform float uVignette;
 uniform float uAberration;
@@ -283,6 +293,7 @@ void main() {
         // Не дальше соседей по яркости: иначе у краёв растут светлые каёмки
         c = clamp(c + (c - (n + s + e + w) * 0.25) * uSharp, min(c, min(min(n, s), min(e, w))), max(c, max(max(n, s), max(e, w))));
     }
+    if (uGlow > 0.5) c += texture2D(tGlow, at).rgb;
     c *= texture2D(tExposure, vec2(0.5)).r;
     c *= 1.0 - uVignette * smoothstep(0.18, 0.75, r2);
     c = ACESFilmicToneMapping(c);

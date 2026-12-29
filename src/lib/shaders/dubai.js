@@ -261,7 +261,8 @@ export const createThingMaterial = (options = {}) => thingMaterial({ key: 'dubai
 // ─── Земля ──────────────────────────────────────────────────────────────────
 
 const [ROAD0, ROAD1] = [ROAD.left, ROAD.right];
-const LANDS = /* glsl */ `
+/** shore — полоса у самой воды: кромку режет шейдер. Остальная земля без discard, и закрытое домами не считается. */
+const lands = (shore) => /* glsl */ `
 {
     vec2 p = vW.xz;
     vec3 toCam = cameraPosition - vW;
@@ -274,7 +275,7 @@ const LANDS = /* glsl */ `
     float lake = lakeAt(p);
     float shore = p.x - coastAt(p.y);
     bool pit = vW.y < ${f2(GROUND - 1)};
-    if (!pit && (lake < 0.0 || shore < 0.0)) discard;
+    ${shore ? 'if (!pit && (lake < 0.0 || shore < 0.0)) discard;' : ''}
     vec3 sand = mix(vec3(0.70, 0.52, 0.33), vec3(0.80, 0.64, 0.44), n0.r * 0.7 + n1.r * 0.4) * (0.92 + 0.16 * n2.r);
     float city = 1.0 - smoothstep(300.0, 340.0, p.x + (n0.g - 0.5) * 50.0);
     city *= smoothstep(-1010.0, -960.0, p.y);
@@ -385,7 +386,7 @@ const LANDS = /* glsl */ `
     mGlow = up * graze * wave * 0.9;
 }
 `;
-export const createLandMaterial = () => surface({ metalness: 0 }, { key: 'land', body: LANDS });
+export const createLandMaterial = (shore = false) => surface({ metalness: 0 }, { key: `land-${shore}`, body: lands(shore) });
 
 // ─── Терраса ────────────────────────────────────────────────────────────────
 
@@ -538,7 +539,6 @@ void main() {
     float dist = length(toCam);
     vec3 V = toCam / dist;
     float shore = coastAt(p.y) - p.x;
-    if (uSea > 0.5 && shore < -1.0) discard;
     float calm = falloff(520.0, 90.0, dist);
     float gust = smoothstep(0.35, 0.65, texture2D(uNoise, p * 0.0031 + uTime * 0.0013).r);
     vec2 g = ripple(p, 0.016, vec2(0.005, 0.007)) * mix(0.06, 0.16, uSea);

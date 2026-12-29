@@ -553,8 +553,6 @@ const GROUND = (fill) => /* glsl */ `
     vec3 n = normalize(vWN);
     vec2 k = canalAt(vW.xz);
     float a = abs(k.y);
-    bool canal = a < ${f2(HALF)} || (a > 64.0 && a < 80.0);
-    ${fill ? '' : 'if (canal) discard;'}
     vec2 p = vec2(k.x, k.y);
     float px = max(length(fwidth(vW)) * 0.6, 0.004);
     vec4 n0 = texture2D(uNoise, vW.xz * 0.021);
@@ -672,10 +670,7 @@ void main() {
     vec2 p = vW.xz;
     vec2 k = canalAt(p);
     float a = abs(k.y);
-    // Пока вода в берегах, она только в каналах и в канавах польдера
-    float ditch = step(120.0, k.y) * step(k.y, 168.0) * step(abs(fract(k.x / 34.0) - 0.5), 0.028) + within(k.y, 169.0, 171.5, 0.3);
-    if (uLevel < -0.02 && !(a < ${f2(HALF + 0.1)} || (a > 63.9 && a < 80.1)) && ditch < 0.5) discard;
-    if (k.y > ${f2(DIKE.top[0] + 1)}) discard;
+    // Где вода, решает форма (waterGeometry): discard мешал бы видеокарте отбрасывать закрытое
     vec3 toCam = cameraPosition - vW;
     float dist = length(toCam);
     vec3 V = toCam / dist;

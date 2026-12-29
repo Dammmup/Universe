@@ -100,7 +100,8 @@ export const createThingMaterial = (options = {}) => thingMaterial({
 
 // ─── Дома ───────────────────────────────────────────────────────────────────
 
-const FACADE = /* glsl */ `
+/** whole — дом цел: без discard видеокарта отбрасывает закрытое до закраски, а не после. */
+const facade = (whole) => /* glsl */ `
 {
     float kind = floor(vStyle.x + 0.5);
     float seed = floor(vStyle.y + 0.5);
@@ -114,7 +115,7 @@ const FACADE = /* glsl */ `
     float cut = mix(vWall.w + 40.0, vStyle.z, smoothstep(0.05, 0.75, uFall));
     // Крыши и шпили обломка исчезают целиком, каждый в свой черёд
     float over = kind < 8.0 ? p.y - cut - jag : (uFall - 0.2 - 0.3 * hash1(seed)) * 20.0;
-    if (vStyle.z < 900.0 && over > 0.0) discard;
+    ${whole ? '' : 'if (vStyle.z < 900.0 && over > 0.0) discard;'}
     float burnt = step(vStyle.z, 900.0) * uFall * smoothstep(-5.0, 0.0, over);
 
     vec3 wall = diffuseColor.rgb * (0.80 + 0.34 * stain.r) * (0.93 + 0.14 * grit.r);
@@ -242,13 +243,13 @@ const FACADE = /* glsl */ `
 }
 `;
 
-export function createCityMaterial() {
+export function createCityMaterial(whole = false) {
     return surface({ vertexColors: true, metalness: 0, side: THREE.DoubleSide }, {
-        key: 'city',
+        key: `city-${whole}`,
         attributes: 'attribute vec4 aWall;\nattribute vec3 aStyle;',
         varyings: 'varying vec4 vWall;\nvarying vec3 vStyle;',
         pass: 'vWall = aWall;\nvStyle = aStyle;',
-        body: FACADE,
+        body: facade(whole),
     });
 }
 

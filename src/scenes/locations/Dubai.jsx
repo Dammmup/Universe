@@ -29,6 +29,7 @@ import {
     jibGeometry,
     lakeGeometry,
     landGeometry,
+    landParts,
     makeRoad,
     mastGeometry,
     metroGeometry,
@@ -40,6 +41,7 @@ import {
     planStrollers,
     railGlassGeometry,
     sailGeometry,
+    seaGeometry,
     strollAt,
     terraceGeometry,
     worksGeometry,
@@ -78,6 +80,8 @@ const setMood = (m, k) => {
     DUBAI.uHorizon.value.lerp(m.horizon, k);
     DUBAI.uZenith.value.lerp(m.zenith, k);
 };
+
+const landShapes = (detail) => { const [land, shore] = landParts(landGeometry(detail)); return { land, shore }; };
 
 function Climate({ dark, dry, level, hot }) {
     const goal = { uDark: dark ? 1 : 0, uDry: dry ? 1 : 0, uLevel: level ? 1 : 0, uHeat: hot && !dark ? 1 : 0, uPlay: dark || dry ? 0 : 1 };
@@ -437,10 +441,10 @@ export function Dubai() {
     useEffect(() => () => { city.land.dispose(); city.skyline.dispose(); }, [city]);
 
     const shapes = useMemo(() => ({
-        land: landGeometry(!low),
+        ...landShapes(!low),
         lake: lakeGeometry(),
         bed: lakeGeometry(0.01),
-        sea: new THREE.PlaneGeometry(1180, 1420).rotateX(-Math.PI / 2).translate(-770, 0, -600),
+        sea: seaGeometry(),
         sail: sailGeometry(),
         jib: jibGeometry(),
         mast: mastGeometry(),
@@ -457,6 +461,7 @@ export function Dubai() {
     const materials = useMemo(() => ({
         city: createCityMaterial(),
         land: createLandMaterial(),
+        shore: createLandMaterial(true),
         deck: createDeckMaterial(),
         rail: createRailMaterial(),
         thing: createThingMaterial({ rough: 0.6 }),
@@ -489,8 +494,9 @@ export function Dubai() {
             <Climate dark={dark} dry={dry} level={level} hot={hot} />
 
             <group userData={DRY}>
-                <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND, 0]} raycast={() => null} />
-                <mesh geometry={shapes.bed} material={materials.land} renderOrder={ORDER.ground} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
+                <mesh geometry={shapes.land} material={materials.land} renderOrder={ORDER.ground + 2} position={[0, GROUND, 0]} raycast={() => null} />
+                <mesh geometry={shapes.shore} material={materials.shore} renderOrder={ORDER.ground + 2} position={[0, GROUND, 0]} raycast={() => null} />
+                <mesh geometry={shapes.bed} material={materials.land} renderOrder={ORDER.ground + 2} position={[0, GROUND - LAKE.deep, 0]} raycast={() => null} />
             </group>
             <Sheet geometry={shapes.lake} y={GROUND - 0.5} drop={LAKE.deep - 0.45} />
             <Sheet geometry={shapes.sea} sea y={GROUND - 1.4} />
@@ -511,7 +517,8 @@ export function Dubai() {
             <Fountain low={low} />
             <Puffs env={DUBAI} count={low ? 26 : 54} tint="#ffffff" place={mist} on={!dark && !dry} floor={GROUND - 0.5} />
 
-            <mesh geometry={shapes.deck} material={materials.deck} receiveShadow raycast={() => null} />
+            {/* Бассейн, под ним плита, и только потом земля далеко внизу: каждый закрывает следующего */}
+            <mesh geometry={shapes.deck} material={materials.deck} renderOrder={ORDER.ground + 1} receiveShadow raycast={() => null} />
             <MirrorFloor low={low} fragment={poolFragment} uniforms={DUBAI} size={[POOL.x1 - POOL.x0, POOL.z1 - POOL.z0 + 0.3]} position={[(POOL.x0 + POOL.x1) / 2, -0.05, (POOL.z0 + POOL.z1) / 2 - 0.15]} level={poolLevel} />
             <mesh geometry={shapes.terrace} material={materials.cloth} castShadow receiveShadow raycast={() => null} />
             <mesh geometry={shapes.rail} material={materials.rail} renderOrder={5} raycast={() => null} />

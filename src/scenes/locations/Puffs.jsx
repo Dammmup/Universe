@@ -15,7 +15,8 @@ export function Puffs({ env, count, tint, place, on, floor = -50 }) {
     const ref = useRef();
     const power = useRef(on ? 1 : 0);
     const { geometry, material, list } = useMemo(() => {
-        const quad = new THREE.PlaneGeometry(1, 1);
+        // Восьмиугольник вокруг круга: углы квадрата закрашивались бы впустую
+        const quad = new THREE.CircleGeometry(0.5 / Math.cos(Math.PI / 8), 8, Math.PI / 8);
         const geo = new THREE.InstancedBufferGeometry();
         geo.index = quad.index;
         geo.setAttribute('position', quad.attributes.position);

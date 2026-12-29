@@ -55,7 +55,7 @@ import {
     trimGeometry,
     wireGeometry,
 } from '../../lib/newyorkForms';
-import { Atmosphere, Flock, Ground, InstancedSet, Marker, seededRandom, useReversed } from './kit';
+import { Atmosphere, Breakable, Flock, Ground, InstancedSet, Marker, seededRandom, useReversed } from './kit';
 import { MirrorFloor } from './MirrorFloor';
 import { Crowd as People } from './People';
 import { Puffs } from './Puffs';
@@ -359,12 +359,15 @@ export function NewYork() {
         plainCars: fleet({ plain: true }),
     }), [low]);
     const materials = useMemo(() => ({
-        town: createTownMaterial(!low),
+        town: createTownMaterial(!low, true),
+        townDown: createTownMaterial(!low),
         ground: createGroundMaterial(),
         thing: createThingMaterial(),
         cloth: createThingMaterial({ side: THREE.DoubleSide, rough: 0.85 }),
-        trim: createThingMaterial({ form: 'trim', side: THREE.DoubleSide, rough: 0.85 }),
-        bridge: createThingMaterial({ form: 'bridge', side: THREE.DoubleSide, rough: 0.9 }),
+        trim: createThingMaterial({ form: 'trim', whole: true, side: THREE.DoubleSide, rough: 0.85 }),
+        trimDown: createThingMaterial({ form: 'trim', side: THREE.DoubleSide, rough: 0.85 }),
+        bridge: createThingMaterial({ form: 'bridge', whole: true, side: THREE.DoubleSide, rough: 0.9 }),
+        bridgeDown: createThingMaterial({ form: 'bridge', side: THREE.DoubleSide, rough: 0.9 }),
         car: createThingMaterial({ form: 'car', rough: 0.35, metal: 0.1 }),
         sign: createSignMaterial(),
         ticker: createTickerMaterial(),
@@ -392,9 +395,9 @@ export function NewYork() {
 
             <MirrorFloor low={low} fragment={riverFragment} uniforms={NYC} size={[700, 900]} position={[QUAY - 350, WATER, -250]} />
             <Ground geometry={shapes.ground} material={materials.ground} receiveShadow />
-            <mesh geometry={town.houses} material={materials.town} receiveShadow raycast={() => null} />
-            <mesh geometry={town.trim} material={materials.trim} castShadow receiveShadow raycast={() => null} />
-            <mesh geometry={shapes.bridge} material={materials.bridge} raycast={() => null} />
+            <Breakable geometry={town.houses} whole={materials.town} broken={materials.townDown} when={fallen} receiveShadow />
+            <Breakable geometry={town.trim} whole={materials.trim} broken={materials.trimDown} when={fallen} castShadow receiveShadow />
+            <Breakable geometry={shapes.bridge} whole={materials.bridge} broken={materials.bridgeDown} when={fallen} />
             <mesh geometry={shapes.quay} material={materials.thing} castShadow receiveShadow raycast={() => null} />
             <group userData={DRY}>
                 <InstancedSet geometry={shapes.escape} material={materials.thing} items={town.escapes} />
@@ -435,5 +438,7 @@ export function NewYork() {
     );
 }
 
+/** Шейдер режет дома с этого места (lib/shaders/newyork.js). */
+const fallen = () => NYC.uRuin.value > 0.01;
 const ONE = [{ p: [0, 0, 0], s: [1, 1, 1], r: 0 }];
 const CARTS = [{ p: [12.7, 0, 14.5], s: [1, 1, 1], r: 0 }, { p: [12.7, 0, -22], s: [1, 1, 1], r: 0 }];

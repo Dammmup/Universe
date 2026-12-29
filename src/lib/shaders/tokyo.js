@@ -238,10 +238,11 @@ export function createFacadeMaterial(rooms) {
 /**
  * Всё, что собрано packer(): цвет вершины, aGlow — свечение (меньше нуля —
  * мигает). power — чему послушен свет: 'neon', 'always'. melt — растворяется
- * с uGone. form: 'car' — aPaint красит кузов и зажигает стоп-сигнал,
+ * с uGone, whole — пока цел: без discard видеокарта отбрасывает закрытое до
+ * закраски. form: 'car' — aPaint красит кузов и зажигает стоп-сигнал,
  * 'carp' — вымпел на ветру.
  */
-export function createGlowMaterial({ power = 'always', melt = false, form = '', rough = 0.7, metal = 0, side = THREE.FrontSide } = {}) {
+export function createGlowMaterial({ power = 'always', melt = false, whole = false, form = '', rough = 0.7, metal = 0, side = THREE.FrontSide } = {}) {
     TOKYO.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({ roughness: rough, metalness: metal, vertexColors: true, side });
     const car = form === 'car';
@@ -269,7 +270,7 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
                 vec3 thingGlow;`)
             .replace('#include <color_fragment>', `
                 #include <color_fragment>
-                ${melt ? `{
+                ${melt && !whole ? `{
                     float grain = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * 0.05).r * 0.55 + texture2D(uNoise, vec2(vW.x - vW.z, vW.y) * 0.4).r * 0.15;
                     if (uGone * 1.75 > grain + 1.0 - clamp(vW.y / 34.0, 0.0, 1.0)) discard;
                 }` : ''}
@@ -295,7 +296,7 @@ export function createGlowMaterial({ power = 'always', melt = false, form = '', 
                 }` : ''}`)
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += thingGlow;');
     };
-    material.customProgramCacheKey = () => `tokyo-glow-${power}-${melt}-${form}`;
+    material.customProgramCacheKey = () => `tokyo-glow-${power}-${melt}-${whole}-${form}`;
     return material;
 }
 

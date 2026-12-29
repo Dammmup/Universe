@@ -273,6 +273,35 @@ export function lakeGeometry(grow = 0) {
     return geo;
 }
 
+/** Море: до самого берега, под кромку земли заходит на полтора метра. */
+export function seaGeometry() {
+    const geo = new THREE.PlaneGeometry(1, 1420, 1, 142).rotateX(-Math.PI / 2);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i += 1) { const z = p.getZ(i) - 600; p.setXYZ(i, p.getX(i) < 0 ? -1360 : coast(z) + 1.5, 0, z); }
+    return geo;
+}
+
+/** Делит грани по воде: [суша целиком, полоса, которую режет берег]; что под водой целиком — не нужно никому. */
+export function landParts(geometry) {
+    const p = geometry.attributes.position;
+    const [dry, edge] = [[], []];
+    const index = geometry.index.array;
+    for (let f = 0; f < index.length; f += 3) {
+        const at = [index[f], index[f + 1], index[f + 2]];
+        const [x, z] = [at.reduce((s, v) => s + p.getX(v), 0) / 3, at.reduce((s, v) => s + p.getZ(v), 0) / 3];
+        // До воды отсюда не ближе away, а грань вся внутри reach: поле растёт не круче 1,6 на метр
+        const away = Math.min(lakeAt(x, z), x - coast(z));
+        const reach = 1.6 * Math.max(...at.map((v) => Math.hypot(p.getX(v) - x, p.getZ(v) - z)));
+        if (away > reach) dry.push(...at); else if (away > -reach) edge.push(...at);
+    }
+    return [dry, edge].map((list) => {
+        const part = new THREE.BufferGeometry();
+        Object.entries(geometry.attributes).forEach(([name, a]) => part.setAttribute(name, a));
+        part.setIndex(list);
+        return part;
+    });
+}
+
 /** Земля сеткой: в городе ровная, дальше барханы. */
 export function landGeometry(detail) {
     const [nx, nz] = detail ? [120, 110] : [80, 70];

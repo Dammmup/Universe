@@ -66,13 +66,14 @@ vec3 skyAt(vec3 d, float soft) {
 
 // ─── Дома ───────────────────────────────────────────────────────────────────
 
-const FACADE = /* glsl */ `
+/** whole — город цел: без discard видеокарта отбрасывает закрытое до закраски, а не после. */
+const facade = (whole) => /* glsl */ `
 {
     float kind = floor(vStyle.x + 0.5);
     float seed = floor(vStyle.y + 0.5);
     float edge = mix(vStyle.w + 4.0, vStyle.z, uRuin);
     float crumble = (texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 0.35) * 0.07).r - 0.5) * 16.0 + (hash2(floor(vec2((vW.x + vW.z) * 0.6, vW.y * 0.6))) - 0.5) * 1.6;
-    if (uRuin > 0.01 && vW.y > edge + crumble * uRuin) discard;
+    ${whole ? '' : 'if (uRuin > 0.01 && vW.y > edge + crumble * uRuin) discard;'}
     vec3 n = normalize(vWN);
     vec3 ray = normalize(vW - cameraPosition);
     wallGlow = vec3(0.0);
@@ -221,7 +222,7 @@ const FACADE = /* glsl */ `
 }
 `;
 
-export function createTownMaterial(rooms) {
+export function createTownMaterial(rooms, whole = false) {
     NYC.uNoise.value = noiseTexture();
     const material = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
     material.defines = { ...material.defines, ...(rooms ? { ROOMS: '' } : {}) };
@@ -232,24 +233,24 @@ export function createTownMaterial(rooms) {
             .replace('#include <project_vertex>', `${WORLD}\nvWall = aWall;\nvStyle = aStyle;\nvWN = normal;`);
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${NYC_COMMON}\nvarying vec4 vWall;\nvarying vec4 vStyle;\nvarying vec3 vW;\nvarying vec3 vWN;\nvec3 wallGlow;\nvec3 wallN;`)
-            .replace('#include <color_fragment>', `#include <color_fragment>\n${FACADE}`)
+            .replace('#include <color_fragment>', `#include <color_fragment>\n${facade(whole)}`)
             .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(wallN, 0.0)).xyz);')
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wallGlow;');
     };
-    material.customProgramCacheKey = () => `nyc-town-${rooms}`;
+    material.customProgramCacheKey = () => `nyc-town-${rooms}-${whole}`;
     return material;
 }
 
 // ─── Предметы ───────────────────────────────────────────────────────────────
 
 /** Своё у города: 'bridge' — камень и сталь, пролёт рушится, 'trim' — шпили и карнизы. */
-const paintOf = (form) => `
+const paintOf = (form, whole) => `
                 ${form === 'bridge' ? `{
                     float along = dot(vW.xz - vec2(${f2(BRIDGE.at[0])}, ${f2(BRIDGE.at[1])}), vec2(${f2(BRIDGE.dir[0])}, ${f2(BRIDGE.dir[1])}));
                     vec4 g = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) * 0.06);
                     // Середина пролёта рухнула
                     float gone = smoothstep(${f2(BRIDGE.towers[0] + 24)}, ${f2(BRIDGE.towers[0] + 62)}, along) * (1.0 - smoothstep(${f2(BRIDGE.towers[1] - 52)}, ${f2(BRIDGE.towers[1] - 20)}, along));
-                    if (uRuin > 0.01 && gone * uRuin > 0.30 + g.r * 0.5) discard;
+                    ${whole ? '' : 'if (uRuin > 0.01 && gone * uRuin > 0.30 + g.r * 0.5) discard;'}
                     if (vColor.g > 0.12 && vGlow < 0.1) {
                         // Кладка: ряды блоков со сдвигом
                         vec2 q = vec2(vW.x * 0.8 + vW.z * 0.6, vW.y) * vec2(0.55, 1.05);
@@ -261,13 +262,13 @@ const paintOf = (form) => `
                     diffuseColor.rgb *= 0.65 + 0.65 * g.r;
                     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.09, 0.045), uRuin * smoothstep(0.35, 0.65, g.g) * 0.6);
                 }` : ''}
-                ${form === 'trim' ? `if (uRuin > 0.01) {
+                ${form === 'trim' && !whole ? `if (uRuin > 0.01) {
                     // Шпили падают вместе с башнями, карнизы осыпаются кусками
                     float g = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 0.4) * 0.06).r;
                     if (vW.x < 0.0 && vW.y > mix(175.0, 34.0, uRuin) + (g - 0.5) * 60.0 * uRuin) discard;
                     if (vW.x > 0.0 && vW.y > 6.0 && (g < uRuin * 0.62 || uRuin > 0.6)) discard;
                 }` : ''}`;
-export const createThingMaterial = ({ form = '', ...rest } = {}) => thingMaterial({ key: 'nyc', env: NYC, common: NYC_COMMON, dark: 'uRuin', paint: paintOf(form), form, ...rest });
+export const createThingMaterial = ({ form = '', whole = false, ...rest } = {}) => thingMaterial({ key: 'nyc', env: NYC, common: NYC_COMMON, dark: 'uRuin', paint: paintOf(form, whole), form, ...rest });
 
 // ─── Мостовая ───────────────────────────────────────────────────────────────
 
